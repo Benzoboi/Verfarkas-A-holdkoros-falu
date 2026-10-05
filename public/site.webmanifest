@@ -1,0 +1,16 @@
+{
+  "name": "Vérfarkas: A holdkóros falu",
+  "short_name": "Vérfarkas",
+  "description": "Ingyenes online Vérfarkas társas dedukciós játék magyarul, 3–18 játékosnak.",
+  "lang": "hu",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0912",
+  "theme_color": "#0d0b1a",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/og.png", "sizes": "1200x630", "type": "image/png", "purpose": "any" }
+  ]
+}

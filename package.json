@@ -1,0 +1,11 @@
+{
+  "name": "verfarkas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Rettegés éjszakája: Vérfarkas — böngészős, szobakódos multiplayer társasjáték",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=18" }
+}

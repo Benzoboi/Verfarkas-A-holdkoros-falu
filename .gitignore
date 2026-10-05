@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# a szabálykönyv fotói — szerzői jogvédett, nem publikus
+kkepek/

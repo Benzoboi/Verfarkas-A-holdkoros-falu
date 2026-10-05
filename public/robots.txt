@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# A játékszobák nem indexelendők — dinamikusak és rövid életűek.
+Disallow: /api/
+
+Sitemap: https://verfarkas.hu/sitemap.xml
