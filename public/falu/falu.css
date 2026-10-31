@@ -485,3 +485,15 @@ body.touch .banner.spec { bottom: 250px; }
 #pingMenu .tb { width: 46px; height: 46px; font-size: 1.1rem; }
 .tside { position: absolute; }
 #log .ping b { color: #ffcf7a; }
+
+/* A panelek mindig a napló fölött vannak; szűk / érintős kijelzőn a napló el is tűnik, amíg egy panel nyitva van. */
+.side { z-index: 7; }
+#log { z-index: 4; }
+@media (max-width: 760px) { .side:not([hidden]) ~ #log { display: none; } }
+body.touch .side:not([hidden]) ~ #log { display: none; }
+/* Érintős kijelzőn a felső sáv egy sorban marad: a feliratos gombokból ikon lesz. */
+body.touch #count { display: none; }
+body.touch #inviteBtn, body.touch #leaveBtn { font-size: 0; padding: .35em .6em; }
+body.touch #inviteBtn::before { content: '🔗'; font-size: 1rem; }
+body.touch #leaveBtn::before { content: '🚪'; font-size: 1rem; }
+body.touch .bar { flex-wrap: nowrap; max-width: calc(100vw - 24px); }
