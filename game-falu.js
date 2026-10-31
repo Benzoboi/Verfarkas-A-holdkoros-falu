@@ -48,6 +48,8 @@ const SEER_MS = 4000;
 const BARRICADE_MS = 3000;
 const SHOT_MS = 10000;
 const WOLF_SPEED = 1.35;
+// Ennyi ideig várunk az eltűnt gazdára (egy oldalfrissítés ne vegye el tőle), aztán más veszi át.
+const HOST_GRACE_MS = 15000;
 
 const meta = {
   key: 'falu',
@@ -417,6 +419,10 @@ function handle(lobby, p, a, ws, msg) {
     case 'door': return onDoor(lobby, a, ws, msg);
     case 'exit': return onExit(lobby, a, ws, msg);
     case 'act': return onAct(lobby, a, ws, msg);
+    case 'leaving':
+      // A Kilépés gomb: ha a gazda megy el, azonnal átadjuk a szerepet.
+      if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
+      return;
     case 'key':
       if (lobby.phase === 'play' && ['Q', 'T', 'F', 'G'].includes(msg.k)) { NEEDS.key(lobby, needsCtx(lobby), a, msg.k); lobby.g.dirty = true; }
       return;
@@ -1763,6 +1769,20 @@ setInterval(() => {
     const g = lobby.g;
     if (!g || !g.sockets || !g.sockets.length) { live.delete(lobby); continue; }
     lobby.touched = t;
+
+    // Gazdaváltás: ha a gazda nincs itt, egy online játékos veszi át.
+    if (!g.sockets.some(s => s.pid === lobby.hostId)) {
+      if (!g.hostGoneAt) g.hostGoneAt = t;
+      if (t - g.hostGoneAt >= HOST_GRACE_MS) {
+        const next = lobby.players.find(p => p.id !== lobby.hostId && g.sockets.some(s => s.pid === p.id));
+        if (next) {
+          const old = lobby.players.find(p => p.id === lobby.hostId);
+          lobby.hostId = next.id;
+          g.hostGoneAt = 0;
+          broadcast(lobby, { t: 'toast', text: '👑 ' + next.name + ' lett az új szobagazda' + (old ? ' (' + old.name + ' elment).' : '.') });
+        }
+      }
+    } else g.hostGoneAt = 0;
 
     if (g.rosterKey !== rosterKey(lobby)) {
       if (lobby.phase === 'lobby' && !lobby.settings.custom) lobby.settings.selected = FR.recommend(lobby.players.length);

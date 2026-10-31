@@ -102,7 +102,7 @@
   async function leave() {
     const s = session;
     saveSession(null);
-    if (ws) { ws.onclose = null; ws.close(); }
+    if (ws) { sendMsg({ t: 'leaving' }); ws.onclose = null; ws.close(); }
     try { await api('/api/action', { code: s.code, pid: s.pid, token: s.token, type: 'leave' }); } catch (e) { /* mindegy */ }
     location.href = '/falu/';
   }

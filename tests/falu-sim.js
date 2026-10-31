@@ -656,6 +656,33 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(SD.tileAt(23, 9) === '#' && SD.tileAt(23, 26) === '#' && SD.solidTile(23, 15), 'két híd van, köztük víz');
   }
 
+  /* --------------------------------------------------------- gazdaváltás */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', map: 'nyar' });
+    say(P.Anna, { t: 'start' });
+    ok(lobby.hostId === P.Anna.id, 'Anna a gazda');
+    P.Anna.ws.close();
+    await sleep(120);
+    ok(lobby.hostId === P.Anna.id, 'egy rövid kiesés után még Anna a gazda (türelmi idő)');
+    lobby.g.hostGoneAt = Date.now() - 16000;
+    await sleep(120);
+    ok(lobby.hostId !== P.Anna.id && P.Béla.ws.all('toast').some(m => m.text.includes('új szobagazda')), 'a türelmi idő után más lett a gazda');
+    const newHost = Object.values(P).find(pl => pl.id === lobby.hostId);
+    say(newHost, { t: 'toLobby' });
+    ok(lobby.phase === 'lobby', 'az új gazda vissza tudja vinni a társaságot az előszobába');
+    // Anna visszajön
+    const ws2 = new FakeWS(); MODE.connect(lobby, P.Anna.p, ws2); P.Anna.ws = ws2;
+    await sleep(80);
+    ok(lobby.hostId === newHost.id, 'Anna visszatérése után is az új gazda marad');
+    // a Kilépés gombbal kilépő gazda azonnal átadja
+    say(newHost, { t: 'leaving' }); newHost.ws.close();
+    await sleep(120);
+    ok(lobby.hostId !== newHost.id, 'a Kilépés gombbal távozó gazda azonnal átadja a szerepet');
+    const ws3 = new FakeWS(); MODE.connect(lobby, newHost.p, ws3); newHost.ws = ws3;
+    await sleep(60);
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);
