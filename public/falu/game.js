@@ -123,6 +123,7 @@
     if (text) sendMsg({ t: 'say', text });
     chatInput.value = '';
     chatInput.blur();
+    $('chatForm').classList.remove('open');
   });
 
   // Saját billentyűkezelés: a Phaseré nem tudja, ha egy HTML-mezőbe gépelünk.
@@ -148,6 +149,68 @@
     if (e.code === 'KeyE' || e.code === 'KeyR') sendMsg({ t: 'act', k: e.code === 'KeyE' ? 'E' : 'R', on: false });
   });
   window.addEventListener('blur', releaseKeys);
+
+  /* -------------------------------------------- érintőképernyős vezérlés */
+
+  const touchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || /[?&]touch=1/.test(location.search);
+  if (touchDevice) {
+    document.body.classList.add('touch');
+    $('touch').hidden = false;
+    // Joystick: a lenyomás helyétől mért elmozdulás adja az irányt és a sebességet.
+    const joy = $('joy'), knob = $('knob');
+    let joyId = null, jx = 0, jy = 0;
+    const R = 48;
+    joy.addEventListener('pointerdown', e => {
+      joyId = e.pointerId;
+      joy.setPointerCapture(e.pointerId);
+      const r = joy.getBoundingClientRect();
+      jx = r.left + r.width / 2; jy = r.top + r.height / 2;
+      moveJoy(e);
+      e.preventDefault();
+    });
+    const moveJoy = e => {
+      if (e.pointerId !== joyId) return;
+      let dx = e.clientX - jx, dy = e.clientY - jy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+      knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      me.joy = Math.hypot(dx, dy) > R * 0.18 ? { x: dx / R, y: dy / R } : null;
+    };
+    const endJoy = e => {
+      if (e.pointerId !== joyId) return;
+      joyId = null; me.joy = null;
+      knob.style.transform = '';
+    };
+    joy.addEventListener('pointermove', moveJoy);
+    joy.addEventListener('pointerup', endJoy);
+    joy.addEventListener('pointercancel', endJoy);
+
+    // E / R: nyomva tartás = tartós művelet. A többi gomb egyszeri.
+    for (const b of document.querySelectorAll('#touch [data-k]')) {
+      const k = b.dataset.k;
+      const hold = k === 'E' || k === 'R';
+      b.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        b.classList.add('down');
+        if (hold) sendMsg({ t: 'act', k, on: true });
+        else if (S.phase === 'play') sendMsg({ t: 'key', k });
+      });
+      const up = () => {
+        if (!b.classList.contains('down')) return;
+        b.classList.remove('down');
+        if (hold) sendMsg({ t: 'act', k, on: false });
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+      b.addEventListener('pointerleave', up);
+    }
+    $('tChat').onclick = () => { $('chatForm').classList.toggle('open'); if ($('chatForm').classList.contains('open')) chatInput.focus(); };
+    $('tJournal').onclick = () => UI.toggleJournal();
+    $('tZoomIn').onclick = () => { zoomDelta = Math.min(3, zoomDelta + 1); applyZoom(); };
+    $('tZoomOut').onclick = () => { zoomDelta = Math.max(-3, zoomDelta - 1); applyZoom(); };
+    // A böngésző ne görgessen / nagyítson a játéktéren
+    document.addEventListener('touchmove', e => { if (!e.target.closest('.side, .modal-box, #log')) e.preventDefault(); }, { passive: false });
+  }
   function releaseKeys() {
     me.keys = {};
     if (S.hold) { sendMsg({ t: 'act', k: 'E', on: false }); sendMsg({ t: 'act', k: 'R', on: false }); }
@@ -776,21 +839,24 @@
     if (me.ready) {
       let vx = 0, vy = 0;
       const frozen = S.dying || S.peek || S.hold || (self && (self.flags & 32)) || chatFocused || UI.modalOpen();
+      let analog = 1;
       if (!frozen) {
         if (me.keys.left) vx -= 1;
         if (me.keys.right) vx += 1;
         if (me.keys.up) vy -= 1;
         if (me.keys.down) vy += 1;
+        // Érintőképernyős joystick: minél jobban kihúzod, annál gyorsabban mész.
+        if (me.joy && !vx && !vy) { vx = me.joy.x; vy = me.joy.y; analog = Math.min(1, Math.hypot(vx, vy)); }
       }
       const len = Math.hypot(vx, vy);
       if (len) {
-        vx /= len; vy /= len;
+        vx = vx / len * analog; vy = vy / len * analog;
         // A részeges éjjel dülöngél (ha a szobagazda bekapcsolta).
         if (myRole() === 'drunk' && night && S.role.settings && S.role.settings.drunkWobble && S.alive) {
           const w = Math.sin(time / 260) * 0.75;
           const nx = vx - vy * w, ny = vy + vx * w;
           const l2 = Math.hypot(nx, ny);
-          vx = nx / l2; vy = ny / l2;
+          vx = nx / l2 * analog; vy = ny / l2 * analog;
         }
       }
       me.moving = !!len;

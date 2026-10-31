@@ -426,3 +426,53 @@ input[type=checkbox] { width: auto; flex: none; }
 .lp-map.on { border-color: var(--gold); background: rgba(216, 178, 107, .18); box-shadow: 0 0 0 1px var(--gold) inset; }
 .lp-map:disabled { opacity: .35; }
 .lp-map.on:disabled { opacity: 1; }
+
+/* ===================================================== érintőképernyő */
+#touch { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+#touch > * { pointer-events: auto; }
+#joy {
+  position: absolute; left: 22px; bottom: 26px;
+  width: 132px; height: 132px; border-radius: 50%;
+  background: rgba(10, 9, 18, .35); border: 2px solid rgba(216, 178, 107, .45);
+  touch-action: none;
+}
+#knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%; background: rgba(216, 178, 107, .55); border: 2px solid var(--gold);
+  pointer-events: none;
+}
+.tbtns {
+  position: absolute; right: 14px; bottom: 22px;
+  display: grid; gap: 8px;
+  grid-template-columns: 52px 64px 64px; grid-template-rows: 52px 64px;
+  grid-template-areas: "q t f" "g r e";
+  align-items: center; justify-items: center;
+  touch-action: none;
+}
+.tb {
+  width: 52px; height: 52px; border-radius: 50%; padding: 0; font-size: 1.3rem;
+  background: rgba(10, 9, 18, .55); border: 2px solid rgba(216, 178, 107, .5); color: var(--text);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.tb.big { width: 64px; height: 64px; font-family: var(--font-display); font-weight: 800; color: var(--gold); font-size: 1.7rem; }
+.tb[data-k="Q"] { grid-area: q; } .tb[data-k="T"] { grid-area: t; } .tb[data-k="F"] { grid-area: f; }
+.tb[data-k="G"] { grid-area: g; } .tb.r { grid-area: r; } .tb.e { grid-area: e; border-color: var(--gold); }
+.tb.down { background: rgba(216, 178, 107, .45); }
+.tside { position: absolute; right: 14px; top: 150px; display: flex; flex-direction: column; gap: 8px; }
+.tside .tb { width: 46px; height: 46px; font-size: 1.1rem; }
+
+body.touch .help, body.touch #journalBtn { display: none; }
+body.touch #chatForm { display: none; left: 12px; right: 12px; width: auto; bottom: auto; top: 60px; }
+body.touch #chatForm.open { display: block; }
+body.touch #log { bottom: 170px; left: 12px; width: min(300px, 60vw); font-size: .85rem; }
+body.touch #hints { bottom: 175px; left: auto; right: 12px; transform: none; flex-direction: column; align-items: flex-end; }
+body.touch #holdBar { bottom: 230px; }
+body.touch .role-chip { bottom: auto; top: 60px; right: 70px; }
+body.touch #needs { top: 56px; width: 170px; font-size: .78rem; padding: 6px 8px; }
+body.touch .bar { flex-wrap: wrap; gap: 6px; padding: 4px 6px 4px 10px; }
+body.touch .bar .room { font-size: .85rem; }
+body.touch #clock { top: 62px; left: 12px; transform: none; font-size: .8rem; padding: 4px 10px; max-width: calc(100vw - 150px); white-space: normal; }
+body.touch .lobby-toggle { top: 62px; right: 12px; font-size: .85rem; padding: .35em .7em; }
+body.touch #needs { top: 100px; }
+body.touch .side { top: auto; bottom: 170px; max-height: 55vh; }
+body.touch #hints { bottom: 168px; }
