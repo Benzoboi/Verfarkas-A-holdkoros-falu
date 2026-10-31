@@ -85,8 +85,8 @@ mind kódból generálva, irány és távolság szerint (🔊 gombbal némíthat
 a talaj szerint (fű, földút, kő, fapadló, hó, homok; a farkas tompán dobban), és szinte minden
 cselekvés szól: lámpás, csapda, leselkedés, lövés, elalvás, figyelmeztetés, győzelem / vereség.
 
-**Zene.** Térképenként saját, kódból komponált zene (🎵 gombbal kapcsolható): a nyári faluban furulya
-és pengetős, télen csengettyűk, karácsonykor zenedoboz és szánkócsengő, halloweenkor orgona,
+**Zene.** Térképenként saját, megírt dallam nappalra és éjszakára, kódból szintetizálva (🎵 gombbal kapcsolható): a nyári faluban furulya
+és pengetős, télen csengettyűk, karácsonykor zenedoboz és szánkócsengő, halloweenkor pizzicato és orgona,
 a strandon marimba és konga, a hegyekben kürt és mély bordúnzúgás. Nappal nyugodt, a szavazáskor dobok
 szólnak, éjjel mollra vált, lüktető basszussal és szívdobbanással — és egyre feszültebb, minél
 mélyebb az éj (telihold, vihar és haldoklás még rá is tesz). Akasztófa a főtéren,
