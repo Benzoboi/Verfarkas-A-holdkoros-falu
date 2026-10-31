@@ -542,6 +542,15 @@
       spray(8, tx, ty, { color: [0xffffff, 0x9cc3e6], angle: -Math.PI / 2, spread: 1, speed: [6, 14], gravity: 6, life: 500 });
     }
 
-    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump };
+    /** Gyorsjelzés a pályán: ugráló ikon, körülötte terjedő kör. */
+    function ping(m, color) {
+      const ring = scene.add.circle(m.x, m.y - 6, 4).setStrokeStyle(1.5, color, 1).setDepth(100003);
+      scene.tweens.add({ targets: ring, radius: 22, alpha: 0, duration: 900, repeat: 2, onComplete: () => ring.destroy() });
+      const icon = scene.add.text(m.x, m.y - 22, m.emoji, { fontSize: '12px' }).setOrigin(0.5, 1).setResolution(4).setDepth(100004);
+      scene.tweens.add({ targets: icon, y: icon.y - 4, duration: 300, yoyo: true, repeat: 5 });
+      scene.tweens.add({ targets: icon, alpha: 0, delay: 3800, duration: 500, onComplete: () => icon.destroy() });
+    }
+
+    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping };
   };
 })();

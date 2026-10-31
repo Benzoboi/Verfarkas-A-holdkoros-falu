@@ -427,6 +427,7 @@ function handle(lobby, p, a, ws, msg) {
     case 'door': return onDoor(lobby, a, ws, msg);
     case 'exit': return onExit(lobby, a, ws, msg);
     case 'act': return onAct(lobby, a, ws, msg);
+    case 'ping': return onPing(lobby, p, a, msg);
     case 'leaving':
       // A Kilépés gomb: ha a gazda megy el, azonnal átadjuk a szerepet.
       if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
@@ -1164,6 +1165,51 @@ function onSay(lobby, p, a, msg) {
     return deliver(b => game.lovers.includes(b.pid), { ch: 'szerelmesek' });
   }
   deliver(b => b.area === a.area && Math.hypot(b.x - a.x, b.y - a.y) <= FALU.HEAR_RADIUS && (b.alive || !game || !b.alive));
+}
+
+/* ============================================================ gyorsjelzések */
+
+const PINGS = { 1: { emoji: '❗', text: 'Gyanús!' }, 2: { emoji: '👉', text: 'Ide gyertek!' }, 3: { emoji: '⚠️', text: 'Veszély!' }, 4: { emoji: '🆘', text: 'Segítség!' } };
+const PING_RANGE = 16 * T;
+const PING_COOLDOWN_MS = 2500;
+
+/** Gyorsjelzés: mint egy kiáltás — a környéken látják. A „Gyanús!” a melletted állóra mutat. */
+function onPing(lobby, p, a, msg) {
+  const k = msg.k | 0;
+  if (!PINGS[k]) return;
+  const t = now();
+  if (t - (a.lastPing || 0) < PING_COOLDOWN_MS) return;
+  a.lastPing = t;
+  let x = a.x, y = a.y, target = null;
+  if (k === 1) {
+    // a legközelebbi alak, akit a jelző lát (névtelen farkasnál nincs név)
+    let best = null, bd = 3 * T;
+    for (const b of Object.values(lobby.g.avatars)) {
+      if (b === a || b.area !== a.area || canSee(lobby, a, b) !== 1) continue;
+      const d = dist(a, b);
+      if (d <= bd) { best = b; bd = d; }
+    }
+    if (best) {
+      x = best.x; y = best.y;
+      const anon = best.wolfForm && !(isWolf(lobby, a.pid) || !a.alive);
+      target = anon ? 'egy vérfarkas' : nameOf(lobby, best.pid);
+    }
+  }
+  const game = GAME(lobby);
+  const msgOut = JSON.stringify({
+    t: 'ping', id: p.id, name: a.wolfForm ? 'Vérfarkas' : p.name, k, emoji: PINGS[k].emoji, text: PINGS[k].text,
+    x: Math.round(x), y: Math.round(y), area: a.area, target, place: WD(lobby).placeName(x, y)
+  });
+  for (const s of lobby.g.sockets) {
+    const b = lobby.g.avatars[s.pid];
+    if (!b) continue;
+    if (game && !game.result) {
+      if (!a.alive && b.alive) continue;                                   // a holtak jelzését csak a holtak látják
+      if (a.wolfForm && !isWolf(lobby, b.pid) && b !== a) continue;        // farkasalakban csak a falka
+    }
+    const vp = viewPoint(lobby, b);
+    if (b === a || (vp.area === a.area && Math.hypot(vp.x - x, vp.y - y) <= PING_RANGE)) s.ws.send(msgOut);
+  }
 }
 
 /* ================================================================= látótér */

@@ -139,6 +139,8 @@
       sendMsg({ t: 'act', k, on: true });
     }
     if (e.code === 'KeyJ' && !e.repeat) UI.toggleJournal();
+    // 1–4: gyorsjelzések
+    if (/^Digit[1-4]$/.test(e.code) && !e.repeat && S.phase !== 'lobby') sendMsg({ t: 'ping', k: Number(e.code.slice(5)) });
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { zoomDelta = Math.min(3, zoomDelta + 1); applyZoom(); }
     if (e.key === '-' || e.code === 'NumpadSubtract') { zoomDelta = Math.max(-3, zoomDelta - 1); applyZoom(); }
     // Q: enni, T: inni, F: lámpás, G: ételt adni
@@ -204,6 +206,10 @@
       b.addEventListener('pointerup', up);
       b.addEventListener('pointercancel', up);
       b.addEventListener('pointerleave', up);
+    }
+    $('tPing').onclick = () => $('pingMenu').classList.toggle('open');
+    for (const b of document.querySelectorAll('#pingMenu [data-p]')) {
+      b.onclick = () => { sendMsg({ t: 'ping', k: Number(b.dataset.p) }); $('pingMenu').classList.remove('open'); };
     }
     $('tChat').onclick = () => { $('chatForm').classList.toggle('open'); if ($('chatForm').classList.contains('open')) chatInput.focus(); };
     $('tJournal').onclick = () => UI.toggleJournal();
@@ -391,6 +397,13 @@
         break;
       case 'alert': S.alert = m; UI.onAlert(m); break;
       case 'shoot': UI.onShoot(m); break;
+      case 'ping': {
+        const L = listener();
+        if (FX && m.area === L.area) FX.ping(m, { 1: 0xff5a4a, 2: 0x6ee7d0, 3: 0xffcf4a, 4: 0xff7ab8 }[m.k] || 0xffffff);
+        SND.play(m.k >= 3 ? 'alarm' : 'ping', { dx: m.x - L.x, dy: m.y - L.y, range: 400 });
+        logLine(m.name, m.emoji + ' ' + m.text + (m.target ? ' — ' + m.target : '') + ' (' + m.place + ')', 'ping');
+        break;
+      }
       case 'over': UI.onOver(m); break;
       case 'say': {
         const e = ents.get(m.id);

@@ -479,3 +479,9 @@ body.touch #hints { bottom: 168px; }
 
 .banner.spec { top: auto; bottom: 120px; font-size: .9rem; background: rgba(20, 24, 60, .8); }
 body.touch .banner.spec { bottom: 250px; }
+
+#pingMenu { display: none; position: absolute; right: 56px; top: 0; gap: 6px; }
+#pingMenu.open { display: flex; }
+#pingMenu .tb { width: 46px; height: 46px; font-size: 1.1rem; }
+.tside { position: absolute; }
+#log .ping b { color: #ffcf7a; }

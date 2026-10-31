@@ -788,6 +788,26 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     await sleep(80);
   }
 
+  /* ------------------------------------------------------- gyorsjelzések */
+  {
+    const host = Object.values(P).find(pl => pl.id === lobby.hostId);
+    say(host, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+    place(P.Béla, ...plaza(0, 0)); place(P.Cili, ...plaza(10, 0)); place(P.Dani, ...plaza(5 * T, 0));
+    P.Emma.a.x = 5 * T; P.Emma.a.y = 31 * T; // messze
+    for (const pl of Object.values(P)) pl.ws.clear();
+    say(P.Béla, { t: 'ping', k: 1 });
+    const pg = P.Dani.ws.last('ping');
+    ok(pg && pg.k === 1 && pg.target === 'Cili', 'a „Gyanús!” a mellette álló Cilire mutat');
+    ok(!P.Emma.ws.last('ping'), 'a messzi Emma nem látja a jelzést');
+    say(P.Béla, { t: 'ping', k: 2 });
+    ok(P.Dani.ws.all('ping').length === 1, 'két jelzés között várni kell (nincs spam)');
+    P.Béla.a.lastPing = 0;
+    say(P.Béla, { t: 'ping', k: 4 });
+    ok(P.Dani.ws.last('ping').k === 4, 'a „Segítség!” jelzés is megérkezik');
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);

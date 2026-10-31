@@ -257,6 +257,8 @@
       burst(t + 0.4, 1.6, out, { freq: 90, peak: 0.6, a: 0.2 });
     },
     fanfare({ t, out }) { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('square', f, t + i * 0.12, 0.12, out, 0.08)); },
+    ping({ t, out }) { tone('sine', 988, t, 0.12, out, 0.18, 0.005); tone('sine', 1319, t + 0.1, 0.18, out, 0.16, 0.005); },
+    alarm({ t, out }) { for (let i = 0; i < 3; i++) tone('square', i % 2 ? 660 : 880, t + i * 0.14, 0.1, out, 0.07, 0.005); },
     hit({ t, out }) {
       tone('triangle', 420, t, 0.06, out, 0.4, 0.002);
       burst(t, 0.05, out, { type: 'bandpass', freq: 1600, peak: 0.5 });
