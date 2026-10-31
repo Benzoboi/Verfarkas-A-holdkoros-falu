@@ -5,3 +5,6 @@ Thumbs.db
 
 # a szabálykönyv fotói — szerzői jogvédett, nem publikus
 kkepek/
+
+# mentett szobák (a szerver írja)
+data/

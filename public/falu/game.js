@@ -1,0 +1,945 @@
+/* A 2D falu kliense: hálózat, Phaser-jelenet, mozgás, fények. A panelek a ui.js-ben vannak. */
+(function () {
+  'use strict';
+
+  const F = window.FALU;
+  const ART = window.FALU_ART;
+  const T = F.TILE;
+  const SESSION_KEY = 'falu-session';
+  const NAME_KEY = 'falu-name';
+  const LOOK_KEY = 'falu-look';
+  const SEND_MS = 50;
+
+  const NIGHT_DARK = 0.9;
+  const INDOOR_DARK = 0.45;
+  const DUSK_MS = 10000;
+  const DAWN_MS = 8000;
+  const NIGHT_COLOR = 0x070a1c;
+  const NAME_RANGE_NIGHT = 2.6 * T;
+
+  const $ = id => document.getElementById(id);
+  const SND = window.FALU_SOUND;
+  let FX = null;
+
+  let session = loadSession();
+  let ws = null;
+  let reconnectTimer = null;
+  let scene = null;
+  let chatFocused = false;
+  let timeOffset = 0;
+  let area = -1;
+
+  /** Minden, amit a szervertől tudunk. A ui.js is ebből olvas. */
+  const S = {
+    myId: null, code: null, host: null, phase: 'lobby',
+    clock: null, day: 0, settings: {},
+    roster: [], role: null, alive: true, dying: 0,
+    lit: new Set(), broken: new Set(), planks: {}, lampsOut: new Set(),
+    prints: [], corpses: [], traps: [], votes: {}, eyes: [], love: null, alert: null,
+    peek: false, hold: null, needs: { on: false }, fires: null
+  };
+  window.FALU_STATE = S;
+
+  /** id → entitás. Névtelen farkasok: „w:N”, kiszagolt alakok: „s:N”. */
+  const ents = new Map();
+  const me = { x: 0, y: 0, dir: 0, moving: false, ready: false, sent: '', sentAt: 0, doorAt: 0, keys: {} };
+  S.pos = me;
+
+  const serverNow = () => Date.now() + timeOffset;
+
+  /* ------------------------------------------------------------ munkamenet */
+
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null; } catch (e) { return null; }
+  }
+  function saveSession(s) {
+    session = s;
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else localStorage.removeItem(SESSION_KEY);
+  }
+
+  async function api(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Hiba történt.');
+    return j;
+  }
+
+  /* --------------------------------------------------------------- belépés */
+
+  function showJoin(msg) {
+    $('hud').hidden = true;
+    $('join').hidden = false;
+    $('err').textContent = msg || '';
+    $('name').value = localStorage.getItem(NAME_KEY) || '';
+    const k = new URLSearchParams(location.search).get('k');
+    if (k) $('code').value = k.toUpperCase();
+    ($('name').value ? ($('code').value ? $('joinBtn') : $('createBtn')) : $('name')).focus();
+  }
+
+  async function enter(kind) {
+    const name = $('name').value.trim();
+    if (!name) { $('err').textContent = 'Adj meg egy nevet!'; $('name').focus(); return; }
+    localStorage.setItem(NAME_KEY, name);
+    $('err').textContent = '';
+    try {
+      const r = kind === 'create'
+        ? await api('/api/create', { name, mode: 'falu' })
+        : await api('/api/join', { name, code: $('code').value.trim() });
+      saveSession({ code: r.code, pid: r.pid, token: r.token });
+      history.replaceState(null, '', '?k=' + r.code);
+      startGame();
+    } catch (e) {
+      $('err').textContent = e.message;
+    }
+  }
+
+  $('createBtn').onclick = () => enter('create');
+  $('joinBtn').onclick = () => enter('join');
+  $('code').addEventListener('keydown', e => { if (e.key === 'Enter') enter('join'); });
+  $('name').addEventListener('keydown', e => { if (e.key === 'Enter') enter($('code').value.trim() ? 'join' : 'create'); });
+
+  async function leave() {
+    const s = session;
+    saveSession(null);
+    if (ws) { ws.onclose = null; ws.close(); }
+    try { await api('/api/action', { code: s.code, pid: s.pid, token: s.token, type: 'leave' }); } catch (e) { /* mindegy */ }
+    location.href = '/falu/';
+  }
+
+  /* ------------------------------------------------------------------ chat */
+
+  const chatInput = $('chatInput');
+  const typing = () => {
+    const el = document.activeElement;
+    return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+  };
+  document.addEventListener('focusin', () => { if (typing()) { chatFocused = true; releaseKeys(); } });
+  document.addEventListener('focusout', () => setTimeout(() => { chatFocused = typing(); }, 0));
+  chatInput.addEventListener('keydown', e => { if (e.key === 'Escape') { chatInput.value = ''; chatInput.blur(); } });
+  $('chatForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (text) sendMsg({ t: 'say', text });
+    chatInput.value = '';
+    chatInput.blur();
+  });
+
+  // Saját billentyűkezelés: a Phaseré nem tudja, ha egy HTML-mezőbe gépelünk.
+  const KEYMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+  document.addEventListener('keydown', e => {
+    if ($('hud').hidden) return;
+    if (e.key === 'Enter' && !typing() && !UI.modalOpen()) { e.preventDefault(); chatInput.focus(); return; }
+    if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (KEYMAP[e.code]) { me.keys[KEYMAP[e.code]] = true; e.preventDefault(); return; }
+    if ((e.code === 'KeyE' || e.code === 'KeyR') && !e.repeat) {
+      const k = e.code === 'KeyE' ? 'E' : 'R';
+      sendMsg({ t: 'act', k, on: true });
+    }
+    if (e.code === 'KeyJ' && !e.repeat) UI.toggleJournal();
+    if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { zoomDelta = Math.min(3, zoomDelta + 1); applyZoom(); }
+    if (e.key === '-' || e.code === 'NumpadSubtract') { zoomDelta = Math.max(-3, zoomDelta - 1); applyZoom(); }
+    // Q: enni, T: inni, F: lámpás, G: ételt adni
+    const NKEY = { KeyQ: 'Q', KeyT: 'T', KeyF: 'F', KeyG: 'G' }[e.code];
+    if (NKEY && !e.repeat && S.phase === 'play') sendMsg({ t: 'key', k: NKEY });
+  });
+  document.addEventListener('keyup', e => {
+    if (KEYMAP[e.code]) me.keys[KEYMAP[e.code]] = false;
+    if (e.code === 'KeyE' || e.code === 'KeyR') sendMsg({ t: 'act', k: e.code === 'KeyE' ? 'E' : 'R', on: false });
+  });
+  window.addEventListener('blur', releaseKeys);
+  function releaseKeys() {
+    me.keys = {};
+    if (S.hold) { sendMsg({ t: 'act', k: 'E', on: false }); sendMsg({ t: 'act', k: 'R', on: false }); }
+  }
+
+  function logLine(name, text, cls) {
+    const log = $('log');
+    const div = document.createElement('div');
+    if (cls) div.className = cls;
+    if (name) {
+      const b = document.createElement('b');
+      b.textContent = name + ': ';
+      div.appendChild(b);
+      div.appendChild(document.createTextNode(text));
+    } else {
+      div.classList.add('sys');
+      div.textContent = text;
+    }
+    log.appendChild(div);
+    while (log.children.length > 8) log.removeChild(log.firstChild);
+    [...log.children].forEach((c, i, all) => c.classList.toggle('old', i < all.length - 3));
+  }
+
+  let toastTimer = null;
+  function toast(text) {
+    const el = $('toast');
+    el.textContent = text;
+    el.hidden = false;
+    el.classList.remove('fade');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.classList.add('fade');
+      toastTimer = setTimeout(() => { el.hidden = true; }, 600);
+    }, 3400);
+  }
+
+  /* ---------------------------------------------------------------- hálózat */
+
+  function sendMsg(m) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
+  }
+
+  function connect() {
+    clearTimeout(reconnectTimer);
+    const s = session;
+    const q = new URLSearchParams({ code: s.code, pid: s.pid, token: s.token });
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?' + q);
+    ws.onopen = () => { $('status').hidden = true; };
+    ws.onmessage = e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      onMessage(m);
+    };
+    ws.onclose = e => {
+      ws = null;
+      if (e.code === 4001) { saveSession(null); location.reload(); return; }
+      if (e.code === 4000) { status('Ezt a játékost egy másik lapon nyitottad meg.'); return; }
+      status('Megszakadt a kapcsolat — újracsatlakozás…');
+      reconnectTimer = setTimeout(connect, 1500);
+    };
+  }
+
+  function status(text) {
+    $('status').textContent = text;
+    $('status').hidden = false;
+  }
+
+  function onMessage(m) {
+    switch (m.t) {
+      case 'hello': {
+        S.myId = m.you;
+        S.code = m.code;
+        timeOffset = m.now - Date.now();
+        S.clock = m.clock; S.day = m.day;
+        S.lit = new Set(m.lit);
+        $('roomCode').textContent = m.code;
+        setRoster(m.players);
+        applyPositions(m.pos, true);
+        // Az elmentett kinézetet visszük magunkkal az új szobába is.
+        const saved = loadLook();
+        if (saved) sendMsg({ t: 'look', look: saved });
+        break;
+      }
+      case 'roster': setRoster(m.players); break;
+      case 'lobby':
+        S.phase = m.phase; S.host = m.host; S.settings = m.settings;
+        buildScene(m.settings.map || F.DEFAULT_MAP);
+        UI.onLobby(m);
+        break;
+      case 'role':
+        S.role = m.role ? m : null;
+        UI.onRole(S.role);
+        placeHomeMarker();
+        break;
+      case 'started':
+        S.alive = true; S.dying = 0;
+        UI.onStarted();
+        SND.play('toll');
+        break;
+      case 'reset':
+        S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
+        S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
+        UI.onReset();
+        break;
+      case 's': applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
+      case 'fix': me.x = m.x; me.y = m.y; break;
+      case 'lit': S.lit = new Set(m.h); break;
+      case 'toast': toast(m.text); logLine(null, m.text); break;
+      case 'fx': if (FX) FX.effect(m, listener(), S.myId, ents); break;
+      case 'time': {
+        const prev = S.clock && S.clock.phase;
+        timeOffset = m.now - Date.now();
+        S.clock = m.clock; S.day = m.day;
+        if (S.clock && prev !== S.clock.phase) {
+          if (S.clock.phase === 'night') {
+            toast(area === 0 ? '🌙 Leszállt az éj. Siess haza!' : '🌙 Leszállt az éj.');
+            SND.play('howl', { dx: -180, dy: -120, range: 400 });
+          } else if (S.clock.phase === 'day') {
+            toast('☀️ ' + S.day + '. nap — felkelt a nap.');
+            SND.play('birds');
+          } else if (S.clock.phase === 'vote') SND.play('bell');
+        }
+        UI.onTime();
+        break;
+      }
+      case 'doors': S.broken = new Set(m.broken); S.planks = m.planks; break;
+      case 'lamps': S.lampsOut = new Set(m.out); break;
+      case 'needs': S.needs = m; UI.onNeeds(m); break;
+      case 'fires': S.fires = new Set(m.h); break;
+      case 'fish': {
+        if (m.dir != null) me.dir = m.dir;
+        S.fishBite = m.s === 'bite';
+        if (m.s === 'caught' && FX) FX.fishJump(ents.get(S.myId));
+        UI.onFish(m.s);
+        if (m.s === 'cast') SND.play('cast');
+        else if (m.s === 'bite') SND.play('bite');
+        else if (m.s === 'caught') { toast('🐟 Fogtál egy halat!'); SND.play('chime'); }
+        else if (m.s === 'early') toast('Túl korán rántottad meg — elúszott.');
+        else if (m.s === 'late') toast('Elszalasztottad a kapást.');
+        break;
+      }
+      case 'prints': S.prints = m.list; drawPrints(); break;
+      case 'corpses': S.corpses = m.list; drawCorpses(); break;
+      case 'traps': S.traps = m.list; drawTraps(); break;
+      case 'votes':
+        if (S.myId && m.v[S.myId] !== S.votes[S.myId]) SND.play('tick');
+        S.votes = m.v; UI.onVotes();
+        break;
+      case 'hint': UI.onHint(m); break;
+      case 'hold':
+        if (m.dir != null) me.dir = m.dir;   // a munka felé fordul
+        S.hold = m.end ? null : { label: m.label, ms: m.ms, start: performance.now() };
+        UI.onHold(S.hold);
+        break;
+      case 'peek': S.peek = m.on; camKey = ''; break;
+      case 'noise': {
+        logLine(null, m.text + ' ' + m.place + '!', 'noise');
+        toast(m.text + ' ' + m.place + '!');
+        const L = listener();
+        const kind = m.text.includes('🚪') ? 'knock' : m.text.includes('💥') ? 'crash' : m.text.includes('⚔') ? 'slash' : 'scream';
+        SND.play(kind, { dx: m.x - L.x, dy: m.y - L.y, range: 420, muffled: L.area !== 0 });
+        break;
+      }
+      case 'clue': UI.onClue(m); if (!m.old) SND.play('chime'); break;
+      case 'dying': S.dying = m.until; UI.onDying(m.until); break;
+      case 'dead': S.alive = false; S.dying = 0; UI.onDead(); break;
+      case 'death':
+        logLine(null, '☠️ ' + m.text + ' Szerepe: ' + m.role, 'death');
+        toast('☠️ ' + m.text);
+        if (m.cause !== 'vote') SND.play('toll');
+        break;
+      case 'alert': S.alert = m; UI.onAlert(m); break;
+      case 'shoot': UI.onShoot(m); break;
+      case 'over': UI.onOver(m); break;
+      case 'say': {
+        const e = ents.get(m.id);
+        const p = S.roster.find(x => x.id === m.id);
+        const name = (p ? p.name : '???') + (m.ch ? ' (' + m.ch + ')' : '');
+        logLine(name, m.text, m.ch ? 'ch' : '');
+        if (e && !m.ch) showBubble(e, m.text);
+        break;
+      }
+    }
+  }
+
+  function loadLook() {
+    try { return JSON.parse(localStorage.getItem(LOOK_KEY)); } catch (e) { return null; }
+  }
+
+  function setRoster(list) {
+    const prev = new Map(S.roster.map(p => [p.id, p]));
+    S.roster = list;
+    for (const p of list) {
+      const old = prev.get(p.id);
+      if (S.myId && p.id !== S.myId) {
+        if (!old && me.ready) logLine(null, p.name + ' megérkezett a faluba.');
+        else if (old && old.online && !p.online) logLine(null, p.name + ' elment.');
+        else if (old && !old.online && p.online) logLine(null, p.name + ' visszatért.');
+      }
+      let e = ents.get(p.id);
+      if (!e) { e = newEnt(); ents.set(p.id, e); }
+      e.name = p.name; e.look = p.look; e.online = p.online;
+    }
+    for (const [id, e] of ents) {
+      if (!id.includes(':') && !list.some(p => p.id === id)) { destroyEnt(e); ents.delete(id); }
+    }
+    const on = list.filter(p => p.online).length;
+    $('count').textContent = '👥 ' + on + '/' + list.length;
+    $('count').title = on + ' játékos van most a faluban, összesen ' + list.length;
+    if (scene) for (const [id, e] of ents) ensureSprite(e, id);
+    UI.onRoster(list);
+  }
+
+  function newEnt() {
+    return { x: 0, y: 0, tx: 0, ty: 0, dir: 0, moving: false, flags: 0, seen: false, sprite: null, label: null, bubble: null, mark: null };
+  }
+
+  /** A szerver csak azokat küldi, akiket látsz; aki kimarad, az eltűnik a szemed elől. */
+  function applyPositions(list, initial) {
+    const inView = new Set();
+    for (const [id, x, y, dir, moving, flags, act] of list) {
+      let e = ents.get(id);
+      if (!e && id.includes(':')) {
+        e = newEnt();
+        e.name = id[0] === 'w' ? 'Vérfarkas' : '';
+        e.anon = true;
+        ents.set(id, e);
+        if (scene) ensureSprite(e, id);
+      }
+      if (!e) continue;
+      inView.add(id);
+      e.flags = flags || 0;
+      e.act = act || 0;
+      if (id === S.myId) {
+        if (initial || !me.ready) { me.x = x; me.y = y; me.dir = dir; me.ready = true; }
+        continue;
+      }
+      if (!e.seen) { e.x = x; e.y = y; }
+      e.tx = x; e.ty = y; e.dir = dir; e.moving = !!moving;
+      e.seen = true;
+    }
+    for (const [id, e] of ents) {
+      if (id === S.myId || inView.has(id)) continue;
+      e.seen = false;
+      if (e.anon) { destroyEnt(e); ents.delete(id); }
+    }
+  }
+
+  /* ----------------------------------------------------------------- Phaser */
+
+  function startGame() {
+    $('join').hidden = true;
+    $('hud').hidden = false;
+    $('roomCode').textContent = session.code;
+    connect();
+  }
+
+  // A jelenet csak akkor épül fel, amikor már tudjuk, melyik térképen játszik a szoba.
+  let builtMap = null;
+  function buildScene(mapKey) {
+    if (builtMap) {
+      // A gazda térképet váltott: a legegyszerűbb tisztán újraépíteni az egészet.
+      if (mapKey !== builtMap) location.reload();
+      return;
+    }
+    builtMap = mapKey;
+    F.select(mapKey);
+    {
+      new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: 'game',
+        backgroundColor: '#000000',
+        pixelArt: true,
+        roundPixels: true,
+        scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
+        scene: { create, update }
+      });
+    }
+  }
+
+  // A játékos a + / − gombbal nagyíthat és kicsinyíthet (kicsinyítve a fél falut látja).
+  let zoomDelta = 0;
+  function zoomFor(w, h) {
+    const base = Math.max(2, Math.floor(Math.min(w / (T * 22), h / (T * 12))));
+    return Math.max(1, Math.min(6, base + zoomDelta));
+  }
+  function applyZoom() {
+    if (!scene) return;
+    scene.cameras.main.setZoom(zoomFor(scene.scale.width, scene.scale.height));
+    camKey = '';
+  }
+
+  let INDOOR_LIGHTS = {};
+  function indoorLights() {
+    const out = {};
+    for (const h of F.HOMES) {
+      const list = out[h.id] = [];
+      for (let y = h.room.y0; y <= h.room.y1; y++) {
+        for (let x = h.room.x0; x <= h.room.x1; x++) {
+          const c = F.tileAt(x, y);
+          if (c === 't' || c === 'f' || c === 'u' || c === 'a') list.push([x * T + T / 2, y * T + (c === 'f' ? 12 : 4)]);
+        }
+      }
+    }
+    return out;
+  }
+
+  function create() {
+    scene = this;
+    INDOOR_LIGHTS = indoorLights();
+    const ts = ART.buildTileset(F);
+    this.textures.addCanvas('tiles', ts.canvas);
+    const map = this.make.tilemap({ data: ts.index, tileWidth: T, tileHeight: T });
+    const tileset = map.addTilesetImage('tiles', 'tiles', T, T, 0, 0);
+    map.createLayer(0, tileset, 0, 0).setDepth(-1);
+
+    this.textures.addCanvas('light-me', ART.lightTexture(64, 1));
+    this.textures.addCanvas('light-small', ART.lightTexture(38, 1));
+    this.textures.addCanvas('light-lantern', ART.lightTexture(44, 0.9));
+    this.textures.addCanvas('light-big', ART.lightTexture(110, 1));
+    this.textures.addCanvas('light-lamp', ART.lightTexture(52, 0.95));
+    this.textures.addCanvas('light-win', ART.lightTexture(26, 0.75));
+    this.textures.addCanvas('light-candle', ART.lightTexture(56, 1));
+    this.textures.addCanvas('glow', ART.glowTexture(24, '255,196,90'));
+    const props = ART.propTextures();
+    for (const k of Object.keys(props)) this.textures.addCanvas(k, props[k]);
+    addSheet('wolf', ART.wolfSheet());
+    this.textures.addCanvas('puff', ART.puffTexture(8));
+    // Akasztófa a főtéren (a talppontja a csempe alja)
+    this.add.image(F.GALLOWS_TILE[0] * T + 8, (F.GALLOWS_TILE[1] + 1) * T, 'gallows').setOrigin(0.5, 1).setDepth((F.GALLOWS_TILE[1] + 1) * T - 2);
+    if (F.MAP.key === 'karacsony') {
+      this.add.image(F.XMAS_TILE[0] * T + 8, (F.XMAS_TILE[1] + 1) * T, 'xmastree').setOrigin(0.5, 1).setDepth((F.XMAS_TILE[1] + 1) * T - 2);
+    }
+    // Templomtorony és díszek a házakon (kémény, virágláda / koszorú / pókháló — térképenként)
+    const theme = F.MAP.theme || {};
+    this.textures.addCanvas('tower', ART.towerTexture(theme));
+    const deco = ART.decorTextures();
+    for (const k of Object.keys(deco)) this.textures.addCanvas(k, deco[k]);
+    for (const h of F.HOMES) {
+      if (h.kind === 'church') {
+        this.add.image(h.door.x * T + 8, h.door.y * T - 8, 'tower').setOrigin(0.5, 1).setDepth(h.door.y * T);
+        continue;
+      }
+      const [chx, chy] = h.chimney || [(h.door.x + 1) * T + 6, (h.door.y - 2) * T + 2];
+      this.add.image(chx, chy + 7, theme.roofSnow ? 'chimneySnow' : 'chimney').setOrigin(0.5, 1).setDepth(0.8);
+      if (theme.lights) this.add.image(h.door.x * T + 8, h.door.y * T + 6, 'wreath').setDepth(0.8);
+      for (const w of h.windows) {
+        if (theme.ground === 'autumn') this.add.image(w.x * T + 4, w.y * T + 4, 'cobweb').setOrigin(0).setDepth(0.8);
+        else if (theme.ground !== 'snow') this.add.image(w.x * T + 8, w.y * T + 12, 'flowerbox').setOrigin(0.5, 0).setDepth(0.8);
+      }
+    }
+    this.pumpkinGlow = F.GLOWS.map(([x, y]) => this.add.image(x, y, 'glow').setScale(0.9).setDepth(50001).setBlendMode('ADD').setVisible(false));
+    FX = window.FALU_FX(this);
+
+    this.dark = this.add.renderTexture(0, 0, F.W * T, F.H * T).setOrigin(0).setDepth(50000);
+    this.roomCut = this.make.image({ key: 'px', add: false }).setOrigin(0);
+
+    this.winGlass = [];
+    for (const h of F.HOMES) {
+      for (const w of h.windows) {
+        const glass = this.add.rectangle(w.x * T + 5, w.y * T + 5, 6, 5, 0xf2c76a).setOrigin(0).setDepth(0.5).setVisible(false);
+        const glow = this.add.image(w.x * T + 8, w.y * T + 8, 'glow').setDepth(50001).setBlendMode('ADD').setVisible(false);
+        this.winGlass.push({ home: h.id, glass, glow, x: w.x * T + 8, y: w.y * T + 8 });
+      }
+    }
+    this.lampGlow = F.LAMPS.map(([x, y]) => this.add.image(x, y, 'glow').setScale(1.6).setDepth(50001).setBlendMode('ADD').setVisible(false));
+
+    // Ajtók: deszkák és betört lyuk
+    this.doorFx = F.HOMES.map(h => {
+      const x = h.door.x * T, y = h.door.y * T;
+      return {
+        hole: this.add.image(x + 4, y + 3, 'hole').setOrigin(0).setDepth(0.6).setVisible(false),
+        planks: [0, 1, 2].map(i => this.add.image(x + 2, y + 5 + i * 3.5, 'plank').setOrigin(0).setAngle(i === 1 ? -8 : 6).setDepth(0.7).setVisible(false))
+      };
+    });
+    // Belül is látszik a barikád a lábtörlő fölött
+    this.inPlanks = F.HOMES.map(h => [0, 1, 2].map(i => this.add.image(h.mat.x * T + 2, (h.mat.y + 1) * T - 2 + i * 0, 'plank')
+      .setOrigin(0).setAngle(i === 1 ? -10 : i === 2 ? 10 : 0).setDepth(0.7).setVisible(false)));
+
+    // Éjjeli feladatok jelei
+    this.taskMarks = F.TASKS.map(tk => this.add.text(tk.x, tk.y - 10, '✦', {
+      fontFamily: 'sans-serif', fontSize: '8px', color: '#f3d58e', stroke: '#0a0912', strokeThickness: 2
+    }).setOrigin(0.5).setResolution(4).setDepth(50002).setVisible(false));
+    this.tweens.add({ targets: this.taskMarks, alpha: 0.35, duration: 900, yoyo: true, repeat: -1 });
+
+    this.printLayer = [];
+    this.corpseLayer = [];
+    this.trapLayer = [];
+    this.eyeMarks = F.HOMES.map(h => this.add.text(h.door.x * T + 8, (h.door.y - 2) * T, '👁', { fontSize: '10px' })
+      .setOrigin(0.5).setResolution(4).setDepth(50003).setVisible(false));
+    this.loveMark = this.add.text(0, 0, '♥', { fontFamily: 'sans-serif', fontSize: '9px', color: '#ff7ab8', stroke: '#0a0912', strokeThickness: 2 })
+      .setOrigin(0.5).setResolution(4).setDepth(100003).setVisible(false);
+    this.alertMark = this.add.text(0, 0, '', { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '8px', fontStyle: 'bold', color: '#9fd18a', stroke: '#0a0912', strokeThickness: 2 })
+      .setOrigin(0.5, 1).setResolution(4).setDepth(100003).setVisible(false);
+
+    const cam = this.cameras.main;
+    cam.setZoom(zoomFor(this.scale.width, this.scale.height));
+    this.scale.on('resize', size => { cam.setZoom(zoomFor(size.width, size.height)); camKey = ''; });
+
+    for (const [id, e] of ents) ensureSprite(e, id);
+    placeHomeMarker();
+    drawPrints(); drawCorpses(); drawTraps();
+  }
+
+  function addSheet(key, canvas) {
+    const tex = scene.textures.addCanvas(key, canvas);
+    for (let dir = 0; dir < 4; dir++) {
+      for (let f = 0; f < 3; f++) tex.add(dir * 3 + f, 0, f * ART.CH_W, dir * ART.CH_H, ART.CH_W, ART.CH_H);
+    }
+  }
+
+  const lookKey = look => look ? [look.skin, look.hair, look.style, look.tunic, look.hat, look.extra].join('') : 'x';
+
+  function textureFor(look) {
+    const key = 'ch_' + lookKey(look);
+    if (!scene.textures.exists(key)) addSheet(key, ART.characterSheet(look || F.randomLook(1)));
+    return key;
+  }
+
+  function placeHomeMarker() {
+    if (!scene) return;
+    const home = S.role ? S.role.home : -1;
+    if (scene.homeMarker && scene.homeMarker.homeId === home) return;
+    if (scene.homeMarker) { scene.homeMarker.destroy(); scene.homeMarker = null; }
+    if (home == null || home < 0) return;
+    const h = F.HOMES[home];
+    scene.homeMarker = scene.add.text(h.door.x * T + T / 2, h.door.y * T - 1, '▼ otthon', {
+      fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', fontStyle: 'bold',
+      color: '#f3d58e', stroke: '#0a0912', strokeThickness: 2
+    }).setOrigin(0.5, 1).setResolution(4).setDepth(100002);
+    scene.homeMarker.homeId = home;
+    scene.tweens.add({ targets: scene.homeMarker, y: '-=2', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  function ensureSprite(e, id) {
+    if (!scene) return;
+    if (!e.sprite) {
+      e.sprite = scene.add.sprite(e.x, e.y, 'wolf', 0).setOrigin(0.5, 19 / 20).setVisible(false);
+      e.label = scene.add.text(e.x, e.y, '', {
+        fontFamily: 'Alegreya Sans, sans-serif', fontSize: '8px', fontStyle: 'bold',
+        color: '#ffffff', stroke: '#0a0912', strokeThickness: 2
+      }).setOrigin(0.5, 1).setResolution(4).setDepth(100000).setVisible(false);
+      e.mark = scene.add.text(e.x, e.y, '▼', { fontFamily: 'sans-serif', fontSize: '7px', color: '#ff4a3a', stroke: '#0a0912', strokeThickness: 2 })
+        .setOrigin(0.5, 1).setResolution(4).setDepth(100001).setVisible(false);
+    }
+    e.humanKey = e.anon ? null : textureFor(e.look);
+    e.label.setText(e.name || '');
+    e.label.setColor(id === S.myId ? '#f3d58e' : '#ffffff');
+  }
+
+  function destroyEnt(e) {
+    if (FX) FX.forget(e);
+    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) if (e[k]) e[k].destroy();
+  }
+
+  function showBubble(e, text) {
+    if (!scene || !e.sprite) return;
+    if (e.bubble) e.bubble.destroy();
+    const b = scene.add.text(e.x, e.y, text, {
+      fontFamily: 'Alegreya Sans, sans-serif', fontSize: '8px', color: '#1a1630',
+      backgroundColor: '#f6efdc', padding: { x: 3, y: 2 }, wordWrap: { width: 96 }, align: 'center'
+    }).setOrigin(0.5, 1).setResolution(4).setDepth(100001);
+    e.bubble = b;
+    scene.time.delayedCall(3500 + text.length * 60, () => { if (e.bubble === b) { b.destroy(); e.bubble = null; } });
+  }
+
+  function drawPrints() {
+    if (!scene) return;
+    for (const o of scene.printLayer) o.destroy();
+    scene.printLayer = S.prints.map(([x, y, dir, kind]) => scene.add.image(x + (kind ? (dir % 3 ? 0 : 2) : 0), y, kind ? 'boot' : 'paw')
+      .setAngle([180, 90, -90, 0][dir] || 0).setDepth(0.2));
+  }
+
+  function drawCorpses() {
+    if (!scene) return;
+    for (const o of scene.corpseLayer) o.destroy();
+    scene.corpseLayer = [];
+    for (const c of S.corpses) {
+      const p = S.roster.find(x => x.id === c.id);
+      if (c.hanged) {
+        // A kötél a 24 széles akasztófa-kép 16. oszlopában lóg.
+        const rx = F.GALLOWS_TILE[0] * T + 8 - 12 + 16, top = (F.GALLOWS_TILE[1] + 1) * T - 40 + 13;
+        const body = scene.add.image(rx, top, textureFor(p && p.look), 0).setOrigin(0.5, 0.2).setTint(0xc0b4b4)
+          .setDepth((F.GALLOWS_TILE[1] + 1) * T - 1);
+        body.area = 0;
+        scene.tweens.add({ targets: body, angle: { from: -5, to: 5 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        scene.corpseLayer.push(body);
+        continue;
+      }
+      // Amit ránézésre látni: vér (farkas), dér (fagy), sápadtság (éhség).
+      const tint = { blood: 0xb0a0a0, frost: 0xbfdcff, pale: 0xd8d0c0, plain: 0xa8a0a8 }[c.look] || 0xb0a0a0;
+      const img = scene.add.image(c.x, c.y - 4, textureFor(p && p.look), 0).setAngle(90).setTint(tint).setDepth(c.y - 8);
+      img.area = c.area;
+      scene.corpseLayer.push(img);
+      if (c.look === 'blood') {
+        const pool = scene.add.ellipse(c.x + 2, c.y - 1, 14, 5, 0x6a0d0d, 0.6).setDepth(0.25);
+        pool.area = c.area;
+        scene.corpseLayer.push(pool);
+      } else if (c.look === 'frost') {
+        const frost = scene.add.ellipse(c.x, c.y - 2, 18, 7, 0xe8f4ff, 0.35).setDepth(0.25);
+        frost.area = c.area;
+        scene.corpseLayer.push(frost);
+      }
+      const CAUSE = { wolf: '🐺', poison: '🧪', starve: '🍖', cold: '🥶', grief: '💔', hunter: '🏹', vote: '🪢' };
+      const label = scene.add.text(c.x, c.y - 12, (c.cause && CAUSE[c.cause] ? CAUSE[c.cause] + ' ' : '') + (p ? p.name : ''), {
+        fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', color: '#d9c9c9', stroke: '#0a0912', strokeThickness: 2
+      }).setOrigin(0.5, 1).setResolution(4).setDepth(100000);
+      label.area = c.area;
+      scene.corpseLayer.push(label);
+    }
+  }
+
+  function drawTraps() {
+    if (!scene) return;
+    for (const o of scene.trapLayer) o.destroy();
+    scene.trapLayer = S.traps.map(tr => scene.add.image(tr.x, tr.y, 'trap').setDepth(0.3));
+  }
+
+  /* -------------------------------------------------------------- napszak */
+
+  function nightLevel(t) {
+    const c = S.clock;
+    if (!c || !S.alive || S.phase !== 'play') return 0;
+    if (c.phase === 'night') return Math.min(1, (c.end - t) / DAWN_MS);
+    if (c.next === 'night') return Math.max(0, 1 - (c.end - t) / DUSK_MS);
+    return 0;
+  }
+
+  const myRole = () => (S.role ? S.role.role : null);
+
+  /** A saját fénykör mérete: farkas, éjjeli bagoly, leselkedő kislány messzebbre lát. */
+  function myLight() {
+    const e = ents.get(S.myId);
+    if (e && (e.flags & 1)) return 'light-big';
+    if (S.peek) return myRole() === 'littlegirl' ? 'light-big' : 'light-me';
+    // Lámpás nélkül csak egy kis kört látsz magad körül.
+    const lantern = !S.needs.on || (S.needs.lantern && S.needs.o > 0);
+    const fog = F.MAP.fogMul && F.MAP.fogMul < 1;
+    if (myRole() === 'insomniac') return lantern ? (fog ? 'light-me' : 'light-big') : 'light-me';
+    return lantern && !fog ? 'light-me' : 'light-small';
+  }
+  const LIGHT_R = { 'light-big': 110, 'light-me': 64, 'light-small': 38 };
+
+  function listener() { return viewPoint(); }
+
+  function viewPoint() {
+    if (S.peek && area > 0) {
+      const h = F.HOMES[area - 1];
+      return { x: h.front[0], y: h.front[1] + 14, area: 0 };
+    }
+    return { x: me.x, y: me.y, area };
+  }
+
+  function drawDarkness(sc, level) {
+    const rt = sc.dark;
+    rt.clear();
+    if (S.needs.sleeping && S.alive) { rt.fill(0x000000, 0.96); return; }
+    const vp = viewPoint();
+    if (vp.area > 0) {
+      const h = F.HOMES[vp.area - 1], r = h.room;
+      const x = r.x0 * T, y = r.y0 * T, w = (r.x1 - r.x0 + 1) * T, hh = (r.y1 - r.y0 + 1) * T;
+      rt.fill(0x000000, 1);
+      sc.roomCut.setDisplaySize(w, hh);
+      rt.erase(sc.roomCut, x, y);
+      if (level > 0.01) {
+        rt.fill(NIGHT_COLOR, INDOOR_DARK * level, x, y, w, hh);
+        for (const [lx, ly] of INDOOR_LIGHTS[h.id]) rt.erase('light-candle', lx - 56, ly - 56);
+      }
+      return;
+    }
+    // Kintről a házbelsők sosem látszanak (kicsinyítve sem).
+    rt.fill(0x000000, 1, F.MAIN_W * T, 0, (F.W - F.MAIN_W) * T, F.H * T);
+    if (level <= 0.01) return;
+    const theme = F.MAP.theme;
+    rt.fill(theme.night || NIGHT_COLOR, (F.MAP.nightDark || NIGHT_DARK) * level, 0, 0, F.MAIN_W * T, F.H * T);
+    const key = myLight();
+    const r = LIGHT_R[key];
+    rt.erase(key, vp.x - r, vp.y - r - 6);
+    // A többiek lámpása is világít.
+    for (const e of ents.values()) if (e.seen && (e.flags & 256)) rt.erase('light-lantern', e.x - 44, e.y - 50);
+    F.LAMPS.forEach(([lx, ly], i) => { if (!S.lampsOut.has(i)) rt.erase('light-lamp', lx - 52, ly - 46); });
+    for (const wg of sc.winGlass) if (S.lit.has(wg.home)) rt.erase('light-win', wg.x - 26, wg.y - 20);
+    // Töklámpások
+    for (const [gx, gy] of F.GLOWS) rt.erase('light-win', gx - 26, gy - 26);
+  }
+
+  /** Kint a kamera követ; bent a szoba közepére áll; leselkedéskor a ház elé néz. */
+  let camKey = '';
+  function applyArea() {
+    area = F.areaAt(me.x, me.y);
+    const key = area + (S.peek ? 'p' : '');
+    if (key === camKey) return;
+    camKey = key;
+    const vp = viewPoint();
+    const cam = scene.cameras.main;
+    const self = ents.get(S.myId);
+    if (S.peek && area > 0) {
+      cam.stopFollow();
+      cam.setBounds(0, 0, F.MAIN_W * T, F.H * T);
+      cam.centerOn(vp.x, vp.y);
+    } else if (area === 0) {
+      cam.setBounds(0, 0, F.MAIN_W * T, F.H * T);
+      if (self && self.sprite) cam.startFollow(self.sprite, true, 0.15, 0.15);
+      cam.centerOn(me.x, me.y);
+    } else if (area > 0) {
+      const r = F.HOMES[area - 1].room;
+      cam.stopFollow();
+      cam.removeBounds();
+      cam.centerOn((r.x0 + r.x1 + 1) * T / 2, (r.y0 + r.y1 + 1) * T / 2);
+    }
+  }
+
+  /* ----------------------------------------------------------------- frissítés */
+
+  const WALK = [1, 0, 2, 0];
+  let lastArea = null;
+
+  function update(time, delta) {
+    if (!S.myId) return;
+    const dt = Math.min(delta, 50) / 1000;
+    const t = serverNow();
+    const self = ents.get(S.myId);
+    const wolf = self && (self.flags & 1);
+    const night = S.clock && S.clock.phase === 'night';
+
+    if (me.ready) {
+      let vx = 0, vy = 0;
+      const frozen = S.dying || S.peek || S.hold || (self && (self.flags & 32)) || chatFocused || UI.modalOpen();
+      if (!frozen) {
+        if (me.keys.left) vx -= 1;
+        if (me.keys.right) vx += 1;
+        if (me.keys.up) vy -= 1;
+        if (me.keys.down) vy += 1;
+      }
+      const len = Math.hypot(vx, vy);
+      if (len) {
+        vx /= len; vy /= len;
+        // A részeges éjjel dülöngél (ha a szobagazda bekapcsolta).
+        if (myRole() === 'drunk' && night && S.role.settings && S.role.settings.drunkWobble && S.alive) {
+          const w = Math.sin(time / 260) * 0.75;
+          const nx = vx - vy * w, ny = vy + vx * w;
+          const l2 = Math.hypot(nx, ny);
+          vx = nx / l2; vy = ny / l2;
+        }
+      }
+      me.moving = !!len;
+      if (vx) me.dir = vx < 0 ? 1 : 2;
+      if (Math.abs(vy) > Math.abs(vx)) me.dir = vy < 0 ? 3 : 0;
+      const sp = F.SPEED * (wolf ? 1.35 : 1) * (S.needs.spd || 1);
+      const ox = me.x, oy = me.y;
+      [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
+      // Ha a gazda bekapcsolta, nem léphetsz bele a többiekbe (tengelyenként csúszol mellettük).
+      if (S.settings.collide && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
+        const hit = (x, y) => [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4 | 2048 | 128)) &&
+          Math.hypot(x - e.x, y - e.y) < 9 && Math.hypot(x - e.x, y - e.y) < Math.hypot(ox - e.x, oy - e.y));
+        if (hit(me.x, me.y)) {
+          if (!hit(me.x, oy)) me.y = oy;
+          else if (!hit(ox, me.y)) me.x = ox;
+          else { me.x = ox; me.y = oy; }
+        }
+      }
+
+      const pos = { x: +me.x.toFixed(1), y: +me.y.toFixed(1), d: me.dir, m: me.moving ? 1 : 0 };
+      const state = pos.x + ',' + pos.y + ',' + pos.d + ',' + pos.m;
+      const tx = Math.floor(me.x / T);
+      const doorTile = F.tileAt(tx, Math.floor((me.y - 5) / T));
+      if (area === 0 && vy < 0 && doorTile === 'D' && time - me.doorAt > 700) {
+        me.doorAt = time;
+        sendMsg(Object.assign({ t: 'door', h: F.homeByDoor(tx, Math.floor((me.y - 5) / T)) }, pos));
+        me.sent = state; me.sentAt = time;
+      } else if (area > 0 && F.tileAt(tx, Math.floor(me.y / T)) === 'M' && time - me.doorAt > 700) {
+        me.doorAt = time;
+        sendMsg(Object.assign({ t: 'exit' }, pos));
+        me.sent = state; me.sentAt = time;
+      } else if (time - me.sentAt >= SEND_MS && (state !== me.sent || time - me.sentAt > 1000)) {
+        sendMsg(Object.assign({ t: 'mv' }, pos));
+        me.sent = state; me.sentAt = time;
+      }
+      if (self) { self.x = me.x; self.y = me.y; self.dir = me.dir; self.moving = me.moving; self.seen = true; }
+      applyArea();
+    }
+
+    const level = nightLevel(t);
+    const vp = viewPoint();
+    const nightOut = level > 0.5 && vp.area === 0;
+    const knowsWolves = S.role && S.role.mates && (myRole() === 'werewolf' || myRole() === 'minion');
+
+    const k = Math.min(1, dt * 14);
+    for (const [id, e] of ents) {
+      if (!e.sprite) continue;
+      if (id !== S.myId) {
+        if (Math.hypot(e.tx - e.x, e.ty - e.y) > 64) { e.x = e.tx; e.y = e.ty; }
+        else { e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; }
+      }
+      const visible = id === S.myId ? me.ready : e.seen;
+      const isWolfForm = e.flags & 1, dying = e.flags & 2, ghost = e.flags & 4, scent = e.flags & 128, asleep = e.flags & 2048;
+      const tex = isWolfForm ? 'wolf' : (e.humanKey || 'wolf');
+      if (e.sprite.texture.key !== tex) e.sprite.setTexture(tex, 0);
+      const frame = e.dir * 3 + (e.moving && !dying ? WALK[Math.floor(time / 130) % 4] : 0);
+      e.sprite.setVisible(visible).setPosition(e.x, e.y).setFrame(frame).setDepth(e.y)
+        .setAngle(dying || asleep ? 90 : 0)
+        .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
+      if (dying) e.sprite.setTint(0xff8a8a);
+      else if (scent) e.sprite.setTintFill(0xc0302a);
+      else if (ghost) e.sprite.setTint(0x9fb8ff);
+      else if (e.flags & 8) e.sprite.setTint(0xffb0a0);
+      else if (e.flags & 32) e.sprite.setTint(0xfff0a0);
+      else e.sprite.clearTint();
+      if (e.flags & 8) e.sprite.x += Math.sin(time / 25) * 0.8;
+      if (ghost) e.sprite.y -= 3 + Math.sin(time / 400 + e.x) * 2;
+      // Munka-animáció: szerszám, hajladozás, forgács…
+      const off = FX.animate(e, visible ? e.act : 0, time, { listener: vp, isMe: id === S.myId, bite: S.fishBite });
+      if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
+
+      const near = id === S.myId || !nightOut || Math.hypot(e.x - me.x, e.y - me.y) <= NAME_RANGE_NIGHT;
+      let name = e.name || '';
+      if (isWolfForm && !e.anon && id !== S.myId) name = '🐺 ' + name;
+      e.label.setText(name).setVisible(visible && near && !scent && !!name).setPosition(e.x, e.y - 19)
+        .setColor(id === S.myId ? '#f3d58e' : isWolfForm || (knowsWolves && (e.flags & 16)) ? '#ff8a7a' : '#ffffff');
+      e.mark.setVisible(visible && !!(e.flags & 16) && id !== S.myId).setPosition(e.x, e.y - 27);
+      if (asleep && visible) {
+        if (!e.zzz) {
+          e.zzz = scene.add.text(e.x, e.y, 'z Z', { fontFamily: 'sans-serif', fontSize: '7px', fontStyle: 'bold', color: '#c9c3e8', stroke: '#0a0912', strokeThickness: 2 })
+            .setOrigin(0.5, 1).setResolution(4).setDepth(100001);
+        }
+        e.zzz.setVisible(true).setPosition(e.x + 6 + Math.sin(time / 500) * 2, e.y - 16 - (time / 60 % 6)).setAlpha(0.5 + 0.5 * Math.sin(time / 300));
+      } else if (e.zzz) e.zzz.setVisible(false);
+      if (e.bubble) e.bubble.setVisible(visible).setPosition(e.x, e.y - 29);
+    }
+
+    // Holttestek, nyomok, csapdák csak a saját területeden
+    for (const o of this.corpseLayer) o.setVisible(o.area === vp.area);
+    for (const o of this.printLayer) o.setVisible(vp.area === 0);
+    for (const o of this.trapLayer) o.setVisible(vp.area === 0);
+
+    // Fények, ajtók, jelek
+    for (const wg of this.winGlass) {
+      const on = S.lit.has(wg.home) && level > 0.15;
+      wg.glass.setVisible(on);
+      wg.glow.setVisible(on && vp.area === 0).setAlpha(level);
+    }
+    this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i)).setAlpha(level * 0.8));
+    this.pumpkinGlow.forEach(g => g.setVisible(level > 0.15 && vp.area === 0).setAlpha(level * (0.6 + 0.2 * Math.sin(time / 180 + g.x))));
+    this.doorFx.forEach((fx, i) => {
+      const broken = S.broken.has(i), n = S.planks[i] || 0;
+      fx.hole.setVisible(broken);
+      fx.planks.forEach((p, j) => p.setVisible(!broken && j < n));
+    });
+    this.inPlanks.forEach((list, i) => list.forEach((p, j) => p.setVisible(!S.broken.has(i) && j < (S.planks[i] || 0))));
+    const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0;
+    this.taskMarks.forEach(m => m.setVisible(showTasks));
+    this.eyeMarks.forEach((m, i) => m.setVisible(S.eyes.includes(i) && vp.area === 0));
+    if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0);
+
+    // Szerelmes: egy szív mutatja, merre a párod
+    if (S.love && S.love[2] === area && S.alive) {
+      const ang = Math.atan2(S.love[1] - me.y, S.love[0] - me.x);
+      const d = Math.hypot(S.love[1] - me.y, S.love[0] - me.x);
+      this.loveMark.setVisible(d > 24).setPosition(me.x + Math.cos(ang) * 14, me.y - 8 + Math.sin(ang) * 14);
+    } else this.loveMark.setVisible(false);
+
+    // Boszorkány: hol haldoklik valaki
+    if (S.alert && S.alert.until > t && S.alert.area === vp.area) {
+      const left = Math.ceil((S.alert.until - t) / 1000);
+      this.alertMark.setText('✚ ' + S.alert.name + ' · ' + left).setPosition(S.alert.x, S.alert.y - 22).setVisible(true);
+    } else this.alertMark.setVisible(false);
+
+    drawDarkness(this, level);
+    FX.update(time, {
+      level, vpArea: vp.area, cam: this.cameras.main, lit: S.lit, fires: S.needs.on ? S.fires : null, dying: !!S.dying, phase: S.phase,
+      rest: S.needs.sleepOn && S.alive && !S.needs.sleeping ? S.needs.r : 100, me: vp
+    });
+    FX.drawVotes(S.votes, ents, S.clock && S.clock.phase === 'vote' && vp.area === 0);
+    UI.frame(t, area);
+    if (lastArea !== area) {
+      if (lastArea !== null && lastArea >= 0 && area >= 0) SND.play('door');
+      lastArea = area;
+      UI.onArea(area);
+    }
+  }
+
+  /* ------------------------------------------------------------------ indulás */
+
+  const UI = window.FALU_UI({
+    send: sendMsg,
+    leave,
+    toast,
+    saveLook(look) { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); },
+    serverNow
+  });
+
+  const k = new URLSearchParams(location.search).get('k');
+  if (session && (!k || k.toUpperCase() === session.code)) startGame();
+  else showJoin();
+})();

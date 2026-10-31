@@ -1,0 +1,499 @@
+/* Látványelemek: effektek (vér, füst, szilánk…), a falu élete (szentjánosbogarak, lepkék,
+   kéményfüst), szavazási nyilak és háttérhangok. A game.js hívja a Phaser-jelenetből. */
+(function () {
+  'use strict';
+
+  const F = window.FALU;
+  const T = F.TILE;
+  const SND = window.FALU_SOUND;
+  const DARK_DEPTH = 50000;            // a sötétség rétege; ami ez alatt van, azt a sötét eltakarja
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  window.FALU_FX = function (scene) {
+    const theme0 = (F.MAP && F.MAP.theme) || {};
+    /* ------------------------------------------------------- részecskék */
+
+    function spray(n, x, y, o) {
+      for (let i = 0; i < n; i++) {
+        const img = scene.add.image(x + rnd(-2, 2), y + rnd(-2, 2), o.key || 'dot')
+          .setTint(Array.isArray(o.color) ? o.color[i % o.color.length] : o.color)
+          .setDepth(o.depth || DARK_DEPTH - 1)
+          .setAlpha(o.alpha || 1)
+          .setScale(o.scale || 1);
+        if (o.blend) img.setBlendMode(o.blend);
+        const ang = o.angle != null ? o.angle + rnd(-o.spread, o.spread) : rnd(0, Math.PI * 2);
+        const sp = rnd(o.speed[0], o.speed[1]);
+        scene.tweens.add({
+          targets: img,
+          x: img.x + Math.cos(ang) * sp,
+          y: img.y + Math.sin(ang) * sp + (o.gravity || 0),
+          alpha: 0,
+          scale: (o.scale || 1) * (o.grow || 1),
+          duration: o.life * rnd(0.6, 1.2),
+          ease: 'Cubic.easeOut',
+          onComplete: () => img.destroy()
+        });
+      }
+    }
+
+    function claws(x, y) {
+      const g = scene.add.graphics().setDepth(DARK_DEPTH - 1);
+      g.lineStyle(1.5, 0xe0302a, 1);
+      for (let i = -1; i <= 1; i++) g.lineBetween(x - 7 + i * 4, y - 16, x + 3 + i * 4, y - 4);
+      scene.tweens.add({ targets: g, alpha: 0, duration: 500, delay: 150, onComplete: () => g.destroy() });
+    }
+
+    const EFFECTS = {
+      attack(m, mine) {
+        claws(m.x, m.y);
+        spray(16, m.x, m.y - 8, { color: [0x8a0d0d, 0xb01a1a, 0x5e0808], speed: [6, 18], gravity: 8, life: 700 });
+        if (mine) {
+          scene.cameras.main.shake(350, 0.012);
+          scene.cameras.main.flash(300, 150, 0, 0);
+        }
+        return ['slash', 'scream'];
+      },
+      transform(m) {
+        spray(12, m.x, m.y - 8, { key: 'puff', color: [0x6e6a72, 0x8f8a94, 0x4d4a52], speed: [4, 14], grow: 2.2, scale: 0.5, life: 1100, alpha: 0.85 });
+        return ['growl'];
+      },
+      revert(m) {
+        spray(6, m.x, m.y - 8, { key: 'puff', color: 0x8f8a94, speed: [3, 9], grow: 1.8, scale: 0.4, life: 800, alpha: 0.7 });
+        return ['smoke'];
+      },
+      break(m) {
+        spray(18, m.x, m.y, { color: [0x7a4f2a, 0x5f3c1f, 0x8d5f35], speed: [10, 26], gravity: 10, life: 800, scale: 1.2 });
+        spray(6, m.x, m.y, { key: 'puff', color: 0x9a8a78, speed: [4, 10], grow: 2, scale: 0.4, life: 900, alpha: 0.6 });
+        return ['crash'];
+      },
+      heal(m) {
+        spray(16, m.x, m.y - 6, { color: [0x9fe59a, 0x6fd36b, 0xe8ffe0], angle: -Math.PI / 2, spread: 1.2, speed: [8, 20], life: 1100, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['heal'];
+      },
+      poison(m) {
+        spray(10, m.x, m.y - 6, { color: [0xb07cf0, 0x8a55c4], angle: -Math.PI / 2, spread: 0.8, speed: [6, 14], life: 900, depth: DARK_DEPTH + 2 });
+        return ['poison'];
+      },
+      trap(m) {
+        spray(12, m.x, m.y, { color: [0xfff1a0, 0xf2c76a], speed: [6, 16], life: 400, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['snap'];
+      },
+      repel(m) {
+        spray(12, m.x, m.y - 8, { color: 0xffffff, speed: [8, 16], life: 400, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['slash'];
+      },
+      hammer(m) {
+        spray(4, m.x, m.y - 4, { key: 'puff', color: 0xc9b48a, speed: [2, 6], grow: 1.5, scale: 0.3, life: 600, alpha: 0.6 });
+        return ['hammer'];
+      },
+      lampOut(m) {
+        spray(6, m.x, m.y - 4, { key: 'puff', color: 0x9a9a95, angle: -Math.PI / 2, spread: 0.5, speed: [6, 14], grow: 2, scale: 0.3, life: 1400, alpha: 0.7, depth: DARK_DEPTH + 2 });
+        return ['fizzle'];
+      },
+      hang() { return ['rope', 'toll']; },
+      stomach() { return ['stomach']; },
+      water(m) {
+        spray(6, m.x, m.y - 6, { color: [0x9cc3e6, 0x5288bb], speed: [4, 10], gravity: 6, life: 600 });
+        return ['water'];
+      },
+      rustle(m) {
+        spray(6, m.x, m.y - 8, { color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [4, 12], gravity: 6, life: 600 });
+        return ['rustle'];
+      },
+      chop(m) {
+        spray(8, m.x, m.y - 10, { color: [0xc9a36a, 0x8a5f35], speed: [6, 16], gravity: 10, life: 600 });
+        return ['chop'];
+      },
+      fire(m) {
+        spray(10, m.x, m.y - 20, { color: [0xf7d36b, 0xf2a03a], angle: -Math.PI / 2, spread: 0.6, speed: [6, 14], life: 700, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['fire'];
+      },
+      eat() { return ['eat']; },
+      drink() { return ['drink']; },
+      click() { return ['tick']; },
+      splash(m) {
+        spray(10, m.x, m.y - 4, { color: [0x9cc3e6, 0xffffff], angle: -Math.PI / 2, spread: 1, speed: [6, 14], gravity: 8, life: 600 });
+        return ['splash'];
+      }
+    };
+
+    /** Effekt a szervertől. listener: a hallgató helye (vagy a leselkedés nézőpontja). */
+    function effect(m, listener, myId, ents) {
+      const fn = EFFECTS[m.kind];
+      if (!fn) return;
+      if (m.emoji && m.id && ents) emote(ents.get(m.id), m.emoji);
+      const sounds = fn(m, m.victim === myId) || [];
+      const global = m.kind === 'hang' || m.kind === 'trap';
+      for (const s of sounds) {
+        SND.play(s, global ? {} : { dx: m.x - listener.x, dy: m.y - listener.y, muffled: m.muffled || m.area !== listener.area });
+      }
+    }
+
+    /* ---------------------------------------------------- a falu élete */
+
+    // Szentjánosbogarak éjjel a tó és az erdőszél körül, lepkék nappal a virágoknál.
+    const fireflies = [];
+    const butterflies = [];
+    const spots = [];
+    for (let y = 0; y < F.H; y++) for (let x = 0; x < F.MAIN_W; x++) if (F.GRID[y][x] === ',') spots.push([x * T + 8, y * T + 8]);
+    const wild = spots.filter(([x, y]) => y > 26 * T || x < 4 * T || x > 43 * T || y < 4 * T);
+    for (let i = 0; i < 28; i++) {
+      const [x, y] = (wild.length ? wild : spots)[Math.floor(Math.random() * (wild.length || spots.length))];
+      const img = scene.add.image(x, y, 'dot').setTint(0xd8ff7a).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(0.8).setVisible(false);
+      fireflies.push({ img, hx: x, hy: y, ph: rnd(0, 10), sp: rnd(0.4, 1) });
+    }
+    const wingColors = [0xffffff, 0xf3d36b, 0xe88fb4, 0x9cc3e6];
+    for (let i = 0; i < (theme0.bats ? 0 : 12); i++) {
+      const [x, y] = spots[Math.floor(Math.random() * spots.length)];
+      const img = scene.add.image(x, y, 'butterfly').setTint(wingColors[i % wingColors.length]).setDepth(9000).setVisible(false);
+      butterflies.push({ img, hx: x, hy: y, ph: rnd(0, 10), sp: rnd(0.5, 1.2) });
+    }
+
+    // Kémények: a tető jobb felső részén
+    const chimneys = F.HOMES.filter(h => h.kind !== 'church').map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
+
+    const voteGfx = scene.add.graphics().setDepth(100002);
+
+    let nextCricket = 0, nextBird = 0, nextOwl = 0, nextBeat = 0, nextVision = 0;
+
+    /* -------------------------------------------- a térkép időjárása, díszei */
+
+    const theme = (F.MAP && F.MAP.theme) || {};
+    // Hópelyhek / falevelek: a kamera látómezejében esnek, és felül újra beúsznak.
+    const flakes = [];
+    if (theme.weather === 'snow' || theme.weather === 'leaves') {
+      const leaves = theme.weather === 'leaves';
+      const colors = leaves ? [0xc8642a, 0xe0a03a, 0xa8401f, 0xd4b048] : [0xffffff, 0xeef4fb];
+      for (let i = 0; i < (leaves ? 26 : 80); i++) {
+        const img = scene.add.image(0, 0, 'dot').setTint(colors[i % colors.length]).setDepth(DARK_DEPTH + 4)
+          .setScale(leaves ? 1 : rnd(0.4, 0.9), leaves ? 0.6 : rnd(0.4, 0.9)).setAlpha(leaves ? 0.9 : rnd(0.5, 0.95));
+        flakes.push({ img, fx: Math.random(), fy: Math.random(), sp: leaves ? rnd(8, 14) : rnd(10, 22), ph: rnd(0, 10), leaves });
+      }
+    }
+    // Köd a hegyekben (reggel és este erősebb)
+    const mist = [];
+    if (theme.weather === 'mist') {
+      for (let i = 0; i < 10; i++) {
+        const img = scene.add.image(rnd(0, F.MAIN_W * T), rnd(0, F.H * T), 'puff').setTint(0xdfe6ee).setScale(rnd(5, 8), rnd(2.5, 4)).setDepth(DARK_DEPTH - 2).setAlpha(0);
+        mist.push({ img, sp: rnd(2, 5) });
+      }
+    }
+    // Denevérek Halloween éjjelén
+    const bats = [];
+    if (theme.bats) {
+      // Halloweenkor lepkék helyett denevérek: nappal is röpköd néhány, éjjel mind.
+      for (let i = 0; i < 9; i++) bats.push({ img: scene.add.image(0, 0, 'bat').setDepth(DARK_DEPTH + 4).setVisible(false), ph: rnd(0, 10), r: rnd(40, 140), sp: rnd(0.4, 0.9), day: i < 4 });
+    }
+    // Karácsonyi égősorok az ereszek alatt
+    const bulbs = [];
+    if (theme.lights) {
+      const cols = [0xff4a4a, 0x4aff6a, 0x4a8aff, 0xffd84a, 0xff7ae0];
+      for (const h of F.HOMES) {
+        if (h.kind === 'church') continue;
+        const left = (h.door.x - 2) * T, y = h.door.y * T - 1;
+        for (let x = 2, i = 0; x < 5 * T - 1; x += 4, i++) {
+          const img = scene.add.image(left + x, y + (i % 2), 'dot').setTint(cols[i % cols.length]).setBlendMode('ADD').setDepth(DARK_DEPTH + 2);
+          bulbs.push({ img, i });
+        }
+      }
+    }
+
+    // Hajók: vitorlások a strand tengerén, csónak a nyári és a hegyi tavon.
+    const boats = [];
+    {
+      const water = [];
+      for (let y = 0; y < F.H; y++) for (let x = 0; x < F.MAIN_W; x++) if (F.GRID[y][x] === '~') water.push([x, y]);
+      if (theme.water === 'sea') {
+        for (const [row, x0, sp] of [[33, 8, 0.05], [34, 30, -0.04]]) {
+          boats.push({ img: scene.add.image(x0 * T, row * T, 'sailboat').setOrigin(0.5, 1).setDepth(row * T - 30), kind: 'sail', row, x0: x0 * T, sp, ph: rnd(0, 6) });
+        }
+        boats.push({ img: scene.add.image(35 * T + 10, 33 * T + 4, 'rowboat').setDepth(0.4), kind: 'moored', bx: 35 * T + 10, by: 33 * T + 4, ph: 0 });
+      } else if (theme.water === 'pond' && water.length && theme.ground !== 'autumn') {
+        const cx = water.reduce((s, w) => s + w[0], 0) / water.length * T + 8;
+        const cy = water.reduce((s, w) => s + w[1], 0) / water.length * T + 8;
+        boats.push({ img: scene.add.image(cx, cy, 'rowboat').setDepth(0.4), kind: 'drift', bx: cx, by: cy, ph: rnd(0, 6) });
+      }
+    }
+
+    function weather(time, env) {
+      for (const b of boats) {
+        const t = time / 1000;
+        if (b.kind === 'sail') {
+          // a vitorlás lassan ide-oda cirkál a part mentén
+          const x = b.x0 + Math.sin(t * Math.abs(b.sp) + b.ph) * 15 * T;
+          const dirRight = Math.cos(t * Math.abs(b.sp) + b.ph) * Math.sign(b.sp) > 0;
+          b.img.setPosition(x, b.row * T + Math.sin(t * 1.7 + b.ph) * 1.2).setFlipX(!dirRight).setAngle(Math.sin(t * 1.3 + b.ph) * 2);
+        } else {
+          const r = b.kind === 'drift' ? 10 : 1.5;
+          b.img.setPosition(b.bx + Math.sin(t * 0.3 + b.ph) * r, b.by + Math.sin(t * 1.1 + b.ph) * 1).setAngle(Math.sin(t * 0.8 + b.ph) * 4);
+        }
+        b.img.setVisible(env.vpArea === 0);
+      }
+      const cam = env.cam;
+      const outside = env.vpArea === 0;
+      if (flakes.length && cam) {
+        const v = cam.worldView;
+        for (const f of flakes) {
+          f.fy += (f.sp / Math.max(1, v.height)) * 0.016;
+          if (f.fy > 1) { f.fy = 0; f.fx = Math.random(); }
+          const sway = Math.sin(time / (f.leaves ? 700 : 900) + f.ph) * (f.leaves ? 10 : 6);
+          f.img.setVisible(outside).setPosition(v.x + f.fx * v.width + sway, v.y + f.fy * v.height);
+          if (f.leaves) f.img.setAngle((time / 8 + f.ph * 50) % 360);
+        }
+      }
+      for (const m of mist) {
+        m.img.x += m.sp * 0.016;
+        if (m.img.x > F.MAIN_W * T + 60) m.img.x = -60;
+        // reggel (hajnal után) és alkonyatkor a legsűrűbb
+        m.img.setAlpha(outside ? 0.06 + 0.14 * Math.max(env.level, env.dawn || 0) : 0);
+      }
+      if (bats.length && cam) {
+        const v = cam.worldView;
+        for (const b of bats) {
+          const t = time / 1000 * b.sp + b.ph;
+          b.img.setVisible(outside && (env.level > 0.5 || b.day))
+            .setPosition(v.centerX + Math.cos(t) * b.r * 1.6, v.y + v.height * 0.3 + Math.sin(t * 2.1) * b.r * 0.4)
+            .setScale(1, Math.abs(Math.sin(time / 70 + b.ph)) * 0.8 + 0.4);
+        }
+      }
+      for (const b of bulbs) {
+        const on = Math.floor(time / 600 + b.i) % 3 !== 0;
+        b.img.setVisible(outside).setAlpha(on ? (0.45 + env.level * 0.55) : 0.15);
+      }
+    }
+
+    /* ------------------------------------------- kialvatlanság: látomások */
+
+    const WHISPERS = ['…ki van ott?…', '…psszt…', '…te is hallottad?…', '…mögötted…', '…segíts…', '…nem vagy egyedül…'];
+
+    /** Egy látomás: csak a fáradt játékos képernyőjén létezik, senki más nem látja. */
+    function vision(me, k) {
+      const ang = rnd(0, Math.PI * 2), d = rnd(45, 70);
+      const x = me.x + Math.cos(ang) * d, y = me.y + Math.sin(ang) * d;
+      const kinds = ['phantom', 'knock', 'whisper', 'paws', 'howl'];
+      if (k > 0.6) kinds.push('phantom', 'tilt');
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      if (kind === 'phantom') {
+        const img = scene.add.image(x, y, 'wolf', [0, 3, 6, 9][Math.floor(rnd(0, 4))]).setOrigin(0.5, 0.95)
+          .setTintFill(0x1a0505).setAlpha(0).setDepth(DARK_DEPTH + 1);
+        scene.tweens.add({
+          targets: img, alpha: 0.75, x: x + rnd(-10, 10), duration: 500, yoyo: true, hold: 400,
+          onComplete: () => img.destroy()
+        });
+      } else if (kind === 'knock') {
+        SND.play('knock', { dx: x - me.x, dy: y - me.y, vol: 0.7 });
+      } else if (kind === 'howl') {
+        SND.play('howl', { dx: rnd(-200, 200), dy: -120, range: 400, vol: 0.5 });
+      } else if (kind === 'whisper') {
+        const t = scene.add.text(x, y - 10, WHISPERS[Math.floor(Math.random() * WHISPERS.length)], {
+          fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', fontStyle: 'italic', color: '#c9c3e8', stroke: '#0a0912', strokeThickness: 2
+        }).setOrigin(0.5).setResolution(4).setDepth(DARK_DEPTH + 3).setAlpha(0);
+        scene.tweens.add({ targets: t, alpha: 0.9, y: y - 16, duration: 900, yoyo: true, hold: 700, onComplete: () => t.destroy() });
+      } else if (kind === 'paws') {
+        for (let i = 0; i < 6; i++) {
+          const px = me.x + Math.cos(ang) * (16 + i * 7), py = me.y + Math.sin(ang) * (16 + i * 7) + (i % 2 ? 3 : -3);
+          const p = scene.add.image(px, py, 'paw').setAlpha(0).setDepth(0.2).setAngle(ang * 180 / Math.PI + 90);
+          scene.tweens.add({ targets: p, alpha: 1, duration: 300, delay: i * 120, yoyo: true, hold: 1500, onComplete: () => p.destroy() });
+        }
+      } else if (kind === 'tilt') {
+        const cam = scene.cameras.main;
+        scene.tweens.add({ targets: cam, rotation: rnd(-0.04, 0.04), duration: 700, yoyo: true, ease: 'Sine.easeInOut', onComplete: () => cam.setRotation(0) });
+      }
+    }
+
+    function update(time, env) {
+      weather(time, env);
+      const { level, vpArea, lit, fires, dying, phase } = env;
+      const outside = vpArea === 0;
+      const night = level > 0.4;
+
+      for (const f of fireflies) {
+        const t = time / 1000 * f.sp + f.ph;
+        f.img.setVisible(outside && night)
+          .setPosition(f.hx + Math.sin(t * 0.7) * 14 + Math.sin(t * 1.9) * 4, f.hy + Math.cos(t * 0.5) * 10)
+          .setAlpha((0.4 + 0.6 * Math.max(0, Math.sin(t * 3))) * level);
+      }
+      for (const b of butterflies) {
+        const t = time / 1000 * b.sp + b.ph;
+        b.img.setVisible(outside && level < 0.2)
+          .setPosition(b.hx + Math.sin(t * 0.6) * 20, b.hy + Math.sin(t * 1.3) * 8 - 6)
+          .setScale(Math.abs(Math.sin(t * 14)) * 0.8 + 0.3, 1);
+      }
+      if (outside) {
+        for (const c of chimneys) {
+          // Ahol ég a tűz, ott füstöl a kémény (ha nincs éhségrendszer: ahol ég a villany).
+          if (!(fires ? fires.has(c.id) : lit.has(c.id)) || time < c.next) continue;
+          c.next = time + rnd(500, 900);
+          spray(1, c.x, c.y, { key: 'puff', color: 0xbdb6c8, angle: -Math.PI / 2 - 0.3, spread: 0.2, speed: [14, 22], grow: 2.4, scale: 0.25, life: 2200, alpha: 0.5, depth: DARK_DEPTH + 1 });
+        }
+      }
+
+      // Háttérhangok
+      if (phase === 'play' && outside) {
+        if (night && time > nextCricket) { nextCricket = time + rnd(600, 2200); SND.play('cricket', { vol: 0.8, dx: rnd(-150, 150), dy: 40 }); }
+        if (night && time > nextOwl) { nextOwl = time + rnd(25000, 50000); if (nextOwl - time < 60000) SND.play('owl', { vol: 0.7, dx: rnd(-200, 200), dy: 60 }); }
+        if (level < 0.1 && time > nextBird) { nextBird = time + rnd(7000, 15000); SND.play('birds', { vol: 0.8, dx: rnd(-180, 180), dy: 40 }); }
+      }
+      if (dying && time > nextBeat) { nextBeat = time + 900; SND.play('heartbeat'); }
+
+      // Fáradtan (30% alatt) egyre gyakrabban jönnek a látomások.
+      const rest = env.rest == null ? 100 : env.rest;
+      if (phase === 'play' && rest < 30 && env.me) {
+        const k = (30 - rest) / 30;
+        if (!nextVision) nextVision = time + rnd(3000, 6000);
+        if (time >= nextVision) {
+          nextVision = time + rnd(9000, 16000) * (1 - 0.65 * k);
+          vision(env.me, k);
+        }
+      } else nextVision = 0;
+    }
+
+    /** Szavazás: nyilak a szavazóktól a megszavazottakig. */
+    function drawVotes(votes, ents, show) {
+      voteGfx.clear();
+      if (!show) return;
+      for (const [voter, target] of Object.entries(votes)) {
+        const a = ents.get(voter), b = ents.get(target);
+        if (!a || !b || !a.seen || !b.seen) continue;
+        const x1 = a.x, y1 = a.y - 10, x2 = b.x, y2 = b.y - 10;
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        const ex = x2 - Math.cos(ang) * 8, ey = y2 - Math.sin(ang) * 8;
+        voteGfx.lineStyle(1, 0xd8b26b, 0.75);
+        voteGfx.lineBetween(x1, y1, ex, ey);
+        voteGfx.fillStyle(0xd8b26b, 0.9);
+        voteGfx.fillTriangle(ex, ey,
+          ex - Math.cos(ang - 0.5) * 4, ey - Math.sin(ang - 0.5) * 4,
+          ex - Math.cos(ang + 0.5) * 4, ey - Math.sin(ang + 0.5) * 4);
+      }
+    }
+
+    /* ---------------------------------------------------- munka-animációk */
+
+    // A kéz helye a karakter talppontjához képest (dir: 0 le, 1 balra, 2 jobbra, 3 fel), és a nézés iránya.
+    const HAND = [[5, -7], [-5, -8], [5, -8], [4, -9]];
+    const AWAY = [[0, 1], [-1, 0], [1, 0], [0, -1]];
+    const TARGET_TILES = {
+      chop: ['T'], berry: ['B'], water: ['W'], cook: ['f', 'u'], oil: ['a'],
+      hammer: ['M'], break: ['D'], pick: ['D'], peer: ['O'], fish: ['~']
+    };
+    const BURSTS = {
+      berry: { n: 2, color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [3, 8], gravity: 5, life: 400, sound: 'rustle' },
+      pick: { n: 1, color: 0xfff1a0, speed: [1, 3], life: 250, blend: 'ADD', depth: DARK_DEPTH + 2, every: 450 },
+      water: { n: 2, color: [0x9cc3e6, 0x5288bb], speed: [3, 8], gravity: 6, life: 450 },
+      cook: { n: 2, color: [0xf7d36b, 0xf2a03a], angle: -Math.PI / 2, spread: 0.6, speed: [4, 10], life: 500, blend: 'ADD', depth: DARK_DEPTH + 2 },
+      oil: { n: 1, color: 0xf3d36b, speed: [1, 4], life: 500, blend: 'ADD', depth: DARK_DEPTH + 2 },
+      task: { n: 1, color: 0xf3d58e, angle: -Math.PI / 2, spread: 1, speed: [3, 8], life: 600, blend: 'ADD', depth: DARK_DEPTH + 2 },
+      work: { n: 1, color: 0xc9b48a, speed: [2, 6], life: 400 }
+    };
+
+    function targetFor(e, act) {
+      const tiles = TARGET_TILES[act];
+      const t = tiles && F.nearTile(e.x, e.y, tiles, 30);
+      if (t) return [t.cx, t.cy];
+      const [ax, ay] = AWAY[e.dir] || AWAY[0];
+      return [e.x + ax * 12, e.y - 6 + ay * 12];
+    }
+
+    function clearWork(e) {
+      const w = e.work;
+      if (!w) return;
+      for (const k of ['tool', 'line', 'bob']) if (w[k]) w[k].destroy();
+      e.work = null;
+    }
+
+    /**
+     * Egy alak munkájának animálása (bárkié, akit látsz). Visszaadja, mennyivel tolódjon
+     * el a teste (hajladozás, rázkódás). opts: { listener, isMe, bite }
+     */
+    function animate(e, act, time, opts) {
+      if (!act || act === 'transform' || !e.sprite || !e.sprite.visible) {
+        if (e.work) clearWork(e);
+        return { dx: 0, dy: 0 };
+      }
+      if (!e.work || e.work.act !== act) {
+        clearWork(e);
+        e.work = { act, next: 0, target: targetFor(e, act) };
+        if (act === 'chop' || act === 'hammer') e.work.tool = scene.add.image(e.x, e.y, act === 'chop' ? 'axe' : 'hammer').setOrigin(0.5, 1);
+        if (act === 'fish') { e.work.line = scene.add.graphics(); e.work.bob = scene.add.image(0, 0, 'bobber'); }
+      }
+      const w = e.work;
+      const [hx, hy] = HAND[e.dir] || HAND[0];
+      const depth = e.sprite.depth + (e.dir === 3 ? -0.5 : 0.5);
+      const [tx, ty] = w.target;
+      const hear = (name, vol) => SND.play(name, { dx: tx - opts.listener.x, dy: ty - opts.listener.y, range: 220, vol });
+      let dx = 0, dy = 0;
+
+      if (act === 'chop' || act === 'hammer') {
+        // Lendítés: lassan fel, gyorsan le; minden csapásnál forgács és koppanás.
+        const period = act === 'chop' ? 520 : 320;
+        const ph = (time % period) / period;
+        const swing = ph < 0.6 ? ph / 0.6 : 1 - (ph - 0.6) / 0.4;
+        const side = e.dir === 1 ? -1 : 1;
+        w.tool.setPosition(e.x + hx, e.y + hy).setDepth(depth).setFlipX(e.dir === 1).setAngle(side * (-75 + (1 - swing) * 115));
+        if (time >= w.next && ph >= 0.92) {
+          w.next = time + period * 0.5;
+          if (act === 'chop') spray(4, tx, ty + 2, { color: [0xc9a36a, 0x8a5f35], speed: [4, 12], gravity: 8, life: 450 });
+          else spray(2, tx, ty - 4, { key: 'puff', color: 0xc9b48a, speed: [2, 5], grow: 1.5, scale: 0.25, life: 450, alpha: 0.6 });
+          hear(act === 'chop' ? 'chop' : 'hit', 0.45);
+        }
+        dy = swing < 0.15 ? 1 : 0;
+      } else if (act === 'fish') {
+        // Bot a kézben, zsinór az úszóig; az úszó ring, kapáskor lebukik.
+        const [ax, ay] = AWAY[e.dir] || AWAY[0];
+        const hX = e.x + hx, hY = e.y + hy;
+        const rodX = hX + ax * 9 + (ay ? 3 : 0), rodY = hY - 7 + ay * 5;
+        const bite = opts.isMe && opts.bite;
+        const by = ty + Math.sin(time / 320) * 0.8 + (bite ? 1.5 + Math.sin(time / 45) * 1.5 : 0);
+        w.line.clear();
+        w.line.lineStyle(1, 0x6b4a2b, 1).lineBetween(hX, hY, rodX, rodY);
+        w.line.lineStyle(0.6, 0xe8e4c8, 0.85).lineBetween(rodX, rodY, tx, by);
+        w.line.setDepth(depth);
+        w.bob.setPosition(tx, by).setDepth(1).setVisible(!(bite && Math.sin(time / 45) > 0.4));
+        if (bite && time >= w.next) {
+          w.next = time + 260;
+          spray(3, tx, ty, { color: [0xffffff, 0x9cc3e6], speed: [3, 7], life: 300 });
+        }
+      } else if (act === 'break') {
+        // A farkas rázza az ajtót, szilánkok repülnek.
+        dx = Math.sin(time / 35) * 1.2;
+        if (time >= w.next) {
+          w.next = time + 420;
+          spray(3, tx, ty + 4, { color: [0x7a4f2a, 0x5f3c1f], speed: [6, 14], gravity: 8, life: 450 });
+        }
+      } else {
+        // Hajladozó munkák: bogyószedés, vízhúzás, sütés, zárfeszítés, feladatok, ablakon benézés.
+        dy = act === 'peer' ? -1 : (Math.sin(time / 180) > 0 ? 1 : 0);
+        const b = BURSTS[act];
+        if (b && time >= w.next) {
+          w.next = time + (b.every || 380);
+          spray(b.n, tx, ty, b);
+          if (b.sound) hear(b.sound, 0.3);
+          if (act === 'cook' && Math.random() < 0.5) {
+            spray(1, tx, ty - 6, { key: 'puff', color: 0xdddddd, angle: -Math.PI / 2, spread: 0.3, speed: [8, 14], grow: 2, scale: 0.3, life: 900, alpha: 0.5 });
+          }
+        }
+      }
+      return { dx, dy };
+    }
+
+    /** Kis ikon száll fel valaki feje fölött (evés, ivás). */
+    function emote(e, emoji) {
+      if (!e || !e.sprite || !e.sprite.visible) return;
+      const t = scene.add.text(e.x, e.y - 24, emoji, { fontSize: '9px' }).setOrigin(0.5).setResolution(4).setDepth(100004);
+      scene.tweens.add({ targets: t, y: t.y - 10, alpha: 0, duration: 1200, onComplete: () => t.destroy() });
+    }
+
+    /** A kifogott hal kiugrik a vízből a horgász kezébe. */
+    function fishJump(e) {
+      if (!e || !e.sprite) return;
+      const [tx, ty] = e.work && e.work.target ? e.work.target : [e.x, e.y + 12];
+      const f = scene.add.image(tx, ty, 'fish').setDepth(100004);
+      scene.tweens.add({ targets: f, x: e.x, duration: 500, ease: 'Linear' });
+      scene.tweens.add({ targets: f, y: ty - 18, duration: 250, yoyo: true, ease: 'Quad.easeOut', onComplete: () => f.destroy() });
+      scene.tweens.add({ targets: f, angle: 360, duration: 500 });
+      spray(8, tx, ty, { color: [0xffffff, 0x9cc3e6], angle: -Math.PI / 2, spread: 1, speed: [6, 14], gravity: 6, life: 500 });
+    }
+
+    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump };
+  };
+})();

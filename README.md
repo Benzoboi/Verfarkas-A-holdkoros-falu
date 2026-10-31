@@ -35,6 +35,71 @@ Helyi hálón:   http://192.168.x.x:4600     <- a te géped tényleges címe
 
 ---
 
+## 2D falu
+
+A `http://localhost:4600/falu/` címen a Vérfarkas egy bejárható, felülnézetes faluban zajlik.
+
+**Előszoba.** Amíg vártok, sétálhattok. A 🎨 gombbal szerkesztheted a karakteredet (bőr, haj,
+tunika, kalap, kiegészítő). A szobagazda összeállítja a szerepeket: a panel mind a 17 szerepnél
+leírja, hogyan működik térben, és létszám szerint ajánl összeállítást (3–18 fő).
+Itt állítható a napszakok hossza, a részeges dülöngélése és az első napi szavazás is.
+
+**Játék.** Nappal beszélgettek (csak a közelben állók hallanak), utána megkondul a harang, és
+**csak a főtéren lehet szavazni**. Éjjel sötét van: a saját fényköröd és a lámpások körül látsz.
+Otthon barikádot építhetsz és kileshetsz az ablakon; kint ✦ jelű feladatokat csinálhatsz, amikért
+hajnalban nyomot kapsz a farkasokról (📓 napló, `J`). A farkas átváltozik, kint egy ütéssel támad,
+házba ajtótöréssel jut be, és mancsnyomot hagy. A megtámadott 20 mp-ig haldoklik — a boszorkány
+még megmentheti. Minden szerep képessége az `E` és `R` gombbal működik; a képernyő alján mindig
+látszik, épp mit lehet.
+
+**Túlélés.** Ha a lobbyban be van kapcsolva (laza / normál / kemény), figyelned kell az éhségedre,
+a vízre, a melegre és a lámpásod olajára. Kaja: horgászat a tónál (kapáskor `E`), bogyó a bokrokról,
+kenyér a főtéri péktől (naponta egy); a nyers halat otthon a kandallónál megsütheted. Víz: a kútnál
+megtöltöd a kulacsod. Meleg: fát vágsz, és a kandallóba rakod — ahol ég a tűz, füstöl a kémény.
+Olaj: nappal a templomban. Lámpás nélkül éjjel alig látsz, lámpással viszont messziről látnak.
+Aki két éjszakát éhen, szomjan vagy átfagyva tölt, belehal. A farkas nem éhezik.
+`Q` enni · `T` inni · `F` lámpás · `G` kaját adni. **Barikádot csak vágott fából lehet építeni**
+(deszkánként 1 fa) — ez akkor is így van, ha a túlélés ki van kapcsolva.
+
+**Alvás.** Otthon az ágynál `E`-vel lefekhetsz: alvás közben kipihened magad és lassabban éhezel,
+de semmit sem látsz — a dörömbölés, sikoly, betörés felriaszt. Aki keveset alszik, furcsa dolgokat
+lát és hall (árnyfarkasok, suttogás, kopogás a semmiből, eltűnő mancsnyomok); teljesen kimerülve
+bárhol elbóbiskolhat pár másodpercre.
+
+**Kapcsolható szabályok a lobbyban:** a farkas neve farkasalakban (rejtett / közelről felismerhető /
+mindig látható), a holttestek (a halál oka ikonként látszik / meg kell vizsgálni — ilyenkor hajnalban
+csak annyi derül ki, hogy holttestet találtak, és a vizsgáló hazudhat is), alvás be/ki, és hogy a
+játékosok egymásba léphetnek-e.
+
+**Térképek.** A gazda hat térkép közül választhat, mindegyik saját elrendezéssel és taktikával:
+☀️ **nyári falu** (két házsor, középen a tér — a kiegyensúlyozott alap), ❄️ **téli falu** (zárt, tömör
+falu; a hóban éjjel mindenki nyomot hagy, reggel látszik, ki merre járt), 🎄 **karácsonyi falu** (hosszú
+utcák a főtértől a templomig — nagy távolságok), 🎃 **Halloween** (szétszórt házak, temető, sövény-
+labirintus, éjjel köd), 🏖️ **nyári strand** (a lagúna kettévágja a falut, csak két híd vezet át —
+lesállás és őrködés a hidaknál) és ⛰️ **hegyi falu** (felső és alsó falu, köztük sziklafal egyetlen
+szerpentinnel; a sziklák eltakarják a kilátást). Mindenhol 12 lakóház, egy kunyhó, egy templom és egy
+főtér van, így minden szerep ugyanúgy működik. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
+
+**Hangok és látvány.** Harang, bagoly és tücskök, madárcsicsergés, dörömbölés, sikoly, üvöltés —
+mind kódból generálva, irány és távolság szerint (🔊 gombbal némítható). Akasztófa a főtéren,
+vér, füst, szilánkok, szentjánosbogarak, lepkék, kéményfüst és szavazási nyilak.
+
+Teszteléshez a napszakok rövidíthetők: `FALU_DAY_SEC=20 FALU_NIGHT_SEC=30 FALU_VOTE_SEC=15 node server.js`.
+A játéklogika szimulációs tesztje: `npm run test:falu`.
+
+```
+game-falu.js         a 2D mód szervere: előszoba, napszakok, látótér, minden képesség, győzelem
+falu-needs.js        túlélés: éhség, víz, meleg (tűzifa), lámpásolaj, horgászat, kamra
+ws-lite.js           függőség nélküli WebSocket a valós idejű mozgáshoz
+persist.js           a szobák mentése és visszatöltése (mindkét játékmódhoz)
+public/falu/         a kliens: térkép (world.js), szerepek (roles-falu.js), grafika (art.js),
+                     hangok (sound.js), effektek (fx.js), panelek (ui.js), játék (game.js)
+public/falu/vendor/  Phaser 3 (MIT), helyben kiszolgálva
+tests/falu-sim.js    a teljes játékmenet, minden szerep és a túlélés szimulációs tesztje
+```
+
+---
+
 ## Hogyan játsszatok
 
 1. Egyvalaki készít egy **új szobát** — kap egy négyjegyű kódot (pl. `K7QM`).
@@ -103,7 +168,10 @@ egy véletlenszerű ideig. A szobagazda ezt kikapcsolhatja (gyorsabb, de árulko
   ugyanoda lépsz vissza. Ha valaki kiesik, az éjszakai lépése az időkorlát után kimarad,
   a szavazata pedig nem számít.
 - **Éjszaka nincs chat** — csend van, ahogy kell.
-- A szerver memóriában tartja a szobákat: ha leállítod, minden szoba eltűnik.
+- **A szobák mentődnek:** a szerver 5 másodpercenként és leálláskor a `data/szobak.json` fájlba írja
+  őket, induláskor pedig visszatölti. Újraindítás után mindenki automatikusan visszatér, és a játék
+  ott folytatódik, ahol abbamaradt (a leállás ideje nem számít bele a visszaszámlálásba).
+  Más helyre a `DATA_FILE=/út/fájl.json` környezeti változóval menthetsz.
   Üresen álló szobák 6 óra után maguktól törlődnek.
 - Hangjelzés a fázisváltásokra: a 🔊 gombbal némítható.
 

@@ -14,7 +14,8 @@ const { now, rid, rnd, clamp, cleanName } = require('./util.js');
 
 /* Játékmódok. Mindegyik ugyanazt a felületet adja: defaultSettings/suggest/tick/view/action/reset. */
 const MODES = {
-  classic: require('./game-classic.js')
+  classic: require('./game-classic.js'),
+  falu: require('./game-falu.js')
 };
 const DEFAULT_MODE = 'classic';
 const modeOf = lobby => MODES[lobby.mode] || MODES[DEFAULT_MODE];
@@ -410,9 +411,15 @@ function serveStatic(pathname, res) {
   // Egy hibás %-kódolás (pl. /%E0%A4%A) kivételt dob — kezeletlenül az egész szervert ledöntené.
   try { rel = decodeURIComponent(pathname); } catch (e) { res.writeHead(400).end('Hibás cím'); return; }
   if (rel === '/' || rel === '') rel = '/index.html';
+  else if (rel.endsWith('/')) rel += 'index.html';
   const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^([/\\])+/, ''));
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403).end('Tilos'); return; }
   fs.readFile(file, (err, buf) => {
+    if (err && err.code === 'EISDIR') {
+      // Mappa perjel nélkül (pl. /falu): a relatív hivatkozások miatt átirányítjuk /falu/-ra.
+      res.writeHead(301, { Location: pathname + '/' }).end();
+      return;
+    }
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Nincs ilyen oldal');
@@ -483,10 +490,41 @@ const server = http.createServer((req, res) => {
   return serveStatic(url.pathname, res);
 });
 
+/* Valós idejű csatorna a 2D falu módhoz. Ugyanazzal a szobakód + token
+   párossal azonosít, mint az SSE. */
+require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
+  const a = auth({
+    code: url.searchParams.get('code'),
+    pid: url.searchParams.get('pid'),
+    token: url.searchParams.get('token')
+  });
+  if (!a || !modeOf(a.lobby).connect) { ws.close(4001); return; }
+  modeOf(a.lobby).connect(a.lobby, a.p, ws);
+});
+
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
 module.exports = { lobbies, MODES, viewFor, makeLobby: newLobby, addPlayer, handleAction };
 
 if (require.main !== module) return;
+
+/* ------------------------------------------------------------------ mentés */
+
+// A szobák lemezre kerülnek, így egy újraindítás után a játékok ott folytatódnak, ahol abbamaradtak.
+const persist = require('./persist.js').create({
+  file: process.env.DATA_FILE || path.join(__dirname, 'data', 'szobak.json'),
+  lobbies,
+  modeOf,
+  log: m => console.log('  ' + m)
+});
+const restored = persist.load();
+setInterval(persist.save, 5000).unref();
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    persist.save();
+    console.log('\n  💾 Szobák elmentve. Viszlát!\n');
+    process.exit(0);
+  });
+}
 
 /**
  * Windowson előfordul, hogy két folyamat is rá tud kötni ugyanarra a portra:
@@ -541,6 +579,7 @@ server.listen(PORT, () => {
     addrs.forEach(a => console.log('   Helyi hálón:   http://' + a + ':' + PORT));
     console.log('');
     console.log('   A barátaid a helyi hálós címet nyissák meg, majd írják be a szobakódot.');
+    if (restored) console.log('   💾 ' + restored + ' mentett szoba visszatöltve — a játékosok automatikusan visszatérnek.');
     console.log('   Leállítás: Ctrl+C');
     console.log('');
   });

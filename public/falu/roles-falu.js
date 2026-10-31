@@ -1,0 +1,183 @@
+/* A 2D falu szerepei — szerver és böngésző közösen használja.
+   A szabályok a klasszikus változatéival egyeznek, csak térben működnek. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.FALU_ROLES = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const ROLES = {
+    werewolf: {
+      name: 'Vérfarkas', emoji: '🐺', team: 'wolf', color: '#e0524b',
+      short: 'Éjjel átváltozol, és vadászol.',
+      how: 'Éjjel [R]-rel átváltozol (3 mp — ha közben meglátnak, lebuktál). Farkasként gyorsabb vagy, ' +
+           'messzebbre látsz, és a közeli embereket a sötétben is kiszagolod. Kint [E]-vel támadsz; ' +
+           'házba csak ajtótöréssel jutsz be ([E] nyomva tartva), ami időbe telik és zajos. ' +
+           'A falka éjjelente egy áldozatot ejthet. A mancsaid nyomot hagynak, ami reggel is látszik. ' +
+           'Hajnalban visszaváltozol. Farkasalakban csak a falkád hallja, amit mondasz.'
+    },
+    villager: {
+      name: 'Falusi', emoji: '🧑‍🌾', team: 'village', color: '#6fa8dc',
+      short: 'Nincs képességed — de van szemed és lábad.',
+      how: 'Fát vághatsz a fákról, és otthon [E]-vel deszkát szegezhetsz belőle az ajtóra (max. 3, mindegyik lassítja a farkast); ' +
+           'és az ablakon [E]-vel kileshetsz. Éjjel kimehetsz feladatokat csinálni (kút, tó, erdőszél…): ' +
+           'mindegyikért hajnalban egy nyomot kapsz a farkasokról. Minél veszélyesebb a hely, annál jobb a nyom.'
+    },
+    seer: {
+      name: 'Látnok', emoji: '🔮', team: 'village', color: '#8fb7ff',
+      short: 'Ablakon benézve megtudod, ki kicsoda.',
+      how: 'Éjjel állj valakinek az ablaka elé kintről, és tartsd nyomva az [E]-t 4 mp-ig: megtudod, milyen ' +
+           'szerepű, aki bent van. Ha üres a ház, azt tudod meg, hogy a gazdája nincs otthon. Éjjelente egyszer.'
+    },
+    witch: {
+      name: 'Boszorkány', emoji: '🧪', team: 'village', color: '#9fd18a',
+      short: 'Életmentő és méregital — egyszer-egyszer.',
+      how: 'Te laksz az erdőszéli kunyhóban. Ha valakit megtámadnak, megérzed, ki haldoklik és hol. ' +
+           'A haldoklónak 20 mp-e van: ha odaérsz, [E]-vel megmentheted (egyszer a játékban). ' +
+           'Éjjel valaki mellé állva [R]-rel megmérgezheted (egyszer a játékban) — hajnalban meghal.'
+    },
+    bodyguard: {
+      name: 'Testőr', emoji: '🛡️', team: 'village', color: '#7ec8e3',
+      short: 'Éjjel egy ajtó elé állsz őrségbe.',
+      how: 'Éjjel állj valakinek az ajtaja elé: amíg ott állsz, azt az ajtót nem lehet betörni. Ha a farkas ' +
+           'rád vagy a melletted állóra támad, éjjelente egyszer visszavered, és 3 mp-re megbénul. ' +
+           'Ugyanazt az ajtót két egymás utáni éjjel nem őrizheted.'
+    },
+    hunter: {
+      name: 'Vadász', emoji: '🏹', team: 'village', color: '#7fbf8e',
+      short: 'Csapdát állítasz, és holtodban is lősz.',
+      how: 'Éjjelente [R]-rel lerakhatsz egy rejtett csapdát kint. Ha farkas lép bele, 5 mp-re beragad, ' +
+           'és az egész falu hallja, hol csattant. Ha meghalsz, 10 mp-ed van rálőni valakire, akit látsz.'
+    },
+    littlegirl: {
+      name: 'Kislány', emoji: '👧', team: 'village', color: '#f0c26b',
+      short: 'Az ablakodból messzire látsz — a farkasok nevét is.',
+      how: 'Otthon az ablakhoz állva [E]-vel kilesel: sokkal nagyobb területet látsz, mint mások, és a ' +
+           'farkasok nevét is. De amíg lesel, a farkasok egy 👁 jelet látnak a házad fölött.'
+    },
+    mason: {
+      name: 'Szabadkőműves', emoji: '🧱', team: 'village', color: '#9fd18a', count: 2,
+      short: 'Ketten vagytok, tudtok egymásról.',
+      how: 'Tudjátok, ki a másik szabadkőműves, és van saját titkos csatornátok (írd az üzenet elé: /k). ' +
+           'Pótkulcsotok van egymás házához. Ha éjjel egy házban vagytok, a farkasnak kétszer annyi idő betörni.'
+    },
+    minion: {
+      name: 'Csatlós', emoji: '😈', team: 'wolf', color: '#c2603f',
+      short: 'Ismered a farkasokat — ők téged nem.',
+      how: 'Éjjel vörös jel mutatja, kik a farkasok. Ölni nem tudsz, de éjjelente egyszer szabotálhatsz [R]-rel: ' +
+           'lámpás mellett eloltod a lámpást, máshol feltakarítod a közeli mancsnyomokat. A farkasokkal nyersz.'
+    },
+    elder: {
+      name: 'Vén', emoji: '🧓', team: 'village', color: '#c9a227',
+      short: 'Az első farkastámadást túléled.',
+      how: 'Az első támadásnál fellököd a farkast és elmenekülsz — a sikolyodat a környéken mindenki hallja. ' +
+           'A második támadás, a méreg és az akasztófa viszont végez veled.'
+    },
+    cupid: {
+      name: 'Ámor', emoji: '💘', team: 'village', color: '#e08bd0',
+      short: 'Az első napon szerelmespárt alkotsz.',
+      how: 'Az első napon menj oda két emberhez, és lőj rájuk [E]-vel (magadra is lőhetsz [R]-rel). Ők ' +
+           'szerelmesek lesznek: egy szív mindig mutatja, merre a párjuk, és saját csatornájuk van (/sz). ' +
+           'Ha egyikük meghal, a másik is. Ha ellentétes oldalról valók, csak ketten nyerhetnek.'
+    },
+    tanner: {
+      name: 'Tímár', emoji: '🪢', team: 'tanner', color: '#b3805a',
+      short: 'Csak akkor nyersz, ha felakasztanak.',
+      how: 'Ha a falu akasztófára küld, egyedül te nyersz. Éjjelente egyszer [R]-rel hamis mancsnyomokat ' +
+           'hagyhatsz pár másodpercig, hogy gyanúsnak tűnj.'
+    },
+    insomniac: {
+      name: 'Éjjeli bagoly', emoji: '🦉', team: 'village', color: '#a99cf0', advanced: true,
+      short: 'Kétszer akkorát látsz a sötétben.',
+      how: 'Nem alszol: a sötétben kétszer akkora a látóköröd, mint másoké. Hajnalban megtudod, ' +
+           'járt-e valaki éjjel a házadban, és megváltozott-e a szereped.'
+    },
+    robber: {
+      name: 'Rabló', emoji: '🥷', team: 'village', color: '#d9a441', advanced: true,
+      short: 'Zárat feszítesz, és szerepet lopsz.',
+      how: 'Éjjel valaki ajtajánál [E]-t nyomva tartva 8 mp alatt csendben kinyitod a zárat. Bent a ládánál ' +
+           '[E]-vel kicseréled a szerepkártyádat a gazdáéval, és megnézed az újat (éjjelente egyszer). ' +
+           'Ha a gazda otthon van, látja, hogy besurrantál.'
+    },
+    troublemaker: {
+      name: 'Bajkeverő', emoji: '🃏', team: 'village', color: '#e08bd0', advanced: true,
+      short: 'Két ember szerepét cseréled meg.',
+      how: 'Nappal érints meg két embert [E]-vel (észrevétlenül, ha tudsz). Éjszakára megcserélődik a ' +
+           'szerepük. Naponta egyszer.'
+    },
+    doppelganger: {
+      name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
+      short: 'Az első napon lemásolsz valakit.',
+      how: 'Az első napon érints meg valakit [E]-vel: attól kezdve az ő szerepe a tiéd, csapatostul. ' +
+           'Ha az első éjszakáig nem másolsz, falusi maradsz.'
+    },
+    drunk: {
+      name: 'Részeges', emoji: '🍺', team: 'village', color: '#c9a227', advanced: true,
+      short: 'Nem tudod, ki vagy valójában.',
+      how: 'Az első éjjel kicseréled a szerepedet egy játékban nem lévő lappal — de nem tudod, mire. ' +
+           'Úgy játszol, mintha falusi lennél, a valódi csapatod viszont az új lapé. ' +
+           'Ha a szobagazda bekapcsolta, éjjel dülöngélve jársz.'
+    }
+  };
+
+  /** A különleges szerepek az ajánlás sorrendjében. */
+  const SPECIALS = ['seer', 'bodyguard', 'witch', 'hunter', 'littlegirl', 'minion', 'elder', 'cupid', 'mason',
+                    'tanner', 'insomniac', 'robber', 'troublemaker', 'doppelganger', 'drunk'];
+  // Ezeket nem ajánljuk magunktól — tapasztalt társaságnak valók.
+  const AUTO_SPECIALS = SPECIALS.filter(k => !ROLES[k].advanced);
+
+  const MIN_PLAYERS = 3;
+  const MAX_PLAYERS = 18;
+
+  const cost = k => ROLES[k].count || 1;
+  const teamOf = k => (ROLES[k] ? ROLES[k].team : 'village');
+  const wolvesFor = n => (n <= 6 ? 1 : n <= 11 ? 2 : 3);
+  const villagersFor = n => (n <= 7 ? 1 : n <= 11 ? 2 : n <= 15 ? 3 : 4);
+  const maxWolves = n => Math.max(1, Math.min(4, Math.floor((n - 1) / 2)));
+
+  /** Ajánlott összeállítás n játékosra: { wolves, roles: {kulcs: true} }. */
+  function recommend(n) {
+    n = Math.max(MIN_PLAYERS, n);
+    const wolves = wolvesFor(n);
+    let slots = n - wolves - villagersFor(n);
+    const roles = {};
+    for (const k of AUTO_SPECIALS) {
+      if (cost(k) <= slots) { roles[k] = true; slots -= cost(k); }
+    }
+    return { wolves, roles };
+  }
+
+  function specialSlots(sel) {
+    return SPECIALS.filter(k => sel.roles && sel.roles[k]).reduce((s, k) => s + cost(k), 0);
+  }
+
+  /** Hiba szövege, vagy null, ha az összeállítás indítható. */
+  function validate(n, sel) {
+    if (n < MIN_PLAYERS) return 'Legalább ' + MIN_PLAYERS + ' játékos kell.';
+    if (!sel || !Number.isInteger(sel.wolves) || sel.wolves < 1) return 'Legalább egy vérfarkas kell.';
+    if (sel.wolves > maxWolves(n)) return n + ' játékoshoz legfeljebb ' + maxWolves(n) + ' farkas lehet.';
+    const villagers = n - sel.wolves - specialSlots(sel);
+    if (villagers < 0) return 'Túl sok szerep: ' + (-villagers) + ' lappal több van, mint játékos.';
+    return null;
+  }
+
+  /** A kiosztandó pakli (n lap): farkasok, különlegesek, a maradék falusi. */
+  function buildDeck(n, sel) {
+    const deck = [];
+    for (let i = 0; i < sel.wolves; i++) deck.push('werewolf');
+    for (const k of SPECIALS) if (sel.roles[k]) for (let i = 0; i < cost(k); i++) deck.push(k);
+    while (deck.length < n) deck.push('villager');
+    return deck;
+  }
+
+  /** Rövid, emberi összefoglaló: „2 farkas · Látnok, Testőr · 1 falusi”. */
+  function describe(n, sel) {
+    const sp = SPECIALS.filter(k => sel.roles[k]).map(k => ROLES[k].name + (cost(k) > 1 ? ' ×' + cost(k) : ''));
+    const v = n - sel.wolves - specialSlots(sel);
+    return [sel.wolves + ' farkas', sp.join(', '), v > 0 ? v + ' falusi' : ''].filter(Boolean).join(' · ');
+  }
+
+  return { ROLES, SPECIALS, MIN_PLAYERS, MAX_PLAYERS, teamOf, wolvesFor, maxWolves, recommend, validate,
+           buildDeck, describe, specialSlots };
+});

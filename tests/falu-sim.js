@@ -1,0 +1,662 @@
+// A 2D falu mód szimulációs tesztje: a game-falu.js logikáját hamis WebSocketekkel hajtja,
+// hálózat és várakozás nélkül. Futtatás: npm run test:falu
+'use strict';
+const path = require('path');
+const { EventEmitter } = require('events');
+const REPO = path.join(__dirname, '..');
+const srv = require(path.join(REPO, 'server.js'));
+const FALU = require(path.join(REPO, 'public/falu/world.js'));
+const MODE = srv.MODES.falu;
+const T = FALU.TILE;
+
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fails++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const keepAlive = setInterval(() => {}, 1000);
+
+class FakeWS extends EventEmitter {
+  constructor() { super(); this.msgs = []; this.open = true; }
+  send(t) { this.msgs.push(JSON.parse(t)); }
+  close(code) { if (!this.open) return; this.open = false; this.emit('close', code); }
+  last(t) { return this.msgs.filter(m => m.t === t).pop(); }
+  all(t) { return this.msgs.filter(m => m.t === t); }
+  clear() { this.msgs.length = 0; }
+}
+
+function setup(names) {
+  const lobby = srv.makeLobby('falu');
+  srv.lobbies.set(lobby.code, lobby);
+  const P = {};
+  for (const n of names) {
+    const p = srv.addPlayer(lobby, n);
+    const ws = new FakeWS();
+    MODE.connect(lobby, p, ws);
+    P[n] = { p, ws, id: p.id, get a() { return lobby.g.avatars[p.id]; } };
+  }
+  return { lobby, P };
+}
+const say = (pl, msg) => pl.ws.emit('message', JSON.stringify(msg));
+const place = (pl, x, y) => { const a = pl.a; a.x = x; a.y = y; a.area = FALU.areaAt(x, y); a.lastMove = Date.now(); };
+const placeHome = (pl, hid) => { const h = FALU.HOMES[hid]; place(pl, h.spawn[0], h.spawn[1]); };
+const placeFront = (pl, hid) => { const h = FALU.HOMES[hid]; place(pl, h.front[0], h.front[1]); };
+const game = lobby => lobby.g.game;
+function setRoles(lobby, P, map) {
+  for (const [n, r] of Object.entries(map)) { game(lobby).roles[P[n].id] = r; game(lobby).shown[P[n].id] = r; }
+  const hut = FALU.HOMES.find(h => h.kind === 'hut').id;
+  for (const [n, r] of Object.entries(map)) P[n].a.home = r === 'witch' ? hut : P[n].a.baseHome;
+  for (const n of Object.keys(map)) MODE._internal.sendRole(lobby, P[n].id);
+}
+async function toPhase(lobby, phase) {
+  for (let i = 0; i < 6 && lobby.g.clock && lobby.g.clock.phase !== phase; i++) { lobby.g.clock.end = Date.now(); await sleep(80); }
+  return lobby.g.clock && lobby.g.clock.phase;
+}
+async function hold(pl, k) {
+  say(pl, { t: 'act', k, on: true });
+  if (pl.a.hold) pl.a.hold.until = Date.now();
+  await sleep(80);
+}
+// Mindenkit messze egymástól a felső útra állít, hogy ne zavarják egymást.
+function scatter(P) { Object.values(P).forEach((pl, i) => place(pl, (5 + i * 5) * T + 8, 10 * T + 8)); }
+const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
+
+(async () => {
+  /* ------------------------------------------------------------ előszoba */
+  {
+    const { lobby, P } = setup(['Anna', 'Béla']);
+    await sleep(80);
+    say(P.Anna, { t: 'look', look: { skin: 1, hair: 3, style: 4, tunic: 5, hat: 5, extra: 2 }, name: 'Annácska' });
+    const r = P.Béla.ws.last('roster');
+    const anna = r.players.find(p => p.id === P.Anna.id);
+    ok(anna.name === 'Annácska' && anna.look.hat === 5 && anna.look.tunic === 5, 'karakterszerkesztés eljut a többiekhez');
+    say(P.Anna, { t: 'look', look: { hat: 99 } });
+    ok(lobby.g.avatars[P.Anna.id].look.hat === 5, 'érvénytelen kinézetet a szerver nem fogad el');
+    say(P.Béla, { t: 'roles', wolves: 1, roles: { seer: true, witch: true } });
+    ok(!lobby.settings.custom, 'nem gazda nem állíthat szerepeket');
+    say(P.Anna, { t: 'start' });
+    ok(lobby.phase === 'lobby' && P.Anna.ws.last('toast').text.includes('Legalább 3'), '2 fővel nem indul, hibaüzenet jön');
+    say(P.Anna, { t: 'opts', daySec: 999, nightSec: 10, drunkWobble: false });
+    ok(lobby.settings.daySec === 600 && lobby.settings.nightSec === 30 && lobby.settings.drunkWobble === false, 'beállítások határok közé szorítva');
+  }
+
+  /* ------------------------------------------- teljes kör: farkas, boszorkány */
+  const { lobby, P } = setup(['Anna', 'Béla', 'Cili', 'Dani', 'Emma', 'Feri', 'Gabi']);
+  await sleep(80);
+  say(P.Anna, { t: 'roles', wolves: 1, roles: { seer: true, witch: true, bodyguard: true, hunter: true, tanner: true } });
+  say(P.Anna, { t: 'start' });
+  ok(lobby.phase === 'play', '7 fővel elindul a játék');
+  ok(Object.keys(game(lobby).roles).length === 7, 'mindenki kapott szerepet');
+  setRoles(lobby, P, { Anna: 'werewolf', Béla: 'seer', Cili: 'witch', Dani: 'bodyguard', Emma: 'hunter', Feri: 'tanner', Gabi: 'villager' });
+  ok(P.Anna.ws.last('role').role !== undefined, 'szerepinfó elküldve');
+
+  ok(await toPhase(lobby, 'night') === 'night', 'első nap után éjszaka (első napon nincs szavazás)');
+
+  // Átváltozás
+  place(P.Anna, ...plaza(0, 0));
+  await hold(P.Anna, 'R');
+  ok(P.Anna.a.wolfForm, 'a farkas átváltozott');
+
+  // Névtelenség és látótáv
+  place(P.Gabi, ...plaza(30, 0));
+  place(P.Béla, ...plaza(200, 120));
+  lobby.g.dirty = true; await sleep(80);
+  const gs = P.Gabi.ws.last('s').p;
+  ok(gs.some(e => e[0].startsWith('w:')) && !gs.some(e => e[0] === P.Anna.id), 'a közeli falusi névtelen farkast lát');
+  const bs = P.Béla.ws.last('s').p;
+  ok(!bs.some(e => e[0].startsWith('w:') || e[0] === P.Anna.id), 'a messzi falusi nem látja a farkast a sötétben');
+
+  // Támadás → haldoklás → boszorkány riasztás → mentés
+  place(P.Gabi, ...plaza(10, 0));
+  await sleep(60);
+  await hold(P.Anna, 'E');
+  ok(P.Gabi.a.dyingUntil > 0, 'a farkas megtámadta Gabit, haldoklik');
+  ok(!!P.Cili.ws.last('alert'), 'a boszorkány riasztást kapott');
+  place(P.Feri, ...plaza(-10, 0));
+  P.Anna.a.stunUntil = 0;
+  await hold(P.Anna, 'E');
+  ok(!P.Feri.a.dyingUntil, 'egy éjjel csak egy áldozat');
+  place(P.Cili, ...plaza(14, 6));
+  await sleep(60);
+  await hold(P.Cili, 'E');
+  ok(!P.Gabi.a.dyingUntil && P.Gabi.a.alive && !game(lobby).witchHeal, 'a boszorkány megmentette Gabit');
+
+  // Feladat → nyom hajnalban
+  const well = FALU.TASKS.find(t => t.id === 'well');
+  place(P.Gabi, well.x, well.y);
+  await hold(P.Gabi, 'E');
+  ok(game(lobby).tasksDone[P.Gabi.id] && game(lobby).tasksDone[P.Gabi.id].has('well'), 'Gabi megcsinálta a kút feladatot');
+
+  // Látnok az ablaknál: Emma otthon van
+  placeHome(P.Emma, P.Emma.a.home);
+  const eh = FALU.HOMES[P.Emma.a.home];
+  const w0 = eh.windows[0];
+  place(P.Béla, w0.x * T + 8, (w0.y + 1) * T + 7);
+  await hold(P.Béla, 'E');
+  const seerClue = P.Béla.ws.all('clue').pop();
+  ok(seerClue && seerClue.text.includes('Emma') && seerClue.text.includes('Vadász'), 'a látnok megtudta Emma szerepét: ' + (seerClue && seerClue.text));
+
+  // Mancsnyomok
+  P.Anna.a.stunUntil = 0;
+  for (let i = 0; i < 10; i++) say(P.Anna, { t: 'mv', x: P.Anna.a.x + 3, y: P.Anna.a.y, d: 2, m: 1 }), await sleep(55);
+  ok(game(lobby).pendingPrints.length >= 1, 'a farkas mancsnyomot hagyott (' + game(lobby).pendingPrints.length + ')');
+
+  // Hajnal
+  P.Gabi.ws.clear();
+  ok(await toPhase(lobby, 'day') === 'day', 'hajnalodik');
+  ok(!P.Anna.a.wolfForm, 'hajnalban a farkas visszaváltozott');
+  const gc = P.Gabi.ws.all('clue');
+  ok(gc.length >= 1, 'Gabi nyomot kapott: ' + (gc[0] && gc[0].text));
+  ok(P.Anna.ws.last('prints').list.length >= 1, 'a mancsnyomok reggel látszanak');
+
+  // Szavazás: tímár felakasztva → tímár nyer?  Előbb egy sima kör: a farkast nem, egy falusit sem — döntetlen
+  ok(await toPhase(lobby, 'vote') === 'vote', 'nappal után szavazás');
+  for (const n of Object.keys(P)) place(P[n], ...plaza(Math.random() * 60, Math.random() * 40));
+  say(P.Anna, { t: 'vote', target: P.Béla.id });
+  say(P.Béla, { t: 'vote', target: P.Anna.id });
+  ok(Object.keys(game(lobby).votes).length === 2, 'szavazatok rögzítve');
+  place(P.Cili, 3 * T, 3 * T);
+  say(P.Cili, { t: 'vote', target: P.Anna.id });
+  ok(!game(lobby).votes[P.Cili.id], 'a főtéren kívül nem lehet szavazni');
+  ok(await toPhase(lobby, 'night') === 'night', 'döntetlen után éjszaka');
+  ok(P.Anna.a.alive && P.Béla.a.alive, 'döntetlennél senki sem hal meg');
+
+  // 2. éjszaka: testőr visszaver
+  place(P.Anna, ...plaza(0, 0));
+  await hold(P.Anna, 'R');
+  place(P.Dani, ...plaza(20, 0));
+  place(P.Gabi, ...plaza(10, 0));
+  await sleep(60);
+  await hold(P.Anna, 'E');
+  ok(P.Anna.a.stunUntil > Date.now() && !P.Gabi.a.dyingUntil && !P.Dani.a.dyingUntil, 'a testőr visszaverte a támadást');
+
+  // Ajtótörés: Feri otthon, barikáddal
+  P.Anna.a.stunUntil = 0;
+  place(P.Dani, 3 * T, 3 * T);
+  const fh = FALU.HOMES[P.Feri.a.home];
+  placeHome(P.Feri, fh.id);
+  place(P.Feri, fh.mat.x * T + 8 - 16, fh.mat.y * T + 8);
+  await hold(P.Feri, 'E');
+  ok(!game(lobby).planks[fh.id], 'fa nélkül nem lehet barikádot építeni');
+  P.Feri.a.need.logs = 1;
+  await hold(P.Feri, 'E');
+  ok(game(lobby).planks[fh.id] === 1 && P.Feri.a.need.logs === 0, 'Feri felszegezett egy deszkát (elhasznált 1 fát)');
+  placeFront(P.Anna, fh.id);
+  await sleep(60);
+  say(P.Anna, { t: 'act', k: 'E', on: true });
+  ok(P.Anna.a.hold && P.Anna.a.hold.act.id === 'break' && P.Anna.a.hold.act.ms === 16000, 'ajtótörés 12+4 mp (1 deszka)');
+  P.Anna.a.hold.until = Date.now(); P.Anna.a.hold.nextNoise = 0;
+  await sleep(80);
+  ok(game(lobby).broken.has(fh.id) && P.Anna.a.area === fh.id + 1, 'betört az ajtó, a farkas bent van');
+  ok(P.Feri.ws.all('toast').some(m => m.text.includes('ajtó')), 'Feri hallotta a dörömbölést / betörést');
+  place(P.Anna, P.Feri.a.x + 8, P.Feri.a.y);
+  await hold(P.Anna, 'E');
+  ok(P.Feri.a.dyingUntil > 0, 'a farkas bent megtámadta Ferit');
+  P.Feri.a.dyingUntil = Date.now();
+  await sleep(80);
+  ok(!P.Feri.a.alive, 'Feri meghalt (lejárt a 20 mp)');
+  ok(!game(lobby).publicDead.has(P.Feri.id), 'a halála hajnalig titok');
+  ok(!P.Gabi.ws.all('death').some(d => d.id === P.Feri.id), 'a falu még nem tud róla');
+
+  // Méreg: Cili megmérgezi Annát (a farkast)
+  place(P.Gabi, 3 * T, 4 * T);
+  place(P.Cili, ...plaza(0, 0));
+  place(P.Anna, ...plaza(10, 0));
+  P.Anna.a.wolfForm = false;
+  await sleep(60);
+  await hold(P.Cili, 'R');
+  ok(game(lobby).poisoned.has(P.Anna.id), 'a boszorkány megmérgezte Annát');
+
+  // Hajnal: Feri és Anna halála kiderül, a falu nyer
+  ok(await toPhase(lobby, 'day') === null || lobby.phase === 'over', 'hajnal után vége a játéknak');
+  const deaths = P.Gabi.ws.all('death').map(d => d.name);
+  ok(deaths.includes('Feri') && deaths.includes('Anna'), 'hajnalban kiderült: ' + deaths.join(', '));
+  const over = P.Gabi.ws.last('over');
+  ok(over && over.result.headline.includes('falu'), 'a falu győzött: ' + (over && over.result.headline));
+  ok(over.roles.length === 7 && over.roles.find(r => r.name === 'Anna').role.includes('Vérfarkas'), 'a végén minden szerep látszik');
+
+  // Vissza az előszobába
+  say(P.Anna, { t: 'toLobby' });
+  ok(lobby.phase === 'lobby' && !game(lobby) && P.Feri.a.alive, 'vissza az előszobába, mindenki újra él');
+
+  /* --------------------------------------------- tímár, vadász, szerelmesek */
+  {
+    say(P.Anna, { t: 'roles', wolves: 1, roles: { cupid: true, hunter: true, tanner: true } });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'cupid', Béla: 'werewolf', Cili: 'hunter', Dani: 'villager', Emma: 'villager', Feri: 'tanner', Gabi: 'villager' });
+    scatter(P);
+    // Ámor: Dani + Emma
+    place(P.Anna, ...plaza(0, 0)); place(P.Dani, ...plaza(10, 0));
+    await sleep(60);
+    await hold(P.Anna, 'E');
+    place(P.Dani, ...plaza(200, 0)); place(P.Emma, ...plaza(-10, 0));
+    await sleep(60);
+    await hold(P.Anna, 'E');
+    ok(game(lobby).lovers && game(lobby).lovers.includes(P.Dani.id) && game(lobby).lovers.includes(P.Emma.id), 'Ámor összekötötte Danit és Emmát');
+    ok(P.Dani.ws.last('role').lover.name === 'Emma', 'Dani tudja, hogy Emma a párja');
+
+    // Vadász halála → lövés
+    await toPhase(lobby, 'night');
+    await toPhase(lobby, 'day');
+    await toPhase(lobby, 'vote');
+    for (const n of Object.keys(P)) place(P[n], ...plaza(Math.random() * 60, Math.random() * 40));
+    for (const n of ['Anna', 'Béla', 'Dani', 'Emma']) say(P[n], { t: 'vote', target: P.Cili.id });
+    await toPhase(lobby, 'night');
+    ok(!P.Cili.a.alive, 'a vadászt felakasztották');
+    const sh = P.Cili.ws.last('shoot');
+    ok(sh && sh.targets.length >= 3, 'a vadász lőhet (' + (sh && sh.targets.length) + ' célpont)');
+    say(P.Cili, { t: 'shoot', target: P.Dani.id });
+    ok(!P.Dani.a.alive && !P.Emma.a.alive, 'a vadász lelőtte Danit, Emma belehalt a bánatba');
+
+    // Tímár akasztás → tímár nyer
+    await toPhase(lobby, 'day');
+    await toPhase(lobby, 'vote');
+    for (const n of ['Anna', 'Béla', 'Feri', 'Gabi']) place(P[n], ...plaza(Math.random() * 60, Math.random() * 40));
+    for (const n of ['Anna', 'Béla', 'Gabi']) say(P[n], { t: 'vote', target: P.Feri.id });
+    await toPhase(lobby, 'night');
+    const ov = P.Anna.ws.last('over');
+    ok(ov && ov.result.headline.includes('tímár'), 'a felakasztott tímár győzött');
+    say(P.Anna, { t: 'toLobby' });
+  }
+
+  /* ---------------------------- vén, kislány, csatlós, vadász csapda, bagoly */
+  {
+    say(P.Anna, { t: 'roles', wolves: 1, roles: { elder: true, littlegirl: true, minion: true, hunter: true, insomniac: true } });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'elder', Cili: 'littlegirl', Dani: 'minion', Emma: 'hunter', Feri: 'insomniac', Gabi: 'villager' });
+    scatter(P);
+    await toPhase(lobby, 'night');
+    // csatlós tudja a farkasokat
+    const dr = P.Dani.ws.all('role').pop();
+    ok(dr.mates.some(m => m.name === 'Anna'), 'a csatlós tudja, hogy Anna a farkas');
+    // lámpás eloltása
+    const [lx, ly] = FALU.LAMPS[0];
+    place(P.Dani, lx, ly + 14);
+    await hold(P.Dani, 'R');
+    ok(game(lobby).lampsOut.has(0), 'a csatlós eloltotta a lámpást');
+    // vadász csapda + farkas belelép
+    place(P.Emma, ...plaza(40, 40));
+    await hold(P.Emma, 'R');
+    ok(game(lobby).traps.length === 1, 'a vadász csapdát rakott');
+    place(P.Anna, ...plaza(40 - 12, 40));
+    await hold(P.Anna, 'R');
+    say(P.Anna, { t: 'mv', x: P.Anna.a.x + 3, y: P.Anna.a.y, d: 2, m: 1 }); await sleep(55);
+    say(P.Anna, { t: 'mv', x: P.Anna.a.x + 3, y: P.Anna.a.y, d: 2, m: 1 }); await sleep(55);
+    say(P.Anna, { t: 'mv', x: P.Anna.a.x + 3, y: P.Anna.a.y, d: 2, m: 1 }); await sleep(55);
+    ok(P.Anna.a.stunUntil > Date.now() && P.Gabi.ws.all('toast').some(m => m.text.includes('Csapda')), 'a farkas csapdába lépett, a falu hallotta');
+    // vén túléli
+    P.Anna.a.stunUntil = 0;
+    place(P.Béla, P.Anna.a.x + 10, P.Anna.a.y);
+    await sleep(60);
+    await hold(P.Anna, 'E');
+    ok(P.Béla.a.alive && !P.Béla.a.dyingUntil, 'a vén túlélte az első támadást');
+    // kislány les: nagy látótáv
+    placeHome(P.Cili, P.Cili.a.home);
+    const ch = FALU.HOMES[P.Cili.a.home];
+    const nWin = (() => { for (let y = ch.room.y0; y <= ch.room.y1; y++) for (let x = ch.room.x0; x <= ch.room.x1; x++) if (FALU.tileAt(x, y) === 'n') return [x * T + 8, (y + 1) * T + 8]; })();
+    place(P.Cili, ...nWin);
+    await hold(P.Cili, 'E');
+    ok(P.Cili.a.peek, 'a kislány kilesett az ablakon');
+    place(P.Anna, ch.front[0] + 7 * T, ch.front[1] + 14);
+    lobby.g.dirty = true; await sleep(80);
+    const cs = P.Cili.ws.last('s');
+    ok(cs.p.some(e => e[0] === P.Anna.id), 'a kislány messziről, névvel látja a farkast');
+    ok((P.Anna.ws.last('s').eyes || []).includes(ch.id), 'a farkas látja a 👁 jelet a kislány házán');
+    // bagoly: látogató
+    placeHome(P.Feri, P.Feri.a.home);
+    place(P.Gabi, P.Gabi.a.x, P.Gabi.a.y);
+    await toPhase(lobby, 'day');
+    ok(P.Feri.ws.all('clue').some(c => c.text.includes('🦉')), 'az éjjeli bagoly hajnali jelentést kapott');
+    say(P.Anna, { t: 'toLobby' });
+  }
+
+  /* ------------------------------------- rabló, bajkeverő, alakváltó, részeges */
+  {
+    say(P.Anna, { t: 'roles', wolves: 1, roles: { robber: true, troublemaker: true, doppelganger: true, drunk: true, seer: true } });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'robber', Cili: 'troublemaker', Dani: 'doppelganger', Emma: 'drunk', Feri: 'seer', Gabi: 'villager' });
+    scatter(P);
+    // alakváltó lemásolja a látnokot
+    place(P.Dani, ...plaza(0, 0)); place(P.Feri, ...plaza(10, 0));
+    await sleep(60);
+    await hold(P.Dani, 'E');
+    ok(game(lobby).roles[P.Dani.id] === 'seer' && P.Dani.ws.last('role').role === 'seer', 'az alakváltó látnok lett');
+    // bajkeverő: Gabi + Anna
+    place(P.Cili, ...plaza(40, 40)); place(P.Gabi, ...plaza(50, 40));
+    await sleep(60);
+    await hold(P.Cili, 'E');
+    place(P.Gabi, ...plaza(200, 40)); place(P.Anna, ...plaza(30, 40));
+    await sleep(60);
+    await hold(P.Cili, 'E');
+    ok(game(lobby).tmTouch.length === 2, 'a bajkeverő megérintett két embert');
+    await toPhase(lobby, 'night');
+    ok(game(lobby).roles[P.Gabi.id] === 'werewolf' && game(lobby).roles[P.Anna.id] === 'villager', 'éjszakára Gabi és Anna szerepe megcserélődött');
+    ok(game(lobby).drunk.has(P.Emma.id) && game(lobby).roles[P.Emma.id] !== 'drunk', 'a részeges lapja kicserélődött (' + game(lobby).roles[P.Emma.id] + ')');
+    ok(P.Emma.ws.last('role').role === 'drunk', 'a részeges továbbra is részegesnek hiszi magát');
+    // rabló: Gabi (most farkas) házába tör, és ellopja a lapját
+    const gh = FALU.HOMES[P.Gabi.a.home];
+    placeFront(P.Béla, gh.id);
+    await sleep(60);
+    await hold(P.Béla, 'E');
+    ok(P.Béla.a.area === gh.id + 1, 'a rabló bejutott Gabi házába');
+    const chest = (() => { for (let y = gh.room.y0; y <= gh.room.y1; y++) for (let x = gh.room.x0; x <= gh.room.x1; x++) if (FALU.tileAt(x, y) === 'c') return [x * T + 8, y * T + 8 + 12]; })();
+    place(P.Béla, chest[0], chest[1]);
+    await sleep(60);
+    await hold(P.Béla, 'E');
+    ok(game(lobby).roles[P.Béla.id] === 'werewolf' && game(lobby).roles[P.Gabi.id] === 'robber', 'a rabló elcserélte a lapját: most ő a farkas');
+    await toPhase(lobby, 'day');
+    ok(P.Gabi.ws.all('toast').some(m => m.text.includes('kicserélte')), 'Gabi hajnalban megtudta, hogy kirabolták');
+    say(P.Anna, { t: 'toLobby' });
+  }
+
+  /* -------------------------------------------------------- farkasok győznek */
+  {
+    say(P.Anna, { t: 'recommend' });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'werewolf', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    for (const n of ['Dani', 'Emma', 'Feri']) { P[n].a.alive = false; }
+    await toPhase(lobby, 'night');
+    // most 2 farkas vs 2 falusi → a hajnali ellenőrzésnél vége
+    await toPhase(lobby, 'day');
+    const ov = P.Cili.ws.last('over');
+    ok(ov && ov.result.headline.includes('farkasok'), 'a farkasok győztek, amikor annyian lettek, mint a falu');
+  }
+
+  /* ------------------------------------------- szükségletek: éhség, víz, tűz, olaj */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', needs: 2 });
+    say(P.Anna, { t: 'recommend' });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+    const N = pl => pl.a.need;
+    ok(N(P.Béla) && N(P.Béla).hunger === 85 && N(P.Béla).oil === 100, 'mindenki tele hassal és teli lámpással kezd');
+
+    // Horgászat: kapáskor [E] → hal
+    const [fx, fy] = FALU.FISH_SPOTS[0];
+    place(P.Béla, fx, fy);
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    ok(!!P.Béla.a.fishing, 'Béla bedobta a horgot');
+    P.Béla.a.fishing.biteAt = Date.now() - 100;
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    ok(N(P.Béla).basket.includes('fish'), 'kapáskor rántott: fogott egy halat');
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    ok(P.Béla.ws.last('fish').s === 'early' && N(P.Béla).basket.length === 1, 'túl korai rántásnál elúszik a hal');
+
+    // Kenyér a péktől, naponta egyszer
+    place(P.Cili, FALU.BAKERY.x, FALU.BAKERY.y);
+    await sleep(60);
+    say(P.Cili, { t: 'act', k: 'E', on: true });
+    ok(N(P.Cili).basket.includes('bread'), 'Cili kapott kenyeret');
+    say(P.Cili, { t: 'act', k: 'E', on: true });
+    ok(N(P.Cili).basket.length === 1, 'naponta csak egy kenyér jár');
+
+    // Bogyó a bokorról
+    const bushTile = (() => { for (let y = 0; y < FALU.H; y++) for (let x = 0; x < FALU.MAIN_W; x++) if (FALU.GRID[y][x] === 'B' && !FALU.blocked(x * T + 8, (y + 1) * T + 6)) return [x, y]; })();
+    place(P.Dani, bushTile[0] * T + 8, (bushTile[1] + 1) * T + 6);
+    await hold(P.Dani, 'E');
+    ok(N(P.Dani).basket.includes('berries'), 'Dani bogyót szedett');
+
+    // Favágás
+    const treeTile = (() => { for (let y = 3; y < FALU.H; y++) for (let x = 3; x < FALU.MAIN_W - 3; x++) if (FALU.GRID[y][x] === 'T' && !FALU.blocked(x * T + 8, (y + 1) * T + 6)) return [x, y]; })();
+    place(P.Emma, treeTile[0] * T + 8, (treeTile[1] + 1) * T + 6);
+    await hold(P.Emma, 'E');
+    await hold(P.Emma, 'E');
+    ok(N(P.Emma).logs === 2, 'Emma vágott két fát');
+
+    // Víz a kútból, ivás
+    N(P.Feri).flask = 0; N(P.Feri).thirst = 20;
+    place(P.Feri, 23 * T + 8, 17 * T + 8);
+    await hold(P.Feri, 'E');
+    ok(N(P.Feri).flask === 3, 'Feri megtöltötte a kulacsát');
+    say(P.Feri, { t: 'key', k: 'T' });
+    ok(N(P.Feri).flask === 2 && N(P.Feri).thirst >= 54, 'Feri ivott (szomjúság: ' + Math.round(N(P.Feri).thirst) + ')');
+
+    // Kandalló: fa a tűzre, halsütés, evés
+    const eh = FALU.HOMES[P.Emma.a.home];
+    const hearth = (() => { for (let x = eh.room.x0; x <= eh.room.x1; x++) if (FALU.tileAt(x, eh.room.y0) === 'f') return [x * T + 8, (eh.room.y0 + 1) * T + 8]; })();
+    lobby.g.game.fuel[eh.id] = 0;
+    N(P.Emma).basket.push('fish');
+    place(P.Emma, ...hearth);
+    await sleep(60);
+    say(P.Emma, { t: 'act', k: 'E', on: true });
+    ok(lobby.g.game.fuel[eh.id] === 70 && N(P.Emma).logs === 0, 'Emma fát rakott a tűzre (tűz: ' + lobby.g.game.fuel[eh.id] + '%)');
+    await hold(P.Emma, 'E');
+    ok(N(P.Emma).basket.includes('cooked'), 'Emma megsütötte a halat');
+    N(P.Emma).hunger = 30;
+    say(P.Emma, { t: 'key', k: 'Q' });
+    ok(N(P.Emma).hunger === 70 && !N(P.Emma).basket.includes('cooked'), 'Emma megette a sült halat (+40)');
+
+    // Kamra
+    N(P.Emma).basket = ['berries', 'bread'];
+    const chest = (() => { for (let y = eh.room.y0; y <= eh.room.y1; y++) for (let x = eh.room.x0; x <= eh.room.x1; x++) if (FALU.tileAt(x, y) === 'c') return [x * T + 8 + (x === eh.room.x0 + 1 ? 14 : -14), y * T + 8]; })();
+    place(P.Emma, ...chest);
+    await sleep(60);
+    say(P.Emma, { t: 'act', k: 'E', on: true });
+    ok(lobby.g.game.pantry[eh.id].length === 2 && !N(P.Emma).basket.length, 'Emma elpakolt a kamrába');
+    say(P.Emma, { t: 'act', k: 'E', on: true });
+    ok(N(P.Emma).basket.length === 2, 'és ki is vette');
+
+    // Kaja odaadása
+    place(P.Gabi, P.Emma.a.x + 10, P.Emma.a.y);
+    say(P.Emma, { t: 'key', k: 'G' });
+    ok(N(P.Gabi).basket.length === 1 && N(P.Emma).basket.length === 1, 'Emma adott Gabinak ennivalót');
+
+    // Olaj a templomban (nappal)
+    const church = FALU.HOMES.find(h => h.kind === 'church');
+    const altar = (() => { for (let y = church.room.y0; y <= church.room.y1; y++) for (let x = church.room.x0; x <= church.room.x1; x++) if (FALU.tileAt(x, y) === 'a') return [x * T + 8, (y + 1) * T + 8]; })();
+    N(P.Cili).oil = 0;
+    place(P.Cili, ...altar);
+    await hold(P.Cili, 'E');
+    ok(N(P.Cili).oil === 100, 'Cili olajat kapott a templomban');
+
+    // Éjjel: lámpás nélkül alig látsz, a lámpást viszont messziről látni
+    await toPhase(lobby, 'night');
+    P.Anna.a.need.hunger = 50;
+    lobby.g.needsAt = Date.now() - 1000; await sleep(120);
+    ok(P.Anna.a.need.hunger === 100, 'a farkas nem éhezik');
+    scatter(P);
+    place(P.Béla, ...plaza(0, 0));
+    place(P.Cili, ...plaza(3.5 * T, 0));
+    N(P.Cili).lantern = false;
+    N(P.Béla).lantern = false;
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Béla.ws.last('s').p.some(e => e[0] === P.Cili.id), 'lámpás nélkül Béla nem látja a 3,5 csempére álló Cilit');
+    N(P.Béla).lantern = true;
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Béla.ws.last('s').p.some(e => e[0] === P.Cili.id), 'lámpással már látja');
+    place(P.Cili, 5 * T, 3 * T);
+    N(P.Cili).lantern = true;
+    place(P.Dani, 5 * T + 10 * T, 3 * T);
+    N(P.Dani).lantern = false;
+    lobby.g.dirty = true; await sleep(80);
+    const cs2 = P.Dani.ws.last('s').p.find(e => e[0] === P.Cili.id);
+    ok(cs2 && (cs2[5] & 256), 'a lámpással járó Cilit 10 csempéről is látni');
+
+    // Éhhalál: két éhes éjszaka
+    N(P.Feri).hunger = 0;
+    await toPhase(lobby, 'day');
+    ok(P.Feri.a.alive && N(P.Feri).bad === 1 && P.Feri.ws.all('toast').some(m => m.text.includes('Éhesen')), 'egy éhes éjszaka után Feri gyengül');
+    const st = JSON.parse(JSON.stringify(require(path.join(REPO, 'falu-needs.js')).stateFor(lobby, lobby.g.needsCtx, P.Feri.a)));
+    ok(st.weak && st.spd === 0.8, 'az éhező lassabb (sebesség ×' + st.spd + ')');
+    await toPhase(lobby, 'vote');
+    await toPhase(lobby, 'night');
+    N(P.Feri).hunger = 0;
+    await toPhase(lobby, 'day');
+    ok(!P.Feri.a.alive && lobby.g.game.corpses.some(c => c.id === P.Feri.id && c.cause === 'starve'), 'a második éhes éjszaka után Feri éhen halt');
+    const fd = P.Gabi.ws.all('death').find(d => d.id === P.Feri.id);
+    ok(fd && !fd.cause && fd.text.includes('Holttestet találtak'), 'vizsgálós módban a hír nem árulja el az okot: ' + (fd && fd.text));
+  }
+
+  /* ------------------- farkasnév, ütközés, holttest-vizsgálat, alvás */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', needs: 2, sleep: true, wolfName: 'close', collide: true, corpses: 'inspect' });
+    ok(lobby.settings.wolfName === 'close' && lobby.settings.corpses === 'inspect' && lobby.settings.collide && lobby.settings.sleep, 'az új beállítások elmentve');
+    say(P.Anna, { t: 'recommend' });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+
+    // Ütközés: nem lehet ráállni a másikra
+    place(P.Béla, ...plaza(0, 0));
+    place(P.Cili, ...plaza(7, 0));
+    P.Béla.ws.clear();
+    say(P.Béla, { t: 'mv', x: P.Béla.a.x + 3, y: P.Béla.a.y, d: 2, m: 1 });
+    ok(P.Béla.ws.last('fix') && P.Béla.a.x === plaza(0, 0)[0], 'nem lehet egymásba lépni');
+    lobby.settings.collide = false;
+    await sleep(60);
+    say(P.Béla, { t: 'mv', x: P.Béla.a.x + 3, y: P.Béla.a.y, d: 2, m: 1 });
+    ok(P.Béla.a.x > plaza(0, 0)[0], 'kikapcsolt ütközésnél át lehet menni');
+    lobby.settings.collide = true;
+
+    await toPhase(lobby, 'night');
+    scatter(P);
+    // Farkasnév: közelről felismerhető
+    place(P.Anna, ...plaza(0, 0));
+    await hold(P.Anna, 'R');
+    place(P.Béla, ...plaza(40, 0));
+    lobby.g.dirty = true; await sleep(80);
+    const far = P.Béla.ws.last('s').p;
+    ok(far.some(e => e[0].startsWith('w:')) && !far.some(e => e[0] === P.Anna.id), '3 csempéről csak egy névtelen farkas látszik');
+    place(P.Béla, ...plaza(20, 0));
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Béla.ws.last('s').p.some(e => e[0] === P.Anna.id), 'közelről felismerhető: Béla látja, hogy Anna az');
+    lobby.settings.wolfName = 'always';
+    place(P.Béla, ...plaza(50, 0));
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Béla.ws.last('s').p.some(e => e[0] === P.Anna.id), '„mindig látható” módban messziről is');
+    lobby.settings.wolfName = 'hidden';
+
+    // Alvás: Cili otthon lefekszik, nem lát semmit, a dörömbölésre felriad
+    const ch = FALU.HOMES[P.Cili.a.home];
+    const bed = (() => { for (let y = ch.room.y0; y <= ch.room.y1; y++) for (let x = ch.room.x0; x <= ch.room.x1; x++) if (FALU.tileAt(x, y) === 'v') return [x * T + 8 + (x === ch.room.x0 + 1 ? 14 : -14), y * T + 8]; })();
+    P.Cili.a.need.rest = 30;
+    place(P.Cili, ...bed);
+    await sleep(60);
+    say(P.Cili, { t: 'act', k: 'E', on: true });
+    ok(P.Cili.a.sleeping, 'Cili lefeküdt aludni');
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Cili.ws.last('s').p.length === 1, 'alvás közben nem lát senkit (csak magát)');
+    say(P.Cili, { t: 'mv', x: P.Cili.a.x + 3, y: P.Cili.a.y, d: 2, m: 1 });
+    ok(P.Cili.ws.last('fix'), 'alvás közben nem mozoghat');
+    lobby.g.needsAt = Date.now() - 3000; await sleep(120);
+    ok(P.Cili.a.need.rest > 30, 'alvás közben kipiheni magát (' + Math.round(P.Cili.a.need.rest) + ')');
+    P.Anna.a.stunUntil = 0;
+    placeFront(P.Anna, ch.id);
+    await sleep(60);
+    say(P.Anna, { t: 'act', k: 'E', on: true });
+    P.Anna.a.hold.nextNoise = 0;
+    await sleep(120);
+    ok(!P.Cili.a.sleeping, 'a dörömbölésre Cili felriadt');
+    say(P.Anna, { t: 'act', k: 'E', on: false });
+
+    // Kimerültség: elbóbiskol az utcán
+    P.Dani.a.need.rest = 0; P.Dani.a.need.dozeAt = Date.now() - 1;
+    lobby.g.needsAt = Date.now() - 1000; await sleep(120);
+    ok(P.Dani.a.sleeping && P.Dani.a.sleepUntil > Date.now(), 'kimerülten Dani elbóbiskolt');
+
+    // Holttest-vizsgálat
+    P.Anna.a.stunUntil = 0;
+    place(P.Anna, ...plaza(0, 40)); place(P.Emma, ...plaza(12, 40));
+    lobby.g.game.killUsed = false;
+    await sleep(60);
+    await hold(P.Anna, 'E');
+    P.Emma.a.dyingUntil = Date.now();
+    await sleep(120);
+    ok(!P.Emma.a.alive, 'Emma meghalt');
+    const cl = P.Gabi.ws.last('corpses');
+    await toPhase(lobby, 'day');
+    const ec = P.Gabi.ws.last('corpses').list.find(c => c.id === P.Emma.id);
+    ok(ec && !ec.cause && ec.look === 'blood', 'a holttesten vér látszik, de az ok nincs kiírva');
+    place(P.Gabi, ec.x + 10, ec.y);
+    await sleep(60);
+    await hold(P.Gabi, 'E');
+    const ic = P.Gabi.ws.all('clue').pop();
+    ok(ic && ic.text.includes('karmolás'), 'Gabi megvizsgálta: ' + (ic && ic.text));
+  }
+
+  /* ---------------------------------------------------------------- térképek */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Béla, { t: 'opts', map: 'strand' });
+    ok(lobby.settings.map !== 'strand', 'nem gazda nem választhat térképet');
+    say(P.Anna, { t: 'opts', map: 'nincsilyen' });
+    ok(lobby.settings.map === 'nyar', 'ismeretlen térképet nem fogad el');
+    say(P.Anna, { t: 'opts', map: 'strand', needs: 2 });
+    ok(lobby.settings.map === 'strand', 'a gazda strandot választott');
+    say(P.Anna, { t: 'recommend' });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+    const W = FALU.get('strand');
+    const [sx, sy] = W.FISH_SPOTS.find(([x, y]) => y > 28 * T);
+    place(P.Béla, sx, sy);
+    await sleep(60);
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    ok(!!P.Béla.a.fishing, 'a strandon a tengerparton lehet horgászni');
+    say(P.Béla, { t: 'act', k: 'E', on: true });
+    await toPhase(lobby, 'night');
+    P.Cili.a.need.warm = 50;
+    lobby.g.needsAt = Date.now() - 3000; await sleep(150);
+    ok(P.Cili.a.need.warm >= 50, 'a strandon éjjel sem fázol (meleg: ' + Math.round(P.Cili.a.need.warm) + ')');
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', map: 'tel' });
+    say(P.Anna, { t: 'start' });
+    scatter(P);
+    await toPhase(lobby, 'night');
+    P.Cili.a.need.warm = 50;
+    lobby.g.needsAt = Date.now() - 3000; await sleep(150);
+    ok(P.Cili.a.need.warm < 50, 'télen éjjel kint gyorsan fázol (meleg: ' + Math.round(P.Cili.a.need.warm) + ')');
+  }
+
+  /* ------------------------------------------------- saját elrendezések */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', map: 'hegy' });
+    const HG = FALU.get('hegy');
+    ok(Object.values(P).every(pl => !HG.blocked(pl.a.x, pl.a.y) && HG.inPlaza(pl.a.x, pl.a.y)), 'térképváltáskor mindenki az új főtérre kerül');
+    say(P.Anna, { t: 'recommend' });
+    say(P.Anna, { t: 'start' });
+    ok(Object.values(P).every(pl => HG.HOMES[pl.a.home] && (HG.HOMES[pl.a.home].kind === 'house' || HG.HOMES[pl.a.home].kind === 'hut')), 'az otthonok a hegyi térkép házai');
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    // Kilátás: a felső és az alsó falu közti sziklafal eltakar
+    const up = [20 * T + 8, 12 * T + 8], down = [20 * T + 8, 19 * T + 8];
+    ok(!HG.blocked(...up) && !HG.blocked(...down), 'mindkét pont járható');
+    place(P.Béla, ...up); place(P.Cili, ...down);
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Béla.ws.last('s').p.some(e => e[0] === P.Cili.id), 'a sziklafal eltakarja a lenti Cilit (nappal is, 7 csempéről)');
+    place(P.Cili, 26 * T + 8, 12 * T + 8);
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Béla.ws.last('s').p.some(e => e[0] === P.Cili.id), 'ugyanazon a szinten látják egymást');
+    // Nyom: a környék neve
+    const wolfHome = HG.HOMES[P.Anna.a.baseHome];
+    const clueText = MODE._internal.makeClue(lobby, P.Béla.id, 1) + ' ' + MODE._internal.makeClue(lobby, P.Béla.id, 2);
+    ok(wolfHome.district && typeof clueText === 'string', 'a farkas háza: ' + wolfHome.district);
+
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', map: 'tel' });
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    const TL = FALU.get('tel');
+    await toPhase(lobby, 'night');
+    const sp = TL.SPAWNS[0];
+    place(P.Béla, sp[0], sp[1]);
+    for (let i = 0; i < 8; i++) { const nx = P.Béla.a.x + 3; if (TL.blocked(nx, P.Béla.a.y)) break; say(P.Béla, { t: 'mv', x: nx, y: P.Béla.a.y, d: 2, m: 1 }); await sleep(55); }
+    ok(lobby.g.game.pendingPrints.some(p => p[3] === 1), 'télen a falusi is csizmanyomot hagy a hóban');
+    await toPhase(lobby, 'day');
+    ok(P.Gabi.ws.last('prints').list.some(p => p[3] === 1), 'reggel a csizmanyomok látszanak');
+
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', map: 'strand' });
+    const SD = FALU.get('strand');
+    const westHomes = SD.HOMES.filter(h => h.district && h.district.includes('nyugati')).length;
+    const eastHomes = SD.HOMES.filter(h => h.district && h.district.includes('keleti')).length;
+    ok(westHomes === 5 && eastHomes === 7, 'a strandon a lagúna két partján 5 és 7 ház áll');
+    ok(SD.tileAt(23, 9) === '#' && SD.tileAt(23, 26) === '#' && SD.solidTile(23, 15), 'két híd van, köztük víz');
+  }
+
+  console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
+  clearInterval(keepAlive);
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

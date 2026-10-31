@@ -1,0 +1,556 @@
+/* A 2D falu paneljei: előszoba, karakterszerkesztő, szerepkártya, napló, szavazás, eredmény.
+   A game.js hívja; az állapotot a window.FALU_STATE-ből olvassa. */
+(function () {
+  'use strict';
+
+  const F = window.FALU;
+  const FR = window.FALU_ROLES;
+  const ART = window.FALU_ART;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+  window.FALU_UI = function (ctx) {
+    const S = window.FALU_STATE;
+    const isHost = () => S.host === S.myId;
+    let lobbyMsg = null;
+    let lobbyCollapsed = false;
+    const journal = [];
+
+    /* ------------------------------------------------------- kis portrék */
+
+    const portraitCache = new Map();
+    function portrait(look, scale) {
+      scale = scale || 2;
+      const key = JSON.stringify(look) + scale;
+      let src = portraitCache.get(key);
+      if (!src) {
+        src = ART.characterSheet(look || F.randomLook(1));
+        portraitCache.set(key, src);
+      }
+      const c = document.createElement('canvas');
+      c.width = ART.CH_W * scale;
+      c.height = ART.CH_H * scale;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(src, 0, 0, ART.CH_W, ART.CH_H, 0, 0, c.width, c.height);
+      c.className = 'portrait';
+      return c;
+    }
+
+    /* =========================================================== előszoba */
+
+    $('lobbyToggle').onclick = () => { lobbyCollapsed = !lobbyCollapsed; renderLobby(); };
+
+    function renderLobby() {
+      const show = S.phase === 'lobby';
+      $('lobbyToggle').hidden = !show;
+      $('lobbyPanel').hidden = !show || lobbyCollapsed;
+      $('lobbyToggle').textContent = lobbyCollapsed ? '📜 Előszoba megnyitása' : '✕ Bezár';
+      if (!show || lobbyCollapsed || !lobbyMsg) return;
+      const m = lobbyMsg;
+      const host = isHost();
+      const sel = m.settings.selected;
+      const n = m.n;
+
+      // Játékosok
+      const pl = $('lpPlayers');
+      pl.innerHTML = '';
+      for (const p of S.roster) {
+        const row = el('div', 'lp-player' + (p.online ? '' : ' off'));
+        row.appendChild(portrait(p.look, 2));
+        row.appendChild(el('span', 'nm', esc(p.name) + (p.id === S.myId ? ' <i>(te)</i>' : '')));
+        if (p.host) row.appendChild(el('span', 'crown', '👑'));
+        if (host && p.id !== S.myId) {
+          const kick = el('button', 'mini ghost', '✕');
+          kick.title = 'Kidobás';
+          kick.onclick = () => { if (confirm(p.name + ' kidobása?')) ctx.send({ t: 'kick', id: p.id }); };
+          row.appendChild(kick);
+        }
+        pl.appendChild(row);
+      }
+      $('lpCount').textContent = n + ' játékos';
+
+      // Térkép
+      const maps = $('lpMaps');
+      if (!maps.dataset.done) {
+        maps.dataset.done = 1;
+        for (const k of F.MAP_KEYS) {
+          const m = F.MAPS[k];
+          const b = el('button', 'lp-map', '<span class="em">' + m.emoji + '</span><b>' + esc(m.name) + '</b><small>' + esc(m.desc) + '</small>');
+          b.dataset.key = k;
+          b.onclick = () => { if (isHost()) ctx.send({ t: 'opts', map: k }); };
+          maps.appendChild(b);
+        }
+      }
+      for (const b of maps.children) {
+        b.classList.toggle('on', b.dataset.key === (m.settings.map || F.DEFAULT_MAP));
+        b.disabled = !host && b.dataset.key !== m.settings.map;
+      }
+
+      // Szerepek
+      const box = $('lpRoles');
+      box.innerHTML = '';
+      const wolfRow = roleRow('werewolf', null);
+      const stepper = el('div', 'stepper');
+      const minus = el('button', 'mini', '−'), plus = el('button', 'mini', '+');
+      minus.disabled = !host || sel.wolves <= 1;
+      plus.disabled = !host || sel.wolves >= FR.maxWolves(Math.max(n, FR.MIN_PLAYERS));
+      minus.onclick = () => sendRoles(sel.wolves - 1, sel.roles);
+      plus.onclick = () => sendRoles(sel.wolves + 1, sel.roles);
+      stepper.append(minus, el('b', null, String(sel.wolves)), plus);
+      wolfRow.querySelector('.ctl').appendChild(stepper);
+      box.appendChild(wolfRow);
+      const vill = Math.max(0, n - sel.wolves - FR.specialSlots(sel));
+      const villRow = roleRow('villager', null);
+      villRow.querySelector('.ctl').appendChild(el('b', 'auto', vill + ' db'));
+      box.appendChild(villRow);
+      box.appendChild(el('div', 'lp-sub', 'Különleges szerepek'));
+      for (const k of FR.SPECIALS) {
+        const row = roleRow(k, sel);
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!sel.roles[k];
+        cb.disabled = !host;
+        cb.onchange = () => { const r = Object.assign({}, sel.roles); r[k] = cb.checked; sendRoles(sel.wolves, r); };
+        row.querySelector('.ctl').appendChild(cb);
+        box.appendChild(row);
+      }
+
+      // Összefoglaló és ajánlás
+      $('lpSummary').textContent = FR.describe(Math.max(n, FR.MIN_PLAYERS), sel) + (m.settings.custom ? ' (egyéni)' : ' (ajánlott)');
+      $('lpError').textContent = m.err || '';
+      $('lpRec').innerHTML = '<b>' + n + ' főre ajánlott:</b> ' + esc(FR.describe(Math.max(n, FR.MIN_PLAYERS), m.rec));
+      $('lpRecBtn').hidden = !host || !m.settings.custom;
+      const tbl = $('lpRecTable');
+      if (!tbl.dataset.done) {
+        tbl.dataset.done = 1;
+        let html = '';
+        for (let i = FR.MIN_PLAYERS; i <= FR.MAX_PLAYERS; i++) html += '<tr><td>' + i + ' fő</td><td>' + esc(FR.describe(i, FR.recommend(i))) + '</td></tr>';
+        tbl.innerHTML = html;
+      }
+
+      // Beállítások
+      const st = m.settings;
+      for (const [id, key] of [['optDay', 'daySec'], ['optVote', 'voteSec'], ['optNight', 'nightSec']]) {
+        const inp = $(id);
+        if (document.activeElement !== inp) inp.value = st[key];
+        inp.disabled = !host;
+      }
+      $('optWobble').checked = !!st.drunkWobble; $('optWobble').disabled = !host;
+      $('optFirstVote').checked = !!st.firstDayVote; $('optFirstVote').disabled = !host;
+      if (document.activeElement !== $('optNeeds')) $('optNeeds').value = String(st.needs == null ? 2 : st.needs);
+      $('optNeeds').disabled = !host;
+      if (document.activeElement !== $('optWolfName')) $('optWolfName').value = st.wolfName || 'hidden';
+      if (document.activeElement !== $('optCorpses')) $('optCorpses').value = st.corpses || 'inspect';
+      $('optSleep').checked = st.sleep !== false;
+      $('optCollide').checked = st.collide !== false;
+      for (const id of ['optWolfName', 'optCorpses', 'optSleep', 'optCollide']) $(id).disabled = !host;
+
+      $('startBtn').hidden = !host;
+      $('startBtn').disabled = !!m.err;
+      $('startWait').hidden = host;
+    }
+
+    function roleRow(k, sel) {
+      const r = FR.ROLES[k];
+      const row = el('div', 'lp-role' + (sel && sel.roles[k] ? ' on' : ''));
+      row.style.setProperty('--rc', r.color);
+      const head = el('div', 'head');
+      head.appendChild(el('span', 'em', r.emoji));
+      const txt = el('div', 'txt', '<b>' + esc(r.name) + (r.count > 1 ? ' ×' + r.count : '') + '</b>' +
+        (r.advanced ? ' <span class="badge">haladó</span>' : '') +
+        (r.team === 'wolf' ? ' <span class="badge wolf">farkas oldal</span>' : r.team === 'tanner' ? ' <span class="badge">egyedül</span>' : '') +
+        '<small>' + esc(r.short) + '</small>');
+      head.appendChild(txt);
+      head.appendChild(el('div', 'ctl'));
+      row.appendChild(head);
+      const how = el('p', 'how', esc(r.how));
+      how.hidden = true;
+      txt.onclick = () => { how.hidden = !how.hidden; };
+      txt.title = 'Kattints a részletekért';
+      row.appendChild(how);
+      return row;
+    }
+
+    function sendRoles(wolves, roles) { ctx.send({ t: 'roles', wolves, roles }); }
+    $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
+    $('startBtn').onclick = () => ctx.send({ t: 'start' });
+    $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
+    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide']) {
+      $(id).addEventListener('change', () => ctx.send({
+        t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
+        drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
+        wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked
+      }));
+    }
+
+    /* ======================================================= szükségletek */
+
+    const FOOD_EMOJI = { berries: '🫐', fish: '🐟', cooked: '🍖', bread: '🍞' };
+    function bar(id, v, low) {
+      const row = $(id);
+      row.querySelector('i').style.width = Math.max(0, Math.min(100, v)) + '%';
+      row.classList.toggle('low', v <= low);
+      row.classList.toggle('empty', v <= 0);
+    }
+    function renderNeeds(m) {
+      const box = $('needs');
+      const show = S.phase === 'play' && S.alive && (m.on || m.logs != null || m.sleepOn);
+      box.hidden = !show;
+      $('sleepBox').hidden = !(show && m.sleeping);
+      if (m.sleeping) $('sleepBox').innerHTML = m.dozing ? '😴 Elbóbiskoltál…' : '😴 Alszol… <kbd>E</kbd> felébredni';
+      if (!show) return;
+      for (const id of ['ndFood', 'ndWater', 'ndWarm', 'ndOil']) $(id).hidden = !m.on;
+      $('ndRest').hidden = !m.sleepOn;
+      if (m.sleepOn) bar('ndRest', m.r, 20);
+      if (m.on) {
+        bar('ndFood', m.h, 25); bar('ndWater', m.w, 25); bar('ndWarm', m.c, 25); bar('ndOil', m.o, 20);
+        $('ndFood').classList.toggle('wolf', !!m.wolf);
+        $('ndOil').classList.toggle('off', !m.lantern);
+      }
+      const items = [];
+      if (m.on) {
+        const slots = [0, 1, 2].map(i => m.basket[i] ? FOOD_EMOJI[m.basket[i]] : '·');
+        items.push('<span title="Kosár (Q: enni, G: odaadni)">🧺 ' + slots.join(' ') + '</span>');
+        items.push('<span title="Kulacs (T: inni)">🫗 ' + m.flask + '/3</span>');
+      }
+      items.push('<span title="Fa: a kandallóba vagy deszkának az ajtóra">🪵 ' + (m.logs || 0) + '/3</span>');
+      if (m.on && m.fuel != null) items.push('<span title="A kandalló tüze">🔥 ' + m.fuel + '%</span>');
+      if (m.on && m.pantry != null) items.push('<span title="Kamra (a ládánál)">🥫 ' + m.pantry + '/6</span>');
+      $('ndItems').innerHTML = items.join('');
+      const warn = [];
+      if (m.on && m.wolf) warn.push('🐺 Farkasként nem éhezel');
+      if (m.on && m.weak) warn.push('😵 Gyenge vagy — egyél, igyál!');
+      if (m.on && m.cold) warn.push('🥶 Fázol — keress meleg házat!');
+      if (m.on && !m.lantern) warn.push('🏮 A lámpásod nem ég');
+      if (m.on && m.bad) warn.push('⚠️ Még egy ilyen éjszaka végzetes lehet');
+      if (m.sleepOn && m.r <= 25 && !m.sleeping) warn.push(m.r <= 0 ? '🌀 Kimerültél — bármikor elbóbiskolhatsz!' : '🌀 Fáradt vagy — furcsa dolgokat láthatsz');
+      $('ndWarn').innerHTML = warn.map(esc).join('<br>');
+    }
+
+    let fishTimer = null;
+    function renderFish(st) {
+      const box = $('fishBox');
+      clearTimeout(fishTimer);
+      box.classList.toggle('bite', st === 'bite');
+      if (st === 'cast') { box.textContent = '🎣 Várj a kapásra… (ne mozdulj)'; box.hidden = false; }
+      else if (st === 'bite') { box.textContent = '❗ KAPÁS! Nyomd az [E]-t!'; box.hidden = false; }
+      else { box.hidden = true; }
+    }
+
+    /* ================================================= karakterszerkesztő */
+
+    let draft = null, draftName = '', previewDir = 0;
+    const PARTS = [
+      { key: 'skin', label: 'Bőrszín', swatch: ART.SKINS },
+      { key: 'hair', label: 'Haj színe', swatch: ART.HAIRS },
+      { key: 'style', label: 'Hajfazon', names: ART.STYLE_NAMES },
+      { key: 'tunic', label: 'Tunika', swatch: ART.TUNICS },
+      { key: 'hat', label: 'Kalap', names: ART.HAT_NAMES },
+      { key: 'extra', label: 'Kiegészítő', names: ART.EXTRA_NAMES }
+    ];
+
+    $('editBtn').onclick = openEditor;
+    function openEditor() {
+      const mine = S.roster.find(p => p.id === S.myId);
+      if (!mine) return;
+      draft = Object.assign({}, mine.look);
+      draftName = mine.name;
+      $('edName').value = draftName;
+      $('editor').hidden = false;
+      renderEditor();
+    }
+
+    function renderEditor() {
+      const prev = $('edPreview');
+      const g = prev.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, prev.width, prev.height);
+      const sheet = ART.characterSheet(draft);
+      g.drawImage(sheet, 0, previewDir * ART.CH_H, ART.CH_W, ART.CH_H, 0, 0, prev.width, prev.height);
+
+      const rows = $('edRows');
+      rows.innerHTML = '';
+      for (const part of PARTS) {
+        const row = el('div', 'ed-row');
+        row.appendChild(el('label', null, part.label));
+        const ctl = el('div', 'ed-ctl');
+        if (part.swatch) {
+          part.swatch.forEach((c, i) => {
+            const b = el('button', 'sw' + (draft[part.key] === i ? ' on' : ''));
+            b.style.background = c;
+            b.title = part.key === 'tunic' ? F.TUNIC_NAMES[i] : part.key === 'hair' ? ART.HAIR_NAMES[i] : '';
+            b.onclick = () => { draft[part.key] = i; renderEditor(); };
+            ctl.appendChild(b);
+          });
+        } else {
+          const l = el('button', 'mini', '◀'), r = el('button', 'mini', '▶');
+          const n = part.names.length;
+          l.onclick = () => { draft[part.key] = (draft[part.key] + n - 1) % n; renderEditor(); };
+          r.onclick = () => { draft[part.key] = (draft[part.key] + 1) % n; renderEditor(); };
+          ctl.append(l, el('span', 'nm', part.names[draft[part.key]]), r);
+        }
+        row.appendChild(ctl);
+        rows.appendChild(row);
+      }
+    }
+
+    $('edTurn').onclick = () => { previewDir = [0, 2, 3, 1][[0, 1, 2, 3].indexOf(previewDir)]; renderEditor(); };
+    $('edRandom').onclick = () => { draft = F.randomLook(Math.floor(Math.random() * 1e9)); renderEditor(); };
+    $('edCancel').onclick = () => { $('editor').hidden = true; };
+    $('edSave').onclick = () => {
+      ctx.send({ t: 'look', look: draft, name: $('edName').value.trim() });
+      ctx.saveLook(draft);
+      if ($('edName').value.trim()) localStorage.setItem('falu-name', $('edName').value.trim());
+      $('editor').hidden = true;
+    };
+
+    /* ========================================================== szerepkártya */
+
+    function showRoleCard() {
+      const r = S.role;
+      if (!r || !r.role) return;
+      const def = FR.ROLES[r.role];
+      const c = $('roleCard');
+      c.style.setProperty('--rc', def.color);
+      $('rcEmoji').textContent = def.emoji;
+      $('rcName').textContent = def.name;
+      $('rcTeam').textContent = def.team === 'wolf' ? 'A farkasok oldalán állsz' : def.team === 'tanner' ? 'Egyedül játszol' : 'A falu oldalán állsz';
+      $('rcShort').textContent = def.short;
+      $('rcHow').textContent = def.how;
+      const extra = [];
+      if (r.mates && r.mates.length) {
+        const who = r.role === 'mason' ? 'A másik szabadkőműves' : 'A farkasok';
+        extra.push(who + ': <b>' + r.mates.map(m => esc(m.name)).join(', ') + '</b>');
+      } else if (r.role === 'werewolf') extra.push('Te vagy az egyetlen farkas.');
+      if (r.lover) extra.push('💘 Szerelmed: <b>' + esc(r.lover.name) + '</b>');
+      if (r.witch) extra.push('Életmentő ital: ' + (r.witch.heal ? 'megvan' : 'elfogyott') + ' · Méreg: ' + (r.witch.poison ? 'megvan' : 'elfogyott'));
+      $('rcExtra').innerHTML = extra.join('<br>');
+      c.hidden = false;
+    }
+    $('rcClose').onclick = () => { $('roleCard').hidden = true; };
+    $('roleChip').onclick = showRoleCard;
+
+    function renderChip() {
+      const r = S.role;
+      $('roleChip').hidden = !r || !r.role;
+      if (r && r.role) {
+        const def = FR.ROLES[r.role];
+        $('roleChip').innerHTML = def.emoji + ' ' + esc(def.name) + (S.alive ? '' : ' · <i>halott</i>');
+        $('roleChip').style.setProperty('--rc', def.color);
+      }
+    }
+
+    /* =============================================================== napló */
+
+    function renderJournal() {
+      const list = $('jrList');
+      list.innerHTML = journal.length ? '' : '<p class="muted">Még nincs bejegyzés. Éjjel a ✦ jelű helyeken végzett feladatokért hajnalban nyomokat kapsz.</p>';
+      for (const j of journal.slice().reverse()) list.appendChild(el('div', 'jr-item', '<span>' + j.day + '. nap</span> ' + esc(j.text)));
+      $('journalBtn').textContent = '📓 Napló' + (journal.length ? ' (' + journal.length + ')' : '');
+    }
+    $('journalBtn').onclick = () => toggleJournal();
+    $('jrClose').onclick = () => toggleJournal(false);
+    function toggleJournal(force) {
+      const p = $('journal');
+      p.hidden = force === undefined ? !p.hidden : !force;
+      renderJournal();
+    }
+
+    /* ============================================================ szavazás */
+
+    function renderVotes() {
+      const panel = $('votePanel');
+      const voting = S.phase === 'play' && S.clock && S.clock.phase === 'vote';
+      panel.hidden = !voting;
+      if (!voting) return;
+      const living = S.roster.filter(p => !p.dead);
+      const counts = {};
+      for (const [voter, target] of Object.entries(S.votes)) if (target !== 'skip') counts[target] = (counts[target] || 0) + 1;
+      const list = $('vpList');
+      list.innerHTML = '';
+      const myVote = S.votes[S.myId];
+      for (const p of living) {
+        const voters = Object.entries(S.votes).filter(([, t]) => t === p.id).map(([v]) => (S.roster.find(x => x.id === v) || {}).name);
+        const b = el('button', 'vp-row' + (myVote === p.id ? ' on' : ''));
+        b.appendChild(portrait(p.look, 1));
+        b.appendChild(el('span', 'nm', esc(p.name)));
+        b.appendChild(el('span', 'cnt', counts[p.id] ? '🗳 ' + counts[p.id] : ''));
+        b.title = voters.length ? 'Rá szavazott: ' + voters.join(', ') : '';
+        b.disabled = !S.alive || p.id === S.myId;
+        b.onclick = () => ctx.send({ t: 'vote', target: p.id });
+        list.appendChild(b);
+      }
+      $('vpSkip').classList.toggle('on', myVote === 'skip');
+      $('vpSkip').disabled = !S.alive;
+    }
+    $('vpSkip').onclick = () => ctx.send({ t: 'vote', target: 'skip' });
+
+    /* ============================================================== óra */
+
+    let clockText = '';
+    function clockLabel(t) {
+      if (S.phase === 'lobby') return '🏠 Előszoba · a szobagazda indítja a játékot';
+      if (S.phase === 'over') return '🏁 A játék véget ért';
+      const c = S.clock;
+      if (!c) return '';
+      const left = Math.max(0, Math.ceil((c.end - t) / 1000));
+      const mmss = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik');
+      if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss;
+      return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik';
+    }
+
+    /* ============================================================== keret */
+
+    function frame(t, area) {
+      const text = clockLabel(t);
+      if (text !== clockText) {
+        clockText = text;
+        $('clock').textContent = text;
+        $('clock').classList.toggle('night', !!(S.clock && S.clock.phase === 'night'));
+      }
+      // Tartós művelet csíkja
+      if (S.hold) {
+        const k = Math.min(1, (performance.now() - S.hold.start) / S.hold.ms);
+        $('holdFill').style.width = (k * 100) + '%';
+      }
+      // Haldoklás visszaszámlálás
+      if (S.dying) {
+        const left = Math.max(0, Math.ceil((S.dying - t) / 1000));
+        $('dyingLeft').textContent = left;
+      }
+      // Szavazás: csak a főtéren
+      if (!$('votePanel').hidden) {
+        const here = area === 0 && F.inPlaza(S.pos.x, S.pos.y);
+        $('vpWhere').hidden = here || !S.alive;
+        $('vpList').classList.toggle('far', !here);
+      }
+    }
+
+    /* ============================================================== hívások */
+
+    /* ===================================================== fejléc gombjai */
+
+    $('leaveBtn').onclick = () => { if (S.phase === 'lobby' || confirm('Biztosan kilépsz a játékból?')) ctx.leave(); };
+    $('inviteBtn').onclick = async () => {
+      const link = location.origin + '/falu/?k=' + S.code;
+      try { await navigator.clipboard.writeText(link); ctx.toast('Meghívó link a vágólapon!'); }
+      catch (e) { prompt('Küldd el ezt a linket:', link); }
+    };
+    $('abortBtn').onclick = () => { if (confirm('Megszakítod a játékot, és mindenki visszamegy az előszobába?')) ctx.send({ t: 'toLobby' }); };
+    $('overHost').onclick = () => ctx.send({ t: 'toLobby' });
+    const soundLabel = () => { $('soundBtn').textContent = window.FALU_SOUND.isOn() ? '🔊' : '🔇'; };
+    $('soundBtn').onclick = () => { window.FALU_SOUND.toggle(); soundLabel(); $('soundBtn').blur(); };
+    soundLabel();
+    $('ovClose').onclick = () => { $('overPanel').hidden = true; };
+
+    function closeTransient() {
+      for (const id of ['votePanel', 'shootPanel', 'dyingBox', 'deadBanner', 'overPanel', 'holdBar', 'fishBox']) $(id).hidden = true;
+    }
+
+    return {
+      modalOpen: () => !$('editor').hidden,
+      toggleJournal,
+      frame,
+      onLobby(m) {
+        lobbyMsg = m;
+        renderLobby();
+        $('abortBtn').hidden = !(isHost() && m.phase !== 'lobby');
+        $('journalBtn').hidden = m.phase === 'lobby';
+        if (m.phase === 'lobby') $('journal').hidden = true;
+        $('overHost').hidden = !isHost();
+      },
+      onRoster() { renderLobby(); renderVotes(); },
+      onRole(r) {
+        renderChip();
+        if (r && r.role && S.phase === 'play' && !$('roleCard').hidden) showRoleCard();
+      },
+      onStarted() {
+        closeTransient();
+        journal.length = 0; renderJournal();
+        lobbyCollapsed = false;
+        renderLobby();
+        setTimeout(showRoleCard, 50);
+      },
+      onReset() {
+        closeTransient();
+        journal.length = 0; renderJournal();
+        $('roleCard').hidden = true;
+        renderChip();
+        renderLobby();
+      },
+      onTime() { renderVotes(); },
+      onVotes() { renderVotes(); },
+      onHint(m) {
+        const show = (k, label, on) => {
+          const e = $('hint' + k);
+          e.hidden = !label;
+          e.classList.toggle('off', !on);
+          e.querySelector('span').textContent = label || '';
+        };
+        show('E', m.E, m.Eon);
+        show('R', m.R, m.Ron);
+      },
+      onHold(h) {
+        $('holdBar').hidden = !h;
+        if (h) { $('holdLabel').textContent = h.label + '…'; $('holdFill').style.width = '0%'; }
+      },
+      onClue(m) {
+        journal.push({ text: m.text, day: m.day });
+        renderJournal();
+        if (!m.old) {
+          ctx.toast('📓 ' + m.text);
+          $('journalBtn').classList.add('ping');
+          setTimeout(() => $('journalBtn').classList.remove('ping'), 2500);
+        }
+      },
+      onDying(until) { $('dyingBox').hidden = !until; },
+      onDead() {
+        $('dyingBox').hidden = true;
+        $('needs').hidden = true;
+        $('sleepBox').hidden = true;
+        $('deadBanner').hidden = false;
+        renderChip();
+        setTimeout(() => { $('deadBanner').hidden = true; }, 9000);
+      },
+      onAlert(m) { ctx.toast('🧪 ' + m.name + ' haldoklik ' + m.place + '! 20 mp-ed van odaérni.'); },
+      onShoot(m) {
+        const p = $('shootPanel');
+        if (!m.targets.length) { p.hidden = true; return; }
+        p.hidden = false;
+        const list = $('spList');
+        list.innerHTML = '';
+        for (const tg of m.targets) {
+          const b = el('button', 'vp-row', '🎯 ' + esc(tg.name));
+          b.onclick = () => { ctx.send({ t: 'shoot', target: tg.id }); p.hidden = true; };
+          list.appendChild(b);
+        }
+        setTimeout(() => { p.hidden = true; }, Math.max(0, m.until - ctx.serverNow()));
+      },
+      onOver(m) {
+        closeTransient();
+        $('needs').hidden = true;
+        $('overPanel').hidden = false;
+        $('ovHead').textContent = m.result.headline;
+        $('ovExplain').textContent = m.result.explain;
+        const list = $('ovList');
+        list.innerHTML = '';
+        for (const r of m.roles) {
+          const p = S.roster.find(x => x.id === r.id);
+          const row = el('div', 'ov-row' + (r.won ? ' won' : ''));
+          row.appendChild(portrait(p && p.look, 1));
+          row.appendChild(el('span', 'nm', esc(r.name) + (r.alive ? '' : ' ☠')));
+          row.appendChild(el('span', 'rl', esc(r.role)));
+          row.appendChild(el('span', 'wn', r.won ? '🏆' : ''));
+          list.appendChild(row);
+        }
+      },
+      onArea() { renderVotes(); },
+      onNeeds(m) { renderNeeds(m); },
+      onFish(st) { renderFish(st); }
+    };
+  };
+
+})();
