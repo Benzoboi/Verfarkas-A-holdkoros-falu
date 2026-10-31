@@ -535,7 +535,9 @@
       return GRID[ty][tx];
     }
 
-    function solidTile(tx, ty) { return SOLID.has(tileAt(tx, ty)); }
+    // A munkahelyek (karám, bánya…) csempéje is szilárd; ezeket lent, a feladatoknál rakjuk le.
+    const STATION_SOLID = new Set();
+    function solidTile(tx, ty) { return SOLID.has(tileAt(tx, ty)) || STATION_SOLID.has(tx + ',' + ty); }
 
     const FOOT_W = 10;
     const FOOT_H = 6;
@@ -652,6 +654,7 @@
 
     const BAKERY = { x: BAKERY_TILE[0] * TILE + 8, y: (BAKERY_TILE[1] - 1) * TILE + 10 };
 
+
     const FISH_SPOTS = [];
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < MAIN_W; x++) {
@@ -660,6 +663,53 @@
         if (wet) FISH_SPOTS.push([x * TILE + 8, y * TILE + 8]);
       }
     }
+
+    /* ---------------- nappali munkahelyek: szabad, elérhető helyekre szórva, egymástól távol */
+    const STATIONS = (function () {
+      const rnd = prng([...mapKey].reduce((h, ch) => (h * 33 + ch.charCodeAt(0)) >>> 0, 5381) ^ HOMES.length);
+      const pcx = (PLAZA.x0 + PLAZA.x1) / 2, pcy = (PLAZA.y0 + PLAZA.y1) / 2;
+      const ground = c => c === '.' || c === ',';
+      const avoid = [];
+      for (const t of TASKS) avoid.push([Math.floor(t.x / TILE), Math.floor(t.y / TILE), 2]);
+      for (const [x, y] of SPAWNS) avoid.push([Math.floor(x / TILE), Math.floor(y / TILE), 1]);
+      for (const h of HOMES) avoid.push([h.door.x, h.door.y + 1, 2]);
+      for (const [x, y] of FISH_SPOTS) avoid.push([Math.floor(x / TILE), Math.floor(y / TILE), 1]);
+      avoid.push([BAKERY_TILE[0], BAKERY_TILE[1], 2], [WELL[0], WELL[1], 2]);
+      const cands = [];
+      for (let y = 3; y < H - 3; y++) {
+        for (let x = 3; x < MAIN_W - 3; x++) {
+          if (!ground(GRID[y][x]) || !REACH.has(x + ',' + y)) continue;
+          if (x >= PLAZA.x0 - 1 && x <= PLAZA.x1 + 1 && y >= PLAZA.y0 - 1 && y <= PLAZA.y1 + 1) continue;
+          if (mapKey === 'halloween' && x >= 15 && x <= 32 && y >= 16 && y <= 27) continue;   // a temetőbe nem
+          let ok = true;
+          for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const c = GRID[y + dy][x + dx];
+            if (!(ground(c) || c === ':') || !REACH.has((x + dx) + ',' + (y + dy))) { ok = false; break; }
+          }
+          if (!ok || !REACH.has(x + ',' + (y + 2))) continue;
+          if (avoid.some(([ax, ay, r]) => Math.abs(ax - x) <= r && Math.abs(ay - y) <= r)) continue;
+          const dp = Math.hypot(x - pcx, y - pcy);
+          if (dp < 6 || dp > 24) continue;
+          cands.push([x, y, dp]);
+        }
+      }
+      const KINDS = ['pen', 'hay', 'mine', 'forge', 'coop', 'garden', 'barrel', 'fence'];
+      const out = [];
+      for (const kind of KINDS) {
+        let best = null, bs = -1e9;
+        for (const [x, y, dp] of cands) {
+          if (out.some(o => Math.abs(o.tx - x) <= 2 && Math.abs(o.ty - y) <= 2)) continue;
+          const md = out.length ? Math.min(...out.map(o => Math.hypot(o.tx - x, o.ty - y))) : 12;
+          const sc = Math.min(md, 12) - dp * 0.12 + (kind === 'mine' ? dp * 0.25 : 0) + rnd() * 1.5;
+          if (sc > bs) { bs = sc; best = [x, y]; }
+        }
+        if (!best) continue;
+        const [tx, ty] = best;
+        STATION_SOLID.add(tx + ',' + ty);
+        out.push({ id: kind, kind, tx, ty, x: tx * TILE + 8, y: ty * TILE + 8 });
+      }
+      return out;
+    })();
 
     function nearTile(px, py, chars, reach) {
       const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
@@ -676,7 +726,7 @@
     }
 
     return {
-      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, FISH_SPOTS,
+      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, FISH_SPOTS, STATIONS,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked
     };

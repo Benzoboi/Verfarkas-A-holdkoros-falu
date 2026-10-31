@@ -1340,6 +1340,81 @@
   }
 
   /** Apró díszek a házakra: kémény, virágláda, koszorú, pókháló. */
+  /** Nappali munkahelyek (a talppontjuk az alsó közép). */
+  function stationTextures() {
+    const make = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(painter(c.getContext('2d'), 0, 0)); return c; };
+    const wood = '#8a5f35', woodD = '#5e4127', woodL = '#a87a48';
+    return {
+      // Karám tehénnel
+      st_pen: make(30, 22, p => {
+        p.rect(1, 8, 28, 13, '#7a6a3a'); p.rect(2, 9, 26, 11, '#8f7d45');
+        for (const x of [0, 9, 19, 28]) { p.rect(x, 5, 2, 16, woodD); p.px(x, 5, woodL); }
+        p.rect(0, 8, 30, 1, wood); p.rect(0, 13, 30, 1, wood); p.rect(0, 19, 30, 1, wood);
+        // tehén
+        p.rect(9, 9, 11, 6, '#f2efe6'); p.rect(11, 10, 3, 2, '#2b2a2e'); p.rect(16, 12, 3, 2, '#2b2a2e');
+        p.rect(19, 8, 4, 4, '#f2efe6'); p.px(22, 9, '#2b2a2e'); p.rect(20, 11, 3, 2, '#e8a0a0'); p.px(19, 7, '#d8c8a0'); p.px(22, 7, '#d8c8a0');
+        for (const x of [10, 12, 16, 18]) p.rect(x, 15, 1, 3, '#d8d4c8');
+        p.px(8, 10, '#2b2a2e');
+      }),
+      // Szénakazal vasvillával
+      st_hay: make(20, 18, p => {
+        p.rect(3, 6, 14, 11, '#d8b04a'); p.rect(5, 3, 10, 4, '#e2bf5a'); p.rect(7, 1, 6, 3, '#ecca6a');
+        for (const [x, y] of [[5, 8], [9, 5], [12, 10], [7, 13], [14, 7], [10, 14]]) p.rect(x, y, 3, 1, '#b08a30');
+        p.rect(2, 16, 16, 1, '#9a7a2a');
+        p.rect(17, 2, 1, 15, wood); p.rect(16, 1, 1, 3, '#9a9a95'); p.rect(18, 1, 1, 3, '#9a9a95'); p.px(17, 1, '#9a9a95');
+      }),
+      // Bányabejárat csillével
+      st_mine: make(26, 24, p => {
+        p.rect(2, 6, 22, 17, '#6f6a62'); p.rect(4, 3, 18, 4, '#7d776e'); p.rect(7, 1, 12, 3, '#8a847a');
+        p.rect(8, 10, 10, 13, '#120e0c'); p.rect(9, 9, 8, 1, '#120e0c');
+        p.rect(7, 8, 2, 15, woodD); p.rect(17, 8, 2, 15, woodD); p.rect(7, 8, 12, 2, wood);
+        p.rect(3, 12, 2, 2, '#56524b'); p.rect(20, 15, 3, 2, '#56524b');
+        // csille ércel
+        p.rect(18, 18, 7, 4, '#4a4a50'); p.rect(19, 16, 5, 2, '#b07a4a'); p.px(20, 15, '#d89a5a'); p.px(22, 16, '#c8c8d0');
+        p.px(19, 22, '#2b2a2e'); p.px(23, 22, '#2b2a2e');
+      }),
+      // Kovácsműhely: kőtűzhely izzó parázzsal és üllő
+      st_forge: make(24, 20, p => {
+        p.rect(1, 6, 12, 13, '#7d776e'); p.rect(1, 6, 12, 2, '#8f897f'); p.rect(3, 9, 8, 5, '#2b1810');
+        p.rect(4, 11, 6, 3, '#f2803a'); p.rect(5, 12, 4, 1, '#ffd36b'); p.rect(5, 1, 4, 5, '#5a544c'); p.rect(5, 0, 4, 1, '#3a3632');
+        p.rect(14, 12, 9, 3, '#3a3a40'); p.rect(14, 12, 9, 1, '#6a6a72'); p.rect(16, 15, 5, 2, '#2b2b30'); p.rect(15, 17, 7, 2, woodD);
+        p.rect(22, 9, 1, 4, wood); p.rect(21, 8, 3, 2, '#8a8f98');
+      }),
+      // Tyúkól tyúkkal
+      st_coop: make(22, 22, p => {
+        p.rect(2, 9, 16, 12, '#a8402f'); for (let y = 11; y < 21; y += 3) p.rect(2, y, 16, 1, '#8a3426');
+        for (let i = 0; i < 6; i++) p.rect(1 + i, 8 - i, 18 - i * 2, 1, i % 2 ? '#6b4a2b' : '#7d5530');
+        p.rect(8, 14, 4, 7, '#3a2418'); p.rect(4, 11, 3, 3, '#f2c76a');
+        // tyúk
+        p.rect(15, 16, 5, 4, '#f6f2ea'); p.rect(18, 14, 3, 3, '#f6f2ea'); p.px(20, 14, '#e0524b'); p.px(21, 15, '#f2a03a'); p.px(19, 15, '#2b2a2e');
+        p.px(16, 20, '#f2a03a'); p.px(18, 20, '#f2a03a');
+      }),
+      // Veteményes: ágyások hajtásokkal
+      st_garden: make(28, 16, p => {
+        p.rect(0, 2, 28, 13, '#5a3d24');
+        for (let r = 0; r < 3; r++) {
+          p.rect(1, 3 + r * 4, 26, 2, '#6f4c2e');
+          for (let x = 2; x < 26; x += 4) { p.rect(x, 1 + r * 4, 1, 3, '#4f9447'); p.px(x - 1, 1 + r * 4, '#6fc060'); p.px(x + 1, 2 + r * 4, '#6fc060'); }
+        }
+        p.rect(0, 14, 28, 1, '#3e2a18');
+      }),
+      // Vizeshordó
+      st_barrel: make(14, 17, p => {
+        p.rect(2, 2, 10, 14, wood); p.rect(1, 4, 12, 10, wood); p.rect(3, 2, 8, 14, woodL);
+        p.rect(1, 5, 12, 1, '#4a4a50'); p.rect(1, 12, 12, 1, '#4a4a50');
+        p.rect(3, 1, 8, 2, '#5288bb'); p.rect(4, 1, 4, 1, '#9cc3e6');
+        p.rect(2, 16, 10, 1, woodD);
+      }),
+      // Törött kerítés: egy deszka kidőlt, mellette szerszám
+      st_fence: make(26, 14, p => {
+        for (const x of [1, 12, 23]) { p.rect(x, 2, 2, 12, woodD); p.px(x, 2, woodL); }
+        p.rect(0, 5, 14, 2, wood); p.rect(0, 10, 26, 2, wood);
+        for (let i = 0; i < 9; i++) p.px(15 + i, 3 + Math.floor(i / 3), wood), p.px(15 + i, 4 + Math.floor(i / 3), woodD);
+        p.rect(17, 12, 6, 1, '#8a8f98'); p.rect(16, 11, 2, 2, '#5a5f68');
+      })
+    };
+  }
+
   function decorTextures() {
     const make = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(painter(c.getContext('2d'), 0, 0)); return c; };
     return {
@@ -1400,6 +1475,7 @@
   }
 
   root.FALU_ART = {
+    stationTextures,
     T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES
   };

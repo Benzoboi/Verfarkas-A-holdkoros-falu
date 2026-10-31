@@ -146,6 +146,8 @@
       $('optSleep').checked = st.sleep !== false;
       $('optCollide').checked = st.collide !== false;
       $('optEvents').checked = st.events !== false; $('optEvents').disabled = !host;
+      $('optJobs').checked = st.jobs !== false; $('optJobs').disabled = !host;
+      $('optTaskWin').checked = st.taskWin !== false; $('optTaskWin').disabled = !host || st.jobs === false;
       for (const id of ['optWolfName', 'optCorpses', 'optSleep', 'optCollide']) $(id).disabled = !host;
 
       $('startBtn').hidden = !host;
@@ -178,12 +180,12 @@
     $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
     $('startBtn').onclick = () => ctx.send({ t: 'start' });
     $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
-    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents']) {
+    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optJobs', 'optTaskWin']) {
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
         drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
         wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
-        events: $('optEvents').checked
+        events: $('optEvents').checked, jobs: $('optJobs').checked, taskWin: $('optTaskWin').checked
       }));
     }
 
@@ -366,6 +368,32 @@
       let lp = null;
       el.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') lp = setTimeout(() => { showTip(k); lp = 'shown'; el.dataset.lp = '1'; }, 450); });
       el.addEventListener('pointerup', () => { if (lp && lp !== 'shown') clearTimeout(lp); if (lp === 'shown') setTimeout(hideTip, 1600); lp = null; });
+    }
+
+    /* ===================================================== nappali munkák */
+
+    const jobs = { list: null, bar: null };
+    function renderJobs() {
+      const panel = $('jobsPanel');
+      const bar = jobs.bar;
+      const show = !!bar && bar.on && S.phase === 'play' && S.clock && S.clock.phase === 'day';
+      panel.hidden = !show;
+      if (!show) return;
+      const pct = bar.total ? Math.round(bar.done / bar.total * 100) : 0;
+      panel.querySelector('.jb-bar i').style.width = pct + '%';
+      panel.classList.toggle('full', !!bar.full);
+      $('jbCount').textContent = bar.full ? '✔ kész' : pct + '%';
+      $('jbDays').innerHTML = bar.win
+        ? 'Teli napok: ' + Array.from({ length: bar.need }, (_, i) => i < bar.days ? '🌾' : '·').join(' ') + ' <small>(' + bar.need + ' = győzelem)</small>'
+        : (bar.days ? 'Teli napok: ' + bar.days : '');
+      const list = (jobs.list && jobs.list.list) || [];
+      const carry = jobs.list && jobs.list.carry;
+      $('jbList').innerHTML = !S.alive ? '' : list.map(j => {
+        const st = j.steps[j.step];
+        const next = j.done ? '' : '<small>→ ' + esc(st.label) + (st.take ? ' ' + st.take : '') + '</small>';
+        return '<li class="' + (j.done ? 'done' : '') + '"><span>' + (j.done ? '✅' : j.emoji) + '</span><div>' + esc(j.label) +
+          (j.steps.length > 1 && !j.done ? ' <em>' + j.step + '/' + j.steps.length + '</em>' : '') + next + '</div></li>';
+      }).join('') + (carry ? '<li class="carry"><span>' + carry + '</span><div>A kezedben</div></li>' : '');
     }
 
     let fishTimer = null;
@@ -625,7 +653,7 @@
         renderChip();
         renderLobby();
       },
-      onTime() { renderVotes(); },
+      onTime() { renderVotes(); renderJobs(); },
       onVotes() { renderVotes(); },
       onHint(m) {
         const show = (k, label, on) => {
@@ -693,6 +721,13 @@
       },
       onArea() { renderVotes(); },
       onNeeds(m) { renderNeeds(m); },
+      onJobs(m) { jobs.list = m; renderJobs(); },
+      onJobBar(m) { jobs.bar = m; renderJobs(); },
+      onJobsFull(m) {
+        const p = $('jobsPanel');
+        p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash');
+        if (m.win && m.days < m.need) ctx.toast('🌾 ' + m.days + '/' + m.need + ' teli nap — még ' + (m.need - m.days) + ', és a falu nyer!');
+      },
       onSpectator(on) {
         $('specBanner').hidden = !on;
         if (on) { $('needs').hidden = true; $('roleChip').hidden = true; $('invBar').hidden = true; }

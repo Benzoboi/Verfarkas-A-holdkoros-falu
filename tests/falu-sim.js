@@ -863,6 +863,69 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ------------------------------------------------ nappali munkák (Among Us) */
+  {
+    const { lobby: LJ, P: J } = setup(['Jani', 'Kati', 'Laci', 'Mari', 'Nóri']);
+    const W = FALU.get(LJ.settings.map, LJ.settings.houses);
+    ok(W.STATIONS.length === 8, 'a térképen mind a 8 munkahely megvan');
+    say(J.Jani, { t: 'recommend' });
+    say(J.Jani, { t: 'start' });
+    setRoles(LJ, J, { Jani: 'werewolf', Kati: 'villager', Laci: 'villager', Mari: 'villager', Nóri: 'villager' });
+    const G = LJ.g.game;
+    ok(Object.values(J).every(pl => G.jobs[pl.id] && G.jobs[pl.id].length === 3), 'mindenki 3 munkát kapott (a farkas is, színlelni)');
+    ok(J.Kati.ws.last('jobs').list.length === 3, 'a kliens megkapta a munkalistát');
+    const MI = MODE._internal;
+    const bar0 = J.Kati.ws.last('jobbar');
+    ok(bar0 && bar0.total === 12 && bar0.done === 0, 'a közös sáv: 4 falusi × 3 munka = 12');
+    const at = (pl, id) => { const st = id === 'bakery' ? W.BAKERY : W.STATIONS.find(x => x.id === id); place(pl, st.x, st.y + 14); };
+    // Kati első munkája lépésenként
+    const kj = G.jobs[J.Kati.id][0];
+    Object.assign(kj, { key: 'feed', step: 0, done: false });   // kétlépéses munka: széna → karám
+    const steps = { feed: ['hay', 'pen'], ore: ['mine', 'forge'], water: ['barrel', 'garden'], eggs: ['coop', 'bakery'], fence: ['fence'] }[kj.key];
+    if (steps.length === 2) {
+      at(J.Kati, steps[1]);
+      const blocked = MI.actionsFor(LJ, J.Kati.a).E;
+      ok(blocked && !blocked.id && /Előbb/.test(blocked.label), 'üres kézzel nem lehet leadni: „' + (blocked && blocked.label) + '”');
+      at(J.Kati, steps[0]);
+      await hold(J.Kati, 'E');
+      ok(!!J.Kati.a.carry, 'felvette a holmit (' + J.Kati.a.carry + ')');
+      ok(LJ.g.avatars[J.Kati.id].carry && MI.snapshotFor(LJ, J.Laci.id).p.some(e => e[0] === J.Kati.id && e[7]), 'a többiek látják, mit visz a kezében');
+    }
+    at(J.Kati, steps[steps.length - 1]);
+    await hold(J.Kati, 'E');
+    ok(kj.done && !J.Kati.a.carry, 'Kati elvégezte az első munkáját');
+    ok(J.Mari.ws.last('jobbar').done === 1, 'a közös sáv lépett egyet');
+    // A farkas színleli: neki is halad a listája, de a sáv nem mozdul
+    const wj = G.jobs[J.Jani.id].find(j => j.key === 'fence') || G.jobs[J.Jani.id][0];
+    const wsteps = { feed: ['hay', 'pen'], ore: ['mine', 'forge'], water: ['barrel', 'garden'], eggs: ['coop', 'bakery'], fence: ['fence'] }[wj.key];
+    for (const st of wsteps) { at(J.Jani, st); await hold(J.Jani, 'E'); }
+    ok(wj.done && J.Mari.ws.last('jobbar').done === 1, 'a farkas „elvégzett” munkája nem számít a falunak');
+    // Mindent kész, csak egy marad: annak befejezése megtölti a sávot
+    for (const pl of [J.Kati, J.Laci, J.Mari, J.Nóri]) for (const j of G.jobs[pl.id]) { j.done = true; j.step = 9; }
+    const last = G.jobs[J.Nóri.id][2];
+    Object.assign(last, { key: 'fence', step: 0, done: false });
+    J.Nóri.a.need && (J.Nóri.a.need.oil = 10);
+    const before = (G.journal[J.Mari.id] || []).length;
+    at(J.Nóri, 'fence');
+    await hold(J.Nóri, 'E');
+    ok(G.jobsFull && G.jobDays === 1, 'megtelt a sáv: 1 teli nap');
+    ok((G.journal[J.Mari.id] || []).length === before + 1, 'jutalom: mindenki kapott egy nyomot a naplójába');
+    ok(!J.Nóri.a.need || J.Nóri.a.need.oil === 100, 'jutalom: megtelt a lámpás');
+    ok(J.Kati.ws.last('jobsfull'), 'mindenki értesült a teli napról');
+    // Harmadik teli nap: a falu nyer
+    G.jobDays = 2; G.jobsFull = false;
+    Object.assign(last, { step: 0, done: false });
+    await hold(J.Nóri, 'E');
+    ok(G.result && /szorgalommal/.test(G.result.headline), 'három teli nap után a falu nyert');
+    ok(!G.result.winners.includes(J.Jani.id) && G.result.winners.includes(J.Kati.id), 'a győztesek a falusiak');
+    // Kikapcsolva nincs munka
+    say(J.Jani, { t: 'toLobby' });
+    say(J.Jani, { t: 'opts', jobs: false });
+    say(J.Jani, { t: 'start' });
+    ok(LJ.phase === 'play' && !Object.keys(LJ.g.game.jobs || {}).length, 'ha a gazda kikapcsolja, nincsenek nappali munkák');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);

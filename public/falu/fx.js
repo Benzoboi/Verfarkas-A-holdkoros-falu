@@ -100,6 +100,10 @@
         spray(6, m.x, m.y - 8, { color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [4, 12], gravity: 6, life: 600 });
         return ['rustle'];
       },
+      jobdone(m) {
+        spray(14, m.x, m.y - 10, { color: [0xffd84a, 0x9fe59a, 0xffffff], angle: -Math.PI / 2, spread: 1.4, speed: [10, 22], life: 900, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return [];
+      },
       chop(m) {
         spray(8, m.x, m.y - 10, { color: [0xc9a36a, 0x8a5f35], speed: [6, 16], gravity: 10, life: 600 });
         return ['chop'];

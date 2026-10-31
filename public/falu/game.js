@@ -337,6 +337,7 @@
       case 'reset':
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
+        S.jobs = null; S.jobBar = null; UI.onJobs(null); UI.onJobBar(null); drawJobMarks();
         UI.onReset();
         break;
       case 's': applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
@@ -382,6 +383,16 @@
         break;
       }
       case 'fires': S.fires = new Set(m.h); break;
+      case 'jobs': {
+        const prevDone = S.jobs ? S.jobs.list.filter(j => j.done).length : 0;
+        const prevCarry = S.jobs && S.jobs.carry;
+        S.jobs = m; UI.onJobs(m); drawJobMarks();
+        if (m.list.filter(j => j.done).length > prevDone) SND.play('chime');
+        else if (m.carry && m.carry !== prevCarry) SND.play('blip');
+        break;
+      }
+      case 'jobbar': S.jobBar = m; UI.onJobBar(m); break;
+      case 'jobsfull': SND.play('fanfare'); UI.onJobsFull(m); break;
       case 'fish': {
         if (m.dir != null) me.dir = m.dir;
         S.fishBite = m.s === 'bite';
@@ -495,7 +506,7 @@
   /** A szerver csak azokat küldi, akiket látsz; aki kimarad, az eltűnik a szemed elől. */
   function applyPositions(list, initial) {
     const inView = new Set();
-    for (const [id, x, y, dir, moving, flags, act] of list) {
+    for (const [id, x, y, dir, moving, flags, act, carry] of list) {
       let e = ents.get(id);
       if (!e && id.includes(':')) {
         e = newEnt();
@@ -508,6 +519,7 @@
       inView.add(id);
       e.flags = flags || 0;
       e.act = act || 0;
+      e.carry = carry || 0;
       if (id === S.myId) {
         if (initial || !me.ready) { me.x = x; me.y = y; me.dir = dir; me.ready = true; }
         continue;
@@ -541,7 +553,7 @@
     if (key === builtMap) return;
     if (phaserGame) {
       // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
-      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) e[k] = null;
+      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'carryTxt']) e[k] = null;
       FX = null; scene = null; camKey = ''; lastArea = null;
       phaserGame.destroy(true);
       phaserGame = null;
@@ -660,6 +672,13 @@
     this.inPlanks = F.HOMES.map(h => [0, 1, 2].map(i => this.add.image(h.mat.x * T + 2, (h.mat.y + 1) * T - 2 + i * 0, 'plank')
       .setOrigin(0).setAngle(i === 1 ? -10 : i === 2 ? 10 : 0).setDepth(0.7).setVisible(false)));
 
+    // Nappali munkahelyek (karám, bánya, kovács…) és a saját teendőid jelölői
+    const stt = ART.stationTextures();
+    for (const k of Object.keys(stt)) this.textures.addCanvas(k, stt[k]);
+    for (const st of F.STATIONS) this.add.image(st.x, (st.ty + 1) * T + 1, 'st_' + st.kind).setOrigin(0.5, 1).setDepth((st.ty + 1) * T);
+    this.jobMarks = [];
+    drawJobMarks(this);
+
     // Éjjeli feladatok jelei
     this.taskMarks = F.TASKS.map(tk => this.add.text(tk.x, tk.y - 10, '✦', {
       fontFamily: 'sans-serif', fontSize: '8px', color: '#f3d58e', stroke: '#0a0912', strokeThickness: 2
@@ -715,6 +734,27 @@
     scene.tweens.add({ targets: scene.homeMarker, y: '-=2', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
+  /** A saját, még el nem végzett munkák következő lépésének helye fölé sárga felkiáltójel kerül. */
+  function drawJobMarks(sc) {
+    sc = sc || scene;
+    if (!sc || !sc.jobMarks) return;
+    for (const m of sc.jobMarks) m.destroy();
+    sc.jobMarks = [];
+    const spots = new Map();
+    for (const j of (S.jobs && S.jobs.list) || []) {
+      if (j.done) continue;
+      const at = j.steps[j.step] && j.steps[j.step].at;
+      const pos = at === 'bakery' ? F.BAKERY : F.STATIONS.find(st => st.id === at);
+      if (pos) spots.set(at, at === 'bakery' ? [pos.x, pos.y - 16] : [pos.x, pos.ty * T - 6]);
+    }
+    for (const [x, y] of spots.values()) {
+      const m = sc.add.text(x, y, '!', { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffd84a', stroke: '#0a0912', strokeThickness: 3 })
+        .setOrigin(0.5, 1).setResolution(4).setDepth(100002).setVisible(false);
+      m.baseY = y;
+      sc.jobMarks.push(m);
+    }
+  }
+
   function ensureSprite(e, id) {
     if (!scene) return;
     if (!e.sprite) {
@@ -733,7 +773,7 @@
 
   function destroyEnt(e) {
     if (FX) FX.forget(e);
-    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) if (e[k]) e[k].destroy();
+    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'carryTxt']) if (e[k]) e[k].destroy();
   }
 
   function showBubble(e, text) {
@@ -1063,6 +1103,11 @@
         }
         e.zzz.setVisible(true).setPosition(e.x + 6 + Math.sin(time / 500) * 2, e.y - 16 - (time / 60 % 6)).setAlpha(0.5 + 0.5 * Math.sin(time / 300));
       } else if (e.zzz) e.zzz.setVisible(false);
+      // A kézben vitt holmi (széna, érc, vödör, tojás) — mindenki látja, ki mit cipel.
+      if (e.carry && visible && !dying) {
+        if (!e.carryTxt) e.carryTxt = scene.add.text(e.x, e.y, '', { fontFamily: 'sans-serif', fontSize: '9px' }).setOrigin(0.5, 1).setResolution(4);
+        e.carryTxt.setText(e.carry).setVisible(true).setPosition(e.x + (e.dir === 1 ? -6 : 6), e.y - 6 + (e.moving ? Math.abs(Math.sin(time / 130)) * -1.5 : 0)).setDepth(e.y + 1);
+      } else if (e.carryTxt) e.carryTxt.setVisible(false);
       if (e.bubble) e.bubble.setVisible(visible).setPosition(e.x, e.y - 29);
     }
 
@@ -1087,6 +1132,8 @@
     this.inPlanks.forEach((list, i) => list.forEach((p, j) => p.setVisible(!S.broken.has(i) && j < (S.planks[i] || 0))));
     const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0;
     this.taskMarks.forEach(m => m.setVisible(showTasks));
+    const showJobs = S.clock && S.clock.phase === 'day' && S.alive && S.phase === 'play' && vp.area === 0;
+    this.jobMarks.forEach(m => m.setVisible(showJobs).setY(m.baseY + Math.sin(time / 260) * 1.5));
     this.eyeMarks.forEach((m, i) => m.setVisible(S.eyes.includes(i) && vp.area === 0));
     if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0);
 

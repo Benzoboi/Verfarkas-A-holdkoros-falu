@@ -100,6 +100,8 @@
         </select>
       </label>
       <label class="cb"><input id="optEvents" type="checkbox"> Véletlen események (telihold, vihar, vásárnap, köd)</label>
+      <label class="cb"><input id="optJobs" type="checkbox"> Nappali munkák (karám, bánya, kovács… — a farkasok csak színlelik)</label>
+      <label class="cb"><input id="optTaskWin" type="checkbox"> 3 nap minden munka kész = a falu nyer</label>
       <label class="cb"><input id="optSleep" type="checkbox"> Alvás és kialvatlanság (furcsa látomások)</label>
       <label class="cb"><input id="optCollide" type="checkbox"> A játékosok nem léphetnek egymásba</label>
       <label class="cb"><input id="optWobble" type="checkbox"> A részeges éjjel dülöngél</label>
@@ -140,6 +142,13 @@
     <button class="inv-slot ctx" data-slot="pantry"><span class="ic">🥫</span><span class="cnt"></span></button>
   </div>
   <div id="invTip" hidden></div>
+  <!-- nappali munkák: a falu közös haladása és a saját teendőid -->
+  <div id="jobsPanel" hidden>
+    <div class="jb-head"><span>🌾 A falu munkája</span><span id="jbCount"></span></div>
+    <div class="jb-bar"><i></i></div>
+    <div id="jbDays"></div>
+    <ul id="jbList"></ul>
+  </div>
   <div id="fishBox" hidden></div>
   <div id="sleepBox" hidden></div>
   <div id="hints">
