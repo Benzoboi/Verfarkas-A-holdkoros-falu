@@ -370,13 +370,15 @@ function fishTick(lobby, ctx, a, t) {
 }
 
 /** Q: enni, T: inni, F: lámpás, G: ételt adni. */
-function key(lobby, ctx, a, k) {
+/** Billentyű / eszköztár: Q enni, T inni, F lámpás, G odaadni. i: a kosár hányadik eleme (ha a sávban kattintott rá). */
+function key(lobby, ctx, a, k, i) {
   if (!enabled(lobby) || !a.need || !a.alive || a.dyingUntil) return;
   const n = a.need;
   const t = Date.now();
+  const picked = Number.isInteger(i) && i >= 0 && i < n.basket.length ? n.basket[i] : null;
   if (k === 'Q') {
     if (t - n.eatAt < 800) return;
-    const food = EAT_ORDER.find(f => n.basket.includes(f));
+    const food = picked || EAT_ORDER.find(f => n.basket.includes(f));
     if (!food) { ctx.toast(a.pid, 'Nincs nálad ennivaló. Horgássz, szedj bogyót, vagy kérj kenyeret a péktől!'); return; }
     n.basket.splice(n.basket.indexOf(food), 1);
     n.hunger = Math.min(100, n.hunger + FOOD[food].value);
@@ -395,7 +397,7 @@ function key(lobby, ctx, a, k) {
     if (!n.basket.length) { ctx.toast(a.pid, 'Nincs nálad semmi, amit odaadhatnál.'); return; }
     const b = ctx.livingNear(a, 22, b => b.need && b.need.basket.length < BASKET);
     if (!b) { ctx.toast(a.pid, 'Állj valaki mellé, akinek van helye a kosarában.'); return; }
-    const food = n.basket.shift();
+    const food = picked ? n.basket.splice(i, 1)[0] : n.basket.shift();
     b.need.basket.push(food);
     ctx.toast(a.pid, 'Odaadtad: ' + foodLabel(food) + ' → ' + ctx.nameOf(b.pid));
     ctx.toast(b.pid, ctx.nameOf(a.pid) + ' adott neked: ' + foodLabel(food));

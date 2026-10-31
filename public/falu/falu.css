@@ -541,3 +541,94 @@ body.touch .bar { flex-wrap: nowrap; max-width: calc(100vw - 24px); }
 /* teljes képernyő gomb (csak ahol a böngésző engedi) */
 #fsBtn { display: none; }
 body.touch.can-fs #fsBtn { display: inline-block; }
+
+/* ======================================================== eszköztár (inventory) */
+#invBar {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px;
+  background: rgba(10, 9, 18, .74);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  pointer-events: auto;
+  z-index: 3;
+}
+.inv-slot {
+  position: relative;
+  width: 48px; height: 48px; padding: 0;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .02));
+  border: 1px solid rgba(216, 178, 107, .35);
+  font-size: 1.55rem; line-height: 1;
+  cursor: pointer;
+  transition: transform .12s, border-color .12s, opacity .2s;
+  touch-action: manipulation;
+}
+.inv-slot:hover { transform: translateY(-2px); border-color: var(--gold); }
+.inv-slot:active { transform: translateY(0) scale(.94); }
+.inv-slot.empty .ic { opacity: .16; filter: grayscale(1); }
+.inv-slot.empty { border-style: dashed; border-color: rgba(216, 178, 107, .2); }
+.inv-slot .key { position: absolute; left: 4px; top: 2px; font-size: .58rem; font-weight: 800; color: var(--gold); opacity: .75; }
+.inv-slot .cnt { position: absolute; right: 4px; bottom: 2px; font-size: .72rem; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.inv-slot .meter { position: absolute; left: 6px; right: 6px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.inv-slot .meter b { display: block; height: 100%; width: 0; background: #f3d36b; transition: width .4s; }
+.inv-slot[data-slot="fuel"] .meter b { background: #f2803a; }
+.inv-slot .meter.low b { background: var(--danger); }
+.inv-slot .pips { position: absolute; left: 0; right: 0; bottom: 3px; display: flex; justify-content: center; gap: 3px; }
+.inv-slot .pips i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .15); }
+.inv-slot .pips i.on { background: #6fa8dc; box-shadow: 0 0 4px #6fa8dc; }
+.inv-slot.lit { border-color: #f3d36b; box-shadow: 0 0 14px rgba(243, 211, 107, .45), inset 0 0 10px rgba(243, 211, 107, .25); }
+.inv-slot.off .ic { opacity: .45; filter: saturate(.3); }
+.inv-slot.ctx { cursor: default; border-style: dotted; background: rgba(255, 255, 255, .02); }
+.inv-slot.ctx:hover { transform: none; }
+.inv-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line); }
+.inv-slot.pop { animation: invPop .45s ease; }
+.inv-slot.used { animation: invUsed .35s ease; }
+.inv-slot.shake { animation: invShake .3s; }
+@keyframes invPop { 0% { transform: scale(1); } 40% { transform: scale(1.28); border-color: #9fe59a; } 100% { transform: scale(1); } }
+@keyframes invUsed { 0% { transform: scale(1); } 40% { transform: scale(.86); } 100% { transform: scale(1); } }
+@keyframes invShake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.inv-float { position: absolute; left: 50%; top: -4px; transform: translateX(-50%); font-size: .95rem; font-weight: 800; white-space: nowrap;
+  color: #9fe59a; text-shadow: 0 1px 2px #000; pointer-events: none; animation: invFloat 1.1s ease-out forwards; }
+.inv-float.minus { color: #ffcf7a; }
+@keyframes invFloat { to { transform: translate(-50%, -30px); opacity: 0; } }
+#invTip {
+  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
+  max-width: 300px; padding: 7px 12px;
+  background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 10px;
+  font-size: .85rem; line-height: 1.35; text-align: center;
+  pointer-events: none; z-index: 8;
+}
+#invTip b { color: var(--gold); }
+#invTip small { color: var(--muted); display: block; margin-top: 2px; }
+/* a többi elem az eszköztár fölé kerül */
+#hints { bottom: 86px; }
+#holdBar { bottom: 128px; }
+#fishBox { bottom: 160px; }
+
+/* érintőképernyőn az eszköztár koppintással használható: a Q/T/F gomb fölösleges */
+body.touch .tb[data-k="Q"], body.touch .tb[data-k="T"], body.touch .tb[data-k="F"] { display: none; }
+body.touch .tbtns { grid-template-columns: 64px 64px; grid-template-rows: 52px 64px; grid-template-areas: "g ." "r e"; }
+body.touch .inv-slot .key { display: none; }
+body.touch #invBar { bottom: 170px; gap: 4px; padding: 4px 6px; }
+body.touch .inv-slot { width: 40px; height: 40px; font-size: 1.25rem; }
+body.touch #invTip { bottom: 222px; }
+body.touch #log { bottom: 226px; }
+body.touch #hints { bottom: 226px; }
+body.touch #holdBar { bottom: 272px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch #invBar { bottom: 8px; }
+  body.touch .tbtns { grid-template-columns: 56px 56px; grid-template-rows: 44px 56px; }
+  body.touch #invTip { bottom: 60px; }
+  body.touch #log { bottom: 62px; }
+  body.touch #hints { bottom: 118px; }
+  body.touch #holdBar, body.touch #fishBox { bottom: 112px; }
+}
+/* a billentyű-súgó az eszköztár alatt, középen */
+.help { left: 50%; right: auto; bottom: 3px; transform: translateX(-50%); font-size: .7rem; white-space: nowrap; padding: 1px 8px; }
+#invBar { bottom: 22px; }
+#invTip { bottom: 94px; }
+#hints { bottom: 96px; }
+#holdBar { bottom: 138px; }

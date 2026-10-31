@@ -814,6 +814,27 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(P.Dani.ws.last('ping').k === 4, 'a „Segítség!” jelzés is megérkezik');
   }
 
+  /* ------------------------------------------- eszköztár: a kiválasztott étel */
+  {
+    const host = Object.values(P).find(pl => pl.id === lobby.hostId);
+    say(host, { t: 'toLobby' });
+    say(host, { t: 'opts', needs: 2 });
+    say(host, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    const n = P.Béla.a.need;
+    n.basket = ['berries', 'bread', 'fish']; n.hunger = 40; n.eatAt = 0;
+    say(P.Béla, { t: 'key', k: 'Q', i: 2 });
+    ok(n.basket.join() === 'berries,bread' && n.hunger === 54, 'a sávban kiválasztott halat ette meg (nem a kenyeret)');
+    n.eatAt = 0;
+    say(P.Béla, { t: 'key', k: 'Q', i: 9 });
+    ok(n.basket.join() === 'berries' && n.hunger === 84, 'érvénytelen helynél a legjobb ételt eszi (a kenyeret)');
+    place(P.Béla, ...plaza(0, 0)); place(P.Cili, ...plaza(8, 0));
+    P.Cili.a.need.basket = [];
+    n.basket = ['berries', 'bread'];
+    say(P.Béla, { t: 'key', k: 'G', i: 1 });
+    ok(n.basket.join() === 'berries' && P.Cili.a.need.basket.join() === 'bread', 'a kiválasztott kenyeret adta oda Cilinek');
+  }
+
   /* ------------------------------------- dinamikus házszám, kezdés a ház előtt */
   {
     const { lobby: L3, P: Q } = setup(['Ági', 'Bori', 'Csaba']);

@@ -200,6 +200,7 @@
       const box = $('needs');
       const show = S.phase === 'play' && S.alive && (m.on || m.logs != null || m.sleepOn);
       box.hidden = !show;
+      if (!show) { $('invBar').hidden = true; $('invTip').hidden = true; }
       $('sleepBox').hidden = !(show && m.sleeping);
       if (m.sleeping) $('sleepBox').innerHTML = m.dozing ? '😴 Elbóbiskoltál…' : '😴 Alszol… <kbd>E</kbd> felébredni';
       if (!show) return;
@@ -211,16 +212,7 @@
         $('ndFood').classList.toggle('wolf', !!m.wolf);
         $('ndOil').classList.toggle('off', !m.lantern);
       }
-      const items = [];
-      if (m.on) {
-        const slots = [0, 1, 2].map(i => m.basket[i] ? FOOD_EMOJI[m.basket[i]] : '·');
-        items.push('<span title="Kosár (Q: enni, G: odaadni)">🧺 ' + slots.join(' ') + '</span>');
-        items.push('<span title="Kulacs (T: inni)">🫗 ' + m.flask + '/3</span>');
-      }
-      items.push('<span title="Fa: a kandallóba vagy deszkának az ajtóra">🪵 ' + (m.logs || 0) + '/3</span>');
-      if (m.on && m.fuel != null) items.push('<span title="A kandalló tüze">🔥 ' + m.fuel + '%</span>');
-      if (m.on && m.pantry != null) items.push('<span title="Kamra (a ládánál)">🥫 ' + m.pantry + '/6</span>');
-      $('ndItems').innerHTML = items.join('');
+      renderInv(m);
       const warn = [];
       if (m.on && m.wolf) warn.push('🐺 Farkasként nem éhezel');
       if (m.on && m.weak) warn.push('😵 Gyenge vagy — egyél, igyál!');
@@ -229,6 +221,151 @@
       if (m.on && m.bad) warn.push('⚠️ Még egy ilyen éjszaka végzetes lehet');
       if (m.sleepOn && m.r <= 25 && !m.sleeping) warn.push(m.r <= 0 ? '🌀 Kimerültél — bármikor elbóbiskolhatsz!' : '🌀 Fáradt vagy — furcsa dolgokat láthatsz');
       $('ndWarn').innerHTML = warn.map(esc).join('<br>');
+    }
+
+    /* ======================================================== eszköztár */
+
+    const FOOD_INFO = {
+      berries: ['Bogyó', '+12 jóllakottság'],
+      fish: ['Nyers hal', '+14 jóllakottság — a kandallónál megsütheted, úgy +40'],
+      cooked: ['Sült hal', '+40 jóllakottság'],
+      bread: ['Kenyér', '+30 jóllakottság']
+    };
+    const inv = { m: null, prev: null };
+    const slotEl = k => document.querySelector('#invBar [data-slot="' + k + '"]');
+
+    function animate(el, cls, text, minus) {
+      if (!el) return;
+      el.classList.remove('pop', 'used', 'shake');
+      void el.offsetWidth;   // újraindítja az animációt
+      el.classList.add(cls);
+      if (text) {
+        const f = document.createElement('span');
+        f.className = 'inv-float' + (minus ? ' minus' : '');
+        f.textContent = text;
+        el.appendChild(f);
+        setTimeout(() => f.remove(), 1200);
+      }
+    }
+
+    /** Mi van nálad: egy-egy hely a kosár minden ételének, kulacs, lámpás, tűzifa; házban a tűz és a kamra. */
+    function renderInv(m) {
+      const bar = $('invBar');
+      bar.hidden = false;
+      const p = inv.prev;
+      const basket = m.on ? m.basket || [] : [];
+      for (let i = 0; i < 3; i++) {
+        const el = slotEl('b' + i);
+        el.hidden = !m.on;
+        const f = basket[i];
+        el.classList.toggle('empty', !f);
+        el.querySelector('.ic').textContent = f ? FOOD_EMOJI[f] : '🧺';
+      }
+      if (m.on && p && p.on) {
+        const before = (p.basket || []).length, now = basket.length;
+        if (now > before) animate(slotEl('b' + (now - 1)), 'pop', '+' + FOOD_EMOJI[basket[now - 1]]);
+      }
+      // Kulacs: három korty
+      const fl = slotEl('flask');
+      fl.hidden = !m.on;
+      if (m.on) {
+        fl.classList.toggle('empty', !m.flask);
+        fl.querySelector('.pips').innerHTML = [0, 1, 2].map(i => '<i class="' + (i < m.flask ? 'on' : '') + '"></i>').join('');
+        if (p && p.on && m.flask > p.flask) animate(fl, 'pop', '+' + (m.flask - p.flask) + ' 💧');
+        if (p && p.on && m.flask < p.flask) animate(fl, 'used');
+      }
+      // Lámpás: olaj és hogy ég-e
+      const ln = slotEl('lantern');
+      ln.hidden = !m.on;
+      if (m.on) {
+        ln.classList.toggle('lit', !!m.lantern && m.o > 0);
+        ln.classList.toggle('off', !m.lantern || m.o <= 0);
+        ln.querySelector('.meter b').style.width = Math.max(0, m.o) + '%';
+        ln.querySelector('.meter').classList.toggle('low', m.o <= 20);
+        if (p && p.on && m.o > p.o + 5) animate(ln, 'pop', '+🛢️');
+      }
+      // Tűzifa (deszkának is ez kell — akkor is látszik, ha a túlélés ki van kapcsolva)
+      const lg = slotEl('logs');
+      const logs = m.logs || 0;
+      lg.classList.toggle('empty', !logs);
+      lg.querySelector('.cnt').textContent = logs + '/3';
+      if (p && logs > (p.logs || 0)) animate(lg, 'pop', '+🪵');
+      if (p && logs < (p.logs || 0)) animate(lg, 'used', '−🪵', true);
+      // Házban: a kandalló tüze és (otthon) a kamra
+      const fu = slotEl('fuel'), pa = slotEl('pantry');
+      fu.hidden = !(m.on && m.fuel != null);
+      pa.hidden = !(m.on && m.pantry != null);
+      if (!fu.hidden) { fu.querySelector('.meter b').style.width = m.fuel + '%'; fu.querySelector('.meter').classList.toggle('low', m.fuel <= 20); fu.classList.toggle('off', !m.fuel); }
+      if (!pa.hidden) { pa.querySelector('.cnt').textContent = m.pantry + '/6'; pa.classList.toggle('empty', !m.pantry); }
+      $('invBar').querySelector('.ctx-sep').hidden = fu.hidden && pa.hidden;
+      $('invBar').querySelectorAll('.inv-sep')[0].hidden = !m.on;
+      inv.m = m;
+      inv.prev = { on: m.on, basket: basket.slice(), flask: m.flask, o: m.o, logs };
+      if (tipSlot) showTip(tipSlot);
+    }
+
+    function tipFor(k) {
+      const m = inv.m || {};
+      const touch = document.body.classList.contains('touch');
+      const use = touch ? 'Koppints' : 'Kattints';
+      if (k[0] === 'b') {
+        const f = (m.basket || [])[Number(k[1])];
+        if (!f) return '<b>🧺 Üres kosárhely</b><small>Horgássz, szedj bogyót, vagy kérj kenyeret a péktől.</small>';
+        const [name, eff] = FOOD_INFO[f];
+        return '<b>' + FOOD_EMOJI[f] + ' ' + name + '</b><br>' + eff +
+          '<small>' + use + ': megenni' + (touch ? ' · 🎁: odaadni' : ' · jobb klikk: odaadni a melletted állónak') + '</small>';
+      }
+      if (k === 'flask') return '<b>🫗 Kulacs — ' + (m.flask || 0) + '/3 korty</b><br>Kortyonként +35 víz<small>' + use + ': inni (T) · a kútnál megtöltheted</small>';
+      if (k === 'lantern') return '<b>🏮 Lámpás — ' + (m.lantern ? 'ég' : 'nem ég') + '</b><br>Olaj: ' + (m.o || 0) + '%<small>' + use + ': be/ki (F) · olajat nappal a templomban kapsz</small>';
+      if (k === 'logs') return '<b>🪵 Tűzifa — ' + (m.logs || 0) + '/3</b><br>A kandallóba rakhatod (E a kandallónál), vagy deszkát szögelhetsz belőle az ajtóra<small>Fát az erdőszélen vághatsz</small>';
+      if (k === 'fuel') return '<b>🔥 Kandalló — ' + (m.fuel || 0) + '%</b><br>Ameddig ég, meleg van a házban';
+      if (k === 'pantry') return '<b>🥫 Kamra — ' + (m.pantry || 0) + '/6</b><br>A ládánál pakolhatsz be és vehetsz ki ételt';
+      return '';
+    }
+    let tipSlot = null;
+    function showTip(k) {
+      tipSlot = k;
+      const tip = $('invTip');
+      tip.innerHTML = tipFor(k);
+      tip.hidden = false;
+    }
+    function hideTip() { tipSlot = null; $('invTip').hidden = true; }
+
+    function useSlot(k, give) {
+      const m = inv.m;
+      if (!m || S.phase !== 'play') return;
+      const el = slotEl(k);
+      if (k[0] === 'b') {
+        const i = Number(k[1]);
+        if (!(m.basket || [])[i]) { animate(el, 'shake'); return; }
+        ctx.send({ t: 'key', k: give ? 'G' : 'Q', i });
+        animate(el, 'used', give ? '🎁' : '😋', true);
+      } else if (k === 'flask') {
+        if (!m.flask) { animate(el, 'shake'); }
+        ctx.send({ t: 'key', k: 'T' });
+      } else if (k === 'lantern') {
+        if (m.o <= 0) animate(el, 'shake');
+        ctx.send({ t: 'key', k: 'F' });
+      } else if (k === 'logs') {
+        animate(el, 'shake');
+        showTip(k);
+      }
+    }
+
+    for (const el of document.querySelectorAll('#invBar .inv-slot')) {
+      const k = el.dataset.slot;
+      el.addEventListener('click', e => {
+        e.preventDefault(); el.blur();
+        if (el.dataset.lp) { delete el.dataset.lp; return; }   // hosszú nyomás volt: csak megmutatta, mi ez
+        useSlot(k, e.shiftKey);
+      });
+      el.addEventListener('contextmenu', e => { e.preventDefault(); useSlot(k, true); });
+      el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') showTip(k); });
+      el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideTip(); });
+      // Érintésnél hosszan nyomva mutatja, mi ez
+      let lp = null;
+      el.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') lp = setTimeout(() => { showTip(k); lp = 'shown'; el.dataset.lp = '1'; }, 450); });
+      el.addEventListener('pointerup', () => { if (lp && lp !== 'shown') clearTimeout(lp); if (lp === 'shown') setTimeout(hideTip, 1600); lp = null; });
     }
 
     let fishTimer = null;
@@ -558,7 +695,7 @@
       onNeeds(m) { renderNeeds(m); },
       onSpectator(on) {
         $('specBanner').hidden = !on;
-        if (on) { $('needs').hidden = true; $('roleChip').hidden = true; }
+        if (on) { $('needs').hidden = true; $('roleChip').hidden = true; $('invBar').hidden = true; }
       },
       onFish(st) { renderFish(st); }
     };

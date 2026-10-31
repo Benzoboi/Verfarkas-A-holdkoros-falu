@@ -465,7 +465,7 @@ function handle(lobby, p, a, ws, msg) {
       if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
       return;
     case 'key':
-      if (lobby.phase === 'play' && ['Q', 'T', 'F', 'G'].includes(msg.k)) { NEEDS.key(lobby, needsCtx(lobby), a, msg.k); lobby.g.dirty = true; }
+      if (lobby.phase === 'play' && ['Q', 'T', 'F', 'G'].includes(msg.k)) { NEEDS.key(lobby, needsCtx(lobby), a, msg.k, msg.i); lobby.g.dirty = true; }
       return;
     case 'vote': return onVote(lobby, a, msg);
     case 'shoot': return onShoot(lobby, a, msg);

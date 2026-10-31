@@ -124,9 +124,22 @@
     <div class="nd-row" id="ndWarm" title="Meleg — éjjel kint vagy hideg házban fázol. Rakj fát a kandallóba!"><span>🌡️</span><div class="nd-bar"><i></i></div></div>
     <div class="nd-row" id="ndRest" title="Kipihentség — otthon az ágyban alhatsz. Ha kimerülsz, furcsa dolgokat látsz."><span>😴</span><div class="nd-bar"><i></i></div></div>
     <div class="nd-row" id="ndOil" title="Lámpásolaj — nappal a templomban kaphatsz. [F]: lámpás be/ki"><span>🏮</span><div class="nd-bar"><i></i></div></div>
-    <div class="nd-items" id="ndItems"></div>
     <div class="nd-warn" id="ndWarn"></div>
   </div>
+  <!-- eszköztár: a kosár tartalma, kulacs, tűzifa, lámpás (+ a kandalló és a kamra, ha ott vagy) -->
+  <div id="invBar" hidden>
+    <button class="inv-slot" data-slot="b0"><span class="ic"></span><span class="key">Q</span></button>
+    <button class="inv-slot" data-slot="b1"><span class="ic"></span></button>
+    <button class="inv-slot" data-slot="b2"><span class="ic"></span></button>
+    <span class="inv-sep"></span>
+    <button class="inv-slot" data-slot="flask"><span class="ic">🫗</span><span class="key">T</span><span class="pips"></span></button>
+    <button class="inv-slot" data-slot="lantern"><span class="ic">🏮</span><span class="key">F</span><i class="meter"><b></b></i></button>
+    <button class="inv-slot" data-slot="logs"><span class="ic">🪵</span><span class="cnt"></span></button>
+    <span class="inv-sep ctx-sep"></span>
+    <button class="inv-slot ctx" data-slot="fuel"><span class="ic">🔥</span><i class="meter"><b></b></i></button>
+    <button class="inv-slot ctx" data-slot="pantry"><span class="ic">🥫</span><span class="cnt"></span></button>
+  </div>
+  <div id="invTip" hidden></div>
   <div id="fishBox" hidden></div>
   <div id="sleepBox" hidden></div>
   <div id="hints">
