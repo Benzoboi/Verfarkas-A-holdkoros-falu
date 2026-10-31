@@ -476,3 +476,6 @@ body.touch .lobby-toggle { top: 62px; right: 12px; font-size: .85rem; padding: .
 body.touch #needs { top: 100px; }
 body.touch .side { top: auto; bottom: 170px; max-height: 55vh; }
 body.touch #hints { bottom: 168px; }
+
+.banner.spec { top: auto; bottom: 120px; font-size: .9rem; background: rgba(20, 24, 60, .8); }
+body.touch .banner.spec { bottom: 250px; }

@@ -552,6 +552,10 @@
       },
       onArea() { renderVotes(); },
       onNeeds(m) { renderNeeds(m); },
+      onSpectator(on) {
+        $('specBanner').hidden = !on;
+        if (on) { $('needs').hidden = true; $('roleChip').hidden = true; }
+      },
       onFish(st) { renderFish(st); }
     };
   };

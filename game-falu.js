@@ -59,6 +59,7 @@ const meta = {
   minPlayers: FR.MIN_PLAYERS,
   maxPlayers: FR.MAX_PLAYERS,
   lengthHint: '20-40 perc',
+  spectators: true,   // futó játékba nézőként be lehet lépni
   players: FR.MIN_PLAYERS + '-' + FR.MAX_PLAYERS + ' fő'
 };
 
@@ -97,7 +98,8 @@ function reset(lobby) {
   const g = lobby.g;
   g.game = null;
   g.clock = null;
-  for (const a of Object.values(g.avatars)) resetAvatar(a);
+  for (const p of lobby.players) p.spectator = false;
+  for (const a of Object.values(g.avatars)) { resetAvatar(a); a.spectator = false; }
   g.dirty = true;
 }
 
@@ -205,6 +207,8 @@ function avatarOf(lobby, p) {
     };
     resetAvatar(a);
   }
+  // A néző (futó játékba érkezett) szellemként jár-kel: mindent lát, de az élők nem látják.
+  if (p.spectator && GAME(lobby) && a.alive) { a.alive = false; a.spectator = true; }
   return a;
 }
 
@@ -218,7 +222,8 @@ function roster(lobby) {
       id: p.id, name: p.name, look: a.look,
       online: lobby.g.sockets.some(s => s.pid === p.id),
       host: p.id === lobby.hostId,
-      dead: !!(game && game.publicDead.has(p.id))
+      dead: !!(game && game.publicDead.has(p.id)),
+      spectator: !!p.spectator
     };
   });
 }
@@ -884,7 +889,7 @@ function evaluate(lobby, when) {
   const living = lobby.players.filter(p => lobby.g.avatars[p.id].alive).map(p => p.id);
   const wolves = living.filter(id => isWolf(lobby, id));
   const others = living.filter(id => !isWolf(lobby, id));
-  const team = t => lobby.players.filter(p => FR.teamOf(roleOf(lobby, p.id)) === t).map(p => p.id);
+  const team = t => lobby.players.filter(p => roleOf(lobby, p.id) && FR.teamOf(roleOf(lobby, p.id)) === t).map(p => p.id);
 
   if (game.lovers && game.lovers.length === 2) {
     const [x, y] = game.lovers;
@@ -916,7 +921,7 @@ function overMsg(lobby) {
   const game = GAME(lobby);
   return {
     t: 'over', result: game.result,
-    roles: lobby.players.map(p => ({
+    roles: lobby.players.filter(p => roleOf(lobby, p.id)).map(p => ({
       id: p.id, name: p.name, alive: lobby.g.avatars[p.id].alive,
       role: game.drunk.has(p.id) ? '🍺 Részeges → ' + roleLabel(roleOf(lobby, p.id)) : roleLabel(roleOf(lobby, p.id)),
       won: game.result.winners.includes(p.id)
@@ -1260,7 +1265,7 @@ function snapshotFor(lobby, pid) {
   const t = now();
   const out = { t: 's', p: [] };
   if (!me) return out;
-  const knowsWolves = game && (isWolf(lobby, pid) || (roleOf(lobby, pid) === 'minion' && !game.drunk.has(pid)));
+  const knowsWolves = game && (isWolf(lobby, pid) || (roleOf(lobby, pid) === 'minion' && !game.drunk.has(pid)) || !me.alive);
   const girl = game && me.peek && abilityOf(lobby, pid) === 'littlegirl';
   let scentN = 0;
   for (const p of lobby.players) {

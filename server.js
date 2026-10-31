@@ -286,10 +286,17 @@ function handleApi(pathname, body, res) {
     if (!lobby) return sendJson(res, 404, { error: 'Nincs ilyen szobakód.' });
     const name = cleanName(body.name);
     if (!name) return sendJson(res, 400, { error: 'Adj meg egy nevet!' });
-    if (lobby.phase !== 'lobby') return sendJson(res, 409, { error: 'Ebben a szobában már folyik a játék.' });
     const max = modeOf(lobby).meta.maxPlayers;
-    if (lobby.players.length >= max) return sendJson(res, 409, { error: 'A szoba megtelt (max. ' + max + ' játékos).' });
+    // Futó játékba csak ott lehet belépni, ahol a mód engedi a nézőket (a következő körtől játszanak).
+    const spectator = lobby.phase !== 'lobby';
+    if (spectator && !modeOf(lobby).meta.spectators) return sendJson(res, 409, { error: 'Ebben a szobában már folyik a játék.' });
+    if (lobby.players.length >= max + (spectator ? 6 : 0)) return sendJson(res, 409, { error: 'A szoba megtelt (max. ' + max + ' játékos).' });
     const p = addPlayer(lobby, name);
+    if (spectator) {
+      p.spectator = true;
+      lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' nézőként csatlakozott.', at: now() });
+      return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token, spectator: true });
+    }
     lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' csatlakozott.', at: now() });
     push(lobby);
     return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token });

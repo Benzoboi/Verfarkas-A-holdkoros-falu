@@ -89,6 +89,7 @@
       saveSession({ code: r.code, pid: r.pid, token: r.token });
       history.replaceState(null, '', '?k=' + r.code);
       startGame();
+      if (r.spectator) setTimeout(() => toast('👁 A játék már folyik — nézőként csatlakoztál. A következő körben már játszhatsz!'), 2500);
     } catch (e) {
       $('err').textContent = e.message;
     }
@@ -409,6 +410,14 @@
   function setRoster(list) {
     const prev = new Map(S.roster.map(p => [p.id, p]));
     S.roster = list;
+    // Néző: szellemként mindent lát, de nem játszik ebben a körben.
+    const mine = list.find(p => p.id === S.myId);
+    const spectator = !!(mine && mine.spectator);
+    if (spectator !== !!S.spectator) {
+      S.spectator = spectator;
+      if (spectator) S.alive = false;
+      UI.onSpectator(spectator);
+    }
     for (const p of list) {
       const old = prev.get(p.id);
       if (S.myId && p.id !== S.myId) {

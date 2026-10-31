@@ -751,6 +751,43 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     g().event = null;
   }
 
+  /* ------------------------------------------------------------ néző mód */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    const host = Object.values(P).find(pl => pl.id === lobby.hostId);
+    say(host, { t: 'opts', events: false });
+    say(host, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+    // Új érkező futó játékba
+    const sp = srv.addPlayer(lobby, 'Néző'); sp.spectator = true;
+    const sws = new FakeWS(); MODE.connect(lobby, sp, sws);
+    await sleep(80);
+    const sa = lobby.g.avatars[sp.id];
+    ok(sa && !sa.alive && sa.spectator, 'a futó játékba érkező néző szellemként jelenik meg');
+    ok(!lobby.g.game.roles[sp.id], 'a néző nem kap szerepet');
+    ok(P.Béla.ws.last('roster').players.find(p => p.id === sp.id).spectator, 'a többiek látják, hogy néző');
+    await toPhase(lobby, 'night');
+    place(P.Anna, ...plaza(0, 0));
+    await hold(P.Anna, 'R');
+    place(P.Béla, ...plaza(20, 0));
+    sa.x = plaza(40, 0)[0]; sa.y = plaza(40, 0)[1]; sa.area = 0;
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Béla.ws.last('s').p.some(e => e[0] === sp.id), 'az élők nem látják a nézőt');
+    ok(sws.last('s').p.some(e => e[0] === P.Anna.id), 'a néző látja, ki a farkas (név szerint)');
+    sws.clear(); P.Béla.ws.clear();
+    sws.emit('message', JSON.stringify({ t: 'say', text: 'helló' }));
+    await sleep(30);
+    ok(!P.Béla.ws.all('say').length, 'az élők nem hallják a nézőt');
+    const ev = MODE._internal.evaluate(lobby, 'night');
+    ok(!ev, 'a néző nem számít bele a győzelembe');
+    say(host, { t: 'toLobby' });
+    ok(!sp.spectator && lobby.g.avatars[sp.id].alive, 'új körben a néző már rendes játékos');
+    sws.close();
+    const i = lobby.players.indexOf(sp); if (i >= 0) lobby.players.splice(i, 1);
+    await sleep(80);
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);
