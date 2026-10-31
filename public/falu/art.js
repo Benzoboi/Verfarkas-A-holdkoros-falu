@@ -1261,6 +1261,8 @@
         p.rect(3, 3, 12, 2, '#5e3c1f'); p.rect(6, 3, 2, 2, '#a8774a'); p.rect(11, 3, 2, 2, '#a8774a');
         p.rect(0, 1, 5, 1, '#c9a36a'); p.rect(13, 6, 5, 1, '#c9a36a');
       }),
+      pennant: make(5, 6, p => { p.rect(0, 0, 5, 2, '#ffffff'); p.rect(1, 2, 3, 2, '#ffffff'); p.px(2, 4, '#ffffff'); }),
+      rain: make(1, 6, p => p.rect(0, 0, 1, 6, '#ffffff')),
       bat: make(9, 4, p => { p.rect(3, 1, 3, 2, '#1a1020'); p.rect(0, 0, 3, 1, '#1a1020'); p.rect(6, 0, 3, 1, '#1a1020'); p.px(1, 1, '#1a1020'); p.px(7, 1, '#1a1020'); p.px(3, 1, '#ff4a3a'); p.px(5, 1, '#ff4a3a'); }),
       bobber: make(3, 4, p => { p.rect(0, 0, 3, 2, '#e0302a'); p.rect(0, 2, 3, 2, '#f2efe6'); p.px(1, 0, '#ff8a7a'); }),
       fish: make(8, 4, p => {

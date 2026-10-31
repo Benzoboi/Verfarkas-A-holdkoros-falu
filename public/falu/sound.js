@@ -251,6 +251,12 @@
       burst(t, 0.4, out, { type: 'bandpass', freq: 1400, q: 0.6, peak: 0.6 });
       for (let i = 0; i < 5; i++) tone('sine', 800 + Math.random() * 800, t + 0.1 + Math.random() * 0.4, 0.04, out, 0.1, 0.003, 2000);
     },
+    thunder({ t, out }) {
+      burst(t, 0.15, out, { type: 'highpass', freq: 1500, peak: 0.5 });
+      burst(t + 0.05, 2.2, out, { freq: 140, peak: 0.9, a: 0.08 });
+      burst(t + 0.4, 1.6, out, { freq: 90, peak: 0.6, a: 0.2 });
+    },
+    fanfare({ t, out }) { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('square', f, t + i * 0.12, 0.12, out, 0.08)); },
     hit({ t, out }) {
       tone('triangle', 420, t, 0.06, out, 0.4, 0.002);
       burst(t, 0.05, out, { type: 'bandpass', freq: 1600, peak: 0.5 });

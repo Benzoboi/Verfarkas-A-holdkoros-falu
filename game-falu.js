@@ -81,7 +81,8 @@ function defaultSettings() {
     wolfName: 'hidden', // farkasalak neve: hidden | close | always
     collide: true,      // a játékosok nem léphetnek egymásba
     corpses: 'inspect', // holttest: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni)
-    map: FALU.DEFAULT_MAP
+    map: FALU.DEFAULT_MAP,
+    events: true        // véletlen események (telihold, vihar, vásárnap, köd)
   };
 }
 
@@ -243,7 +244,7 @@ function sendLobby(lobby) { broadcast(lobby, lobbyState(lobby)); }
 
 function sendTime(lobby) {
   const game = GAME(lobby);
-  broadcast(lobby, { t: 'time', clock: lobby.g.clock, now: now(), day: game ? game.day : 0 });
+  broadcast(lobby, { t: 'time', clock: lobby.g.clock, now: now(), day: game ? game.day : 0, event: game ? game.event || null : null });
 }
 
 /** Amit a játékos a saját szerepéről tud. */
@@ -275,7 +276,9 @@ function sendDoors(lobby) {
 
 function sendLamps(lobby) {
   const game = GAME(lobby);
-  broadcast(lobby, { t: 'lamps', out: game ? [...game.lampsOut] : [] });
+  const out = game ? [...game.lampsOut] : [];
+  if (eventIs(lobby, 'storm')) for (let i = 0; i < WD(lobby).LAMPS.length; i++) if (!out.includes(i)) out.push(i);
+  broadcast(lobby, { t: 'lamps', out });
 }
 
 function sendPrints(lobby) {
@@ -366,7 +369,7 @@ function connect(lobby, p, ws) {
   send(ws, {
     t: 'hello', you: p.id, code: lobby.code, now: now(),
     players: roster(lobby), pos: snapshotFor(lobby, p.id).p,
-    clock: g.clock, day: game ? game.day : 0, lit: litHomes(lobby)
+    clock: g.clock, day: game ? game.day : 0, lit: litHomes(lobby), event: game ? game.event || null : null
   });
   send(ws, lobbyState(lobby));
   send(ws, roleInfo(lobby, p.id));
@@ -487,6 +490,7 @@ function onOpts(lobby, msg) {
   if (msg.sleep != null) s.sleep = !!msg.sleep;
   if (['hidden', 'close', 'always'].includes(msg.wolfName)) s.wolfName = msg.wolfName;
   if (msg.collide != null) s.collide = !!msg.collide;
+  if (msg.events != null) s.events = !!msg.events;
   if (['icon', 'inspect'].includes(msg.corpses)) s.corpses = msg.corpses;
   if (FALU.MAPS[msg.map] && msg.map !== s.map) {
     s.map = msg.map;
@@ -574,6 +578,42 @@ function startGame(lobby, ws) {
   setClock(lobby, 'day', first, lobby.settings.firstDayVote ? 'vote' : 'night');
 }
 
+/* ============================================================ véletlen események */
+
+const EVENTS = {
+  moon:   { emoji: '🌕', name: 'Telihold',  text: 'Telihold van — a farkasok ma éjjel gyorsabbak, és messzebbre látnak!' },
+  storm:  { emoji: '⛈️', name: 'Vihar',     text: 'Vihar tombol — kialudtak a lámpások, alig látni valamit!' },
+  market: { emoji: '🎪', name: 'Vásárnap',  text: 'Vásárnap van — bőven van kenyér, ma kettő is jár mindenkinek!' },
+  fog:    { emoji: '🌫️', name: 'Sűrű köd',  text: 'Sűrű köd ereszkedett a falura — csak a közelben látni.' }
+};
+// Esélyek napszakonként (az első napon nincs esemény).
+const EVENT_ODDS = { night: [['moon', 0.2], ['storm', 0.18], ['fog', 0.1]], day: [['market', 0.22], ['fog', 0.12]] };
+
+const eventOf = lobby => (GAME(lobby) && GAME(lobby).event) || null;
+const eventIs = (lobby, key) => { const e = eventOf(lobby); return !!e && e.key === key; };
+
+/** Új napszak elején eldől, lesz-e valami különleges. */
+function rollEvent(lobby, phase) {
+  const game = GAME(lobby);
+  game.event = null;
+  // Teszteléshez: FALU_EVENT=storm node server.js — minden megfelelő napszakban ez az esemény jön.
+  const forced = process.env.FALU_EVENT;
+  if (forced && EVENTS[forced] && EVENT_ODDS[phase].some(([k]) => k === forced)) {
+    game.event = Object.assign({ key: forced, phase }, EVENTS[forced]);
+  } else if (!lobby.settings.events || (phase === 'day' && game.day <= 1)) return;
+  let r = forced ? 1 : Math.random();
+  for (const [key, p] of EVENT_ODDS[phase]) {
+    if (r < p) { game.event = Object.assign({ key, phase }, EVENTS[key]); break; }
+    r -= p;
+  }
+  if (key0(game.event) === 'market') {
+    game.breadLeft = Math.ceil(lobby.players.filter(p => lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive).length * 1.8);
+    game.breadPer = 2;
+  }
+  sendLamps(lobby);   // vihar után újra égnek a lámpások
+}
+const key0 = e => e && e.key;
+
 function setClock(lobby, phase, ms, next) {
   lobby.g.clock = { phase, start: now(), end: now() + ms, next };
   lobby.g.dirty = true;
@@ -600,6 +640,8 @@ function advance(lobby) {
     dawn(lobby);
     if (!game.result) {
       game.day++;
+      game.breadPer = 1;
+      rollEvent(lobby, 'day');
       setClock(lobby, 'day', s.daySec * 1000, 'vote');
     }
   }
@@ -662,6 +704,7 @@ function startNight(lobby) {
   sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
   sendRolesTo(lobby, id => roleOf(lobby, id) === 'hunter');
   for (const p of lobby.players) if (roleOf(lobby, p.id) === 'hunter') sendTo(lobby, p.id, { t: 'traps', list: [] });
+  rollEvent(lobby, 'night');
   setClock(lobby, 'night', lobby.settings.nightSec * 1000, 'day');
 }
 
@@ -950,7 +993,8 @@ function onShoot(lobby, a, msg) {
 /* ================================================================== mozgás */
 
 function speedOf(lobby, a) {
-  return FALU.SPEED * (a.wolfForm ? WOLF_SPEED : 1) * NEEDS.speedMul(lobby, needsCtx(lobby), a);
+  const wolf = a.wolfForm ? WOLF_SPEED * (eventIs(lobby, 'moon') ? 1.15 : 1) : 1;
+  return FALU.SPEED * wolf * NEEDS.speedMul(lobby, needsCtx(lobby), a);
 }
 
 function frozen(lobby, a, t) {
@@ -1121,6 +1165,7 @@ function onSay(lobby, p, a, msg) {
 
 function inLampLight(lobby, a) {
   const game = GAME(lobby);
+  if (eventIs(lobby, 'storm')) return false;   // a vihar mindent elolt
   if (WD(lobby).LAMPS.some(([lx, ly], i) => !(game && game.lampsOut.has(i)) && Math.hypot(a.x - lx, a.y - ly) <= LAMP_LIGHT)) return true;
   // A töklámpások kisebb kört világítanak be.
   return WD(lobby).GLOWS.some(([gx, gy]) => Math.hypot(a.x - gx, a.y - gy) <= 2 * T);
@@ -1148,16 +1193,23 @@ function canSee(lobby, v, t) {
   if (vp.area !== t.area) return v.area === t.area ? 1 : 0;
   // A hegyen a sziklák eltakarják a kilátást — nappal is.
   if (vp.area === 0 && WD(lobby).sightBlocked(vp.x, vp.y, t.x, t.y)) return 0;
-  if (vp.area !== 0 || !isNight(lobby)) return 1;
   const d = Math.hypot(vp.x - t.x, vp.y - t.y);
+  // Ködben nappal is csak a közelben látni.
+  if (vp.area === 0 && !isNight(lobby) && eventIs(lobby, 'fog') && v.alive && GAME(lobby) && !GAME(lobby).result) return d <= 7 * T ? 1 : 0;
+  if (vp.area !== 0 || !isNight(lobby)) return 1;
   let r = NIGHT_SEE;
   if (v.peek) r = abilityOf(lobby, v.pid) === 'littlegirl' ? GIRL_SEE : NIGHT_SEE;
   else if (v.wolfForm) r = WOLF_SEE;
   else r = NEEDS.nightSee(lobby, needsCtx(lobby), v, game && abilityOf(lobby, v.pid) === 'insomniac' ? NIGHT_SEE * 2 : NIGHT_SEE);
   if (!v.wolfForm) r *= WD(lobby).MAP.fogMul || 1;   // Halloweenkor köd
+  if (v.wolfForm && eventIs(lobby, 'moon')) r *= 1.3;
+  if (eventIs(lobby, 'storm') || eventIs(lobby, 'fog')) r *= v.wolfForm ? 0.8 : 0.6;
   if (d <= r) return 1;
   // Aki lámpással jár, azt messziről is látni.
-  if (d <= LAMP_SEE && (inLampLight(lobby, t) || NEEDS.lanternOn(lobby, needsCtx(lobby), t))) return 1;
+  // Viharban a kézi lámpás fénye is csak a közelben látszik.
+  const lanternSee = eventIs(lobby, 'storm') ? 3 * T : LAMP_SEE;
+  if (d <= LAMP_SEE && inLampLight(lobby, t)) return 1;
+  if (d <= lanternSee && NEEDS.lanternOn(lobby, needsCtx(lobby), t)) return 1;
   if (v.wolfForm && d <= SCENT) return 2;
   return 0;
 }
@@ -1827,5 +1879,5 @@ setInterval(() => {
 
 module.exports = {
   meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect,
-  _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole }
+  _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent }
 };

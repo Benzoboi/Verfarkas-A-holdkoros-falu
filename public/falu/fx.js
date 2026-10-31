@@ -215,7 +215,55 @@
       }
     }
 
+    /* ------------------------------------------- véletlen események látványa */
+
+    let rain = null, nextBolt = 0, bunting = null;
+    function eventFx(time, env) {
+      const ev = env.event && env.event.key;
+      const outside = env.vpArea === 0;
+      // Vihar: zuhogó eső, villámlás, mennydörgés
+      if (ev === 'storm') {
+        if (!rain) {
+          rain = [];
+          for (let i = 0; i < 140; i++) {
+            rain.push({ img: scene.add.image(0, 0, 'rain').setTint(0xaec4e0).setAlpha(rnd(0.35, 0.7)).setDepth(DARK_DEPTH + 4).setAngle(14), fx: Math.random(), fy: Math.random(), sp: rnd(1.6, 2.4) });
+          }
+        }
+        const v = env.cam.worldView;
+        for (const r of rain) {
+          r.fy += r.sp * 0.016; r.fx -= 0.004;
+          if (r.fy > 1) { r.fy = 0; r.fx = Math.random() + 0.1; }
+          if (r.fx < 0) r.fx += 1.1;
+          r.img.setVisible(outside).setPosition(v.x + r.fx * v.width, v.y + r.fy * v.height);
+        }
+        if (!nextBolt) nextBolt = time + rnd(4000, 9000);
+        if (time >= nextBolt) {
+          nextBolt = time + rnd(6000, 14000);
+          if (outside) env.cam.flash(140, 230, 235, 255);
+          setTimeout(() => SND.play('thunder', { vol: outside ? 1 : 0.5, muffled: !outside }), rnd(200, 1400));
+        }
+      } else if (rain) { for (const r of rain) r.img.destroy(); rain = null; nextBolt = 0; }
+
+      // Vásárnap: színes zászlófüzérek a főtér körül
+      if (ev === 'market' && !bunting && F.PLAZA) {
+        bunting = [];
+        const P = F.PLAZA, cols = [0xe0524b, 0xf3d36b, 0x3f78c4, 0x3e9a5a, 0xe88fb4, 0xb07cf0];
+        const line = (x0, y0, x1, y1) => {
+          const n = Math.max(4, Math.round(Math.hypot(x1 - x0, y1 - y0) / 7));
+          for (let i = 0; i <= n; i++) {
+            const k = i / n, sag = Math.sin(k * Math.PI) * 6;
+            bunting.push(scene.add.image(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k + sag, 'pennant').setTint(cols[i % cols.length]).setOrigin(0.5, 0).setDepth(y0 + 40));
+          }
+        };
+        const x0 = P.x0 * T + 8, x1 = P.x1 * T + 8, y0 = P.y0 * T - 2, y1 = P.y1 * T - 2;
+        line(x0, y0, x1, y0); line(x0, y1, x1, y1);
+        line(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2); line(x1, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+      } else if (ev !== 'market' && bunting) { for (const b of bunting) b.destroy(); bunting = null; }
+      if (bunting) for (const b of bunting) b.setVisible(outside).setAngle(Math.sin(time / 300 + b.x) * 8);
+    }
+
     function weather(time, env) {
+      eventFx(time, env);
       for (const b of boats) {
         const t = time / 1000;
         if (b.kind === 'sail') {

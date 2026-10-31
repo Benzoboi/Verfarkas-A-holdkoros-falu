@@ -145,6 +145,7 @@
       if (document.activeElement !== $('optCorpses')) $('optCorpses').value = st.corpses || 'inspect';
       $('optSleep').checked = st.sleep !== false;
       $('optCollide').checked = st.collide !== false;
+      $('optEvents').checked = st.events !== false; $('optEvents').disabled = !host;
       for (const id of ['optWolfName', 'optCorpses', 'optSleep', 'optCollide']) $(id).disabled = !host;
 
       $('startBtn').hidden = !host;
@@ -177,11 +178,12 @@
     $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
     $('startBtn').onclick = () => ctx.send({ t: 'start' });
     $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
-    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide']) {
+    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents']) {
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
         drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
-        wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked
+        wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
+        events: $('optEvents').checked
       }));
     }
 
@@ -397,9 +399,10 @@
       if (!c) return '';
       const left = Math.max(0, Math.ceil((c.end - t) / 1000));
       const mmss = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-      if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik');
-      if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss;
-      return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik';
+      const ev = S.event ? ' · ' + S.event.emoji + ' ' + S.event.name : '';
+      if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik') + ev;
+      if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
+      return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik' + ev;
     }
 
     /* ============================================================== keret */

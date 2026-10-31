@@ -52,7 +52,8 @@ function init(lobby, world) {
   for (const h of world.HOMES) if (h.kind !== 'church') { game.fuel[h.id] = 40; game.pantry[h.id] = []; }
   game.picked = new Set();
   game.breadLeft = Math.ceil(n * 0.6);
-  game.breadTaken = new Set();
+  game.breadTaken = {};
+  game.breadPer = 1;
   game.oilTaken = new Set();
   for (const a of Object.values(lobby.g.avatars)) {
     a.need = { hunger: 85, thirst: 85, warm: 100, oil: 100, rest: 90, basket: [], flask: 1, logs: 0, lantern: true, bad: 0, growlAt: 0, eatAt: 0, dozeAt: 0 };
@@ -181,7 +182,7 @@ function dawn(lobby, ctx) {
   const game = lobby.g.game;
   game.picked.clear();
   game.breadLeft = Math.ceil(lobby.players.filter(p => lobby.g.avatars[p.id].alive).length * 0.6);
-  game.breadTaken.clear();
+  game.breadTaken = {};
   game.oilTaken.clear();
   for (const a of Object.values(lobby.g.avatars)) {
     const n = a.need;
@@ -223,7 +224,7 @@ function actionE(lobby, ctx, a) {
       return space(a) ? { id: 'n:fish', label: 'Horgászni' } : { label: 'Tele a kosarad' };
     }
     if (Math.hypot(a.x - ctx.world.BAKERY.x, a.y - ctx.world.BAKERY.y) <= 18) {
-      if (game.breadTaken.has(a.pid)) return { label: 'Ma már kaptál kenyeret' };
+      if ((game.breadTaken[a.pid] || 0) >= (game.breadPer || 1)) return { label: 'Ma már kaptál kenyeret' };
       if (game.breadLeft <= 0) return { label: 'Elfogyott a mai kenyér' };
       if (!space(a)) return { label: 'Tele a kosarad' };
       return { id: 'n:bread', label: 'Kenyeret kérni (' + game.breadLeft + ' maradt)' };
@@ -288,7 +289,7 @@ function perform(lobby, ctx, a, act) {
     }
     case 'n:bread':
       game.breadLeft--;
-      game.breadTaken.add(a.pid);
+      game.breadTaken[a.pid] = (game.breadTaken[a.pid] || 0) + 1;
       n.basket.push('bread');
       ctx.toast(a.pid, '🍞 Kaptál egy kenyeret.');
       return true;

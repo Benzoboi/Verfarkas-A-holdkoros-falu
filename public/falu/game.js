@@ -284,7 +284,7 @@
         S.myId = m.you;
         S.code = m.code;
         timeOffset = m.now - Date.now();
-        S.clock = m.clock; S.day = m.day;
+        S.clock = m.clock; S.day = m.day; S.event = m.event || null;
         S.lit = new Set(m.lit);
         $('roomCode').textContent = m.code;
         setRoster(m.players);
@@ -324,6 +324,12 @@
         const prev = S.clock && S.clock.phase;
         timeOffset = m.now - Date.now();
         S.clock = m.clock; S.day = m.day;
+        const prevEvent = S.event && S.event.key;
+        S.event = m.event || null;
+        if (S.event && S.event.key !== prevEvent) {
+          setTimeout(() => { toast(S.event.emoji + ' ' + S.event.text); logLine(null, S.event.emoji + ' ' + S.event.text); }, 2200);
+          if (S.event.key === 'market') SND.play('fanfare');
+        }
         if (S.clock && prev !== S.clock.phase) {
           if (S.clock.phase === 'night') {
             toast(area === 0 ? '🌙 Leszállt az éj. Siess haza!' : '🌙 Leszállt az éj.');
@@ -744,11 +750,11 @@
   /** A saját fénykör mérete: farkas, éjjeli bagoly, leselkedő kislány messzebbre lát. */
   function myLight() {
     const e = ents.get(S.myId);
-    if (e && (e.flags & 1)) return 'light-big';
+    if (e && (e.flags & 1)) return S.event && (S.event.key === 'storm' || S.event.key === 'fog') ? 'light-me' : 'light-big';
     if (S.peek) return myRole() === 'littlegirl' ? 'light-big' : 'light-me';
     // Lámpás nélkül csak egy kis kört látsz magad körül.
     const lantern = !S.needs.on || (S.needs.lantern && S.needs.o > 0);
-    const fog = F.MAP.fogMul && F.MAP.fogMul < 1;
+    const fog = (F.MAP.fogMul && F.MAP.fogMul < 1) || (S.event && (S.event.key === 'storm' || S.event.key === 'fog'));
     if (myRole() === 'insomniac') return lantern ? (fog ? 'light-me' : 'light-big') : 'light-me';
     return lantern && !fog ? 'light-me' : 'light-small';
   }
@@ -783,9 +789,20 @@
     }
     // Kintről a házbelsők sosem látszanak (kicsinyítve sem).
     rt.fill(0x000000, 1, F.MAIN_W * T, 0, (F.W - F.MAIN_W) * T, F.H * T);
+    const ev = S.event && S.event.key;
+    // Köd nappal: fehér pára, csak a közvetlen környezeted látszik
+    if (ev === 'fog' && level <= 0.5 && S.alive) {
+      rt.fill(0xd9dee6, 0.8 * (1 - level), 0, 0, F.MAIN_W * T, F.H * T);
+      rt.erase('light-big', vp.x - 110, vp.y - 116);
+      if (level <= 0.01) return;
+    }
     if (level <= 0.01) return;
     const theme = F.MAP.theme;
-    rt.fill(theme.night || NIGHT_COLOR, (F.MAP.nightDark || NIGHT_DARK) * level, 0, 0, F.MAIN_W * T, F.H * T);
+    let color = theme.night || NIGHT_COLOR, dark = (F.MAP.nightDark || NIGHT_DARK) * level;
+    if (ev === 'moon') { color = 0x0c1838; dark *= 0.75; }            // holdfény
+    if (ev === 'storm') { color = 0x04060a; dark = Math.min(0.97, dark * 1.06); }
+    if (ev === 'fog') { color = 0x2a2e36; }
+    rt.fill(color, dark, 0, 0, F.MAIN_W * T, F.H * T);
     const key = myLight();
     const r = LIGHT_R[key];
     rt.erase(key, vp.x - r, vp.y - r - 6);
@@ -794,7 +811,7 @@
     F.LAMPS.forEach(([lx, ly], i) => { if (!S.lampsOut.has(i)) rt.erase('light-lamp', lx - 52, ly - 46); });
     for (const wg of sc.winGlass) if (S.lit.has(wg.home)) rt.erase('light-win', wg.x - 26, wg.y - 20);
     // Töklámpások
-    for (const [gx, gy] of F.GLOWS) rt.erase('light-win', gx - 26, gy - 26);
+    if (!(S.event && S.event.key === 'storm')) for (const [gx, gy] of F.GLOWS) rt.erase('light-win', gx - 26, gy - 26);
   }
 
   /** Kint a kamera követ; bent a szoba közepére áll; leselkedéskor a ház elé néz. */
@@ -956,7 +973,7 @@
       wg.glow.setVisible(on && vp.area === 0).setAlpha(level);
     }
     this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i)).setAlpha(level * 0.8));
-    this.pumpkinGlow.forEach(g => g.setVisible(level > 0.15 && vp.area === 0).setAlpha(level * (0.6 + 0.2 * Math.sin(time / 180 + g.x))));
+    this.pumpkinGlow.forEach(g => g.setVisible(level > 0.15 && vp.area === 0 && !(S.event && S.event.key === 'storm')).setAlpha(level * (0.6 + 0.2 * Math.sin(time / 180 + g.x))));
     this.doorFx.forEach((fx, i) => {
       const broken = S.broken.has(i), n = S.planks[i] || 0;
       fx.hole.setVisible(broken);
@@ -983,7 +1000,7 @@
 
     drawDarkness(this, level);
     FX.update(time, {
-      level, vpArea: vp.area, cam: this.cameras.main, lit: S.lit, fires: S.needs.on ? S.fires : null, dying: !!S.dying, phase: S.phase,
+      level, vpArea: vp.area, cam: this.cameras.main, event: S.event, lit: S.lit, fires: S.needs.on ? S.fires : null, dying: !!S.dying, phase: S.phase,
       rest: S.needs.sleepOn && S.alive && !S.needs.sleeping ? S.needs.r : 100, me: vp
     });
     FX.drawVotes(S.votes, ents, S.clock && S.clock.phase === 'vote' && vp.area === 0);

@@ -81,6 +81,8 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
   /* ------------------------------------------- teljes kör: farkas, boszorkány */
   const { lobby, P } = setup(['Anna', 'Béla', 'Cili', 'Dani', 'Emma', 'Feri', 'Gabi']);
   await sleep(80);
+  // A véletlen események (vihar, köd…) a látótávot is változtatják — a szabálytesztekben kikapcsoljuk.
+  lobby.settings.events = false;
   say(P.Anna, { t: 'roles', wolves: 1, roles: { seer: true, witch: true, bodyguard: true, hunter: true, tanner: true } });
   say(P.Anna, { t: 'start' });
   ok(lobby.phase === 'play', '7 fővel elindul a játék');
@@ -197,7 +199,8 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
   ok(!P.Gabi.ws.all('death').some(d => d.id === P.Feri.id), 'a falu még nem tud róla');
 
   // Méreg: Cili megmérgezi Annát (a farkast)
-  place(P.Gabi, 3 * T, 4 * T);
+  scatter(P);
+  place(P.Feri, P.Feri.a.x, P.Feri.a.y);
   place(P.Cili, ...plaza(0, 0));
   place(P.Anna, ...plaza(10, 0));
   P.Anna.a.wolfForm = false;
@@ -681,6 +684,71 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(lobby.hostId !== newHost.id, 'a Kilépés gombbal távozó gazda azonnal átadja a szerepet');
     const ws3 = new FakeWS(); MODE.connect(lobby, newHost.p, ws3); newHost.ws = ws3;
     await sleep(60);
+  }
+
+  /* ---------------------------------------------------- véletlen események */
+  {
+    say(P.Anna, { t: 'toLobby' });
+    say(P.Anna, { t: 'opts', events: true, map: 'nyar', needs: 2 });
+    ok(lobby.settings.events === true, 'a véletlen események bekapcsolva');
+    say(P.Anna, { t: 'start' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
+    scatter(P);
+    const g = () => lobby.g.game;
+    const force = key => { g().event = { key, phase: 'x' }; lobby.g.dirty = true; };
+    await toPhase(lobby, 'night');
+
+    // Telihold: a farkas gyorsabb
+    place(P.Anna, ...plaza(0, 0));
+    await hold(P.Anna, 'R');
+    force(null); g().event = null;
+    const W0 = FALU.get('nyar');
+    const step = 72 * 1.35 * 0.35 + 3;
+    force('moon');
+    P.Anna.a.budget = 0; P.Anna.a.lastMove = Date.now() - 1000;
+    P.Anna.ws.clear();
+    say(P.Anna, { t: 'mv', x: P.Anna.a.x + 32, y: P.Anna.a.y, d: 2, m: 1 });
+    ok(!P.Anna.ws.last('fix'), 'teliholdkor a farkas nagyobbat léphet (gyorsabb)');
+
+    // Vihar: kialszanak a lámpások, kisebb a látótáv
+    force('storm');
+    const [lx, ly] = W0.LAMPS[0];
+    place(P.Béla, lx, ly + 12);
+    place(P.Cili, lx + 10 * T, ly + 12);
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Cili.ws.last('s').p.some(e => e[0] === P.Béla.id), 'viharban a lámpás alatt állót sem látni messziről');
+    place(P.Cili, lx + 3.5 * T, ly + 12);
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Cili.ws.last('s').p.some(e => e[0] === P.Béla.id), 'viharban 3,5 csempéről sem látni (lámpással sem)');
+
+    // Hajnal után a következő nap: vásárnap
+    g().event = null;
+    await toPhase(lobby, 'day');
+    g().event = { key: 'market' }; g().breadPer = 2; g().breadLeft = 10;
+    place(P.Dani, W0.BAKERY.x, W0.BAKERY.y);
+    await sleep(60);
+    say(P.Dani, { t: 'act', k: 'E', on: true });
+    say(P.Dani, { t: 'act', k: 'E', on: true });
+    ok(P.Dani.a.need.basket.filter(f => f === 'bread').length === 2, 'vásárnapon két kenyér jár');
+
+    // Köd nappal: 7 csempén túl nem látni
+    force('fog');
+    place(P.Emma, ...plaza(0, 0)); place(P.Feri, ...plaza(8 * T, 0));
+    lobby.g.dirty = true; await sleep(80);
+    ok(!P.Emma.ws.last('s').p.some(e => e[0] === P.Feri.id), 'ködben nappal 8 csempéről nem látni');
+    place(P.Feri, ...plaza(5 * T, 0));
+    lobby.g.dirty = true; await sleep(80);
+    ok(P.Emma.ws.last('s').p.some(e => e[0] === P.Feri.id), 'ködben 5 csempéről még látni');
+
+    // Esemény-dobás: elég sok próbálkozásból mindegyik előfordul
+    const seen = new Set();
+    for (let i = 0; i < 300; i++) {
+      g().day = 3;
+      MODE._internal.rollEvent(lobby, i % 2 ? 'night' : 'day');
+      if (g().event) seen.add(g().event.key);
+    }
+    ok(['moon', 'storm', 'market', 'fog'].every(k => seen.has(k)), 'mind a négy esemény előfordul: ' + [...seen].join(', '));
+    g().event = null;
   }
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
