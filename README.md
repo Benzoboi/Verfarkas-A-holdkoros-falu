@@ -77,8 +77,15 @@ falu; a hóban éjjel mindenki nyomot hagy, reggel látszik, ki merre járt), �
 utcák a főtértől a templomig — nagy távolságok), 🎃 **Halloween** (szétszórt házak, temető, sövény-
 labirintus, éjjel köd), 🏖️ **nyári strand** (a lagúna kettévágja a falut, csak két híd vezet át —
 lesállás és őrködés a hidaknál) és ⛰️ **hegyi falu** (felső és alsó falu, köztük sziklafal egyetlen
-szerpentinnel; a sziklák eltakarják a kilátást). Mindenhol 12 lakóház, egy kunyhó, egy templom és egy
-főtér van, így minden szerep ugyanúgy működik. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
+szerpentinnel; a sziklák eltakarják a kilátást). A faluban annyi lakóház épül, ahányan játszanak
+(legalább 4, legfeljebb 12 — afölött ketten laknak egy házban); az előszobában a falu élőben nő, ahogy
+jönnek a játékosok, és a főtérhez legközelebbi házak maradnak. Ezen felül mindenhol van egy kunyhó, egy
+templom és egy főtér, így minden szerep ugyanúgy működik. A játék elején mindenki a saját háza ajtaja
+előtt kezd. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
+
+**Telefonon** érintős vezérlés van (joystick, akciógombok); fektetve kényelmesebb: a felület ilyenkor
+kompakt, a szavazás középre kerül, a ⛶ gombbal teljes képernyőre válthatsz (Androidon fekvő helyzetbe
+is rögzíti).
 
 **Hangok és látvány.** Harang, bagoly és tücskök, madárcsicsergés, dörömbölés, sikoly, üvöltés —
 mind kódból generálva, irány és távolság szerint (🔊 gombbal némítható). A lépteknek is hangja van

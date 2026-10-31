@@ -18,7 +18,8 @@ const { now, shuffle, pick, cleanName } = require('./util.js');
 
 const T = FALU.TILE;
 /** A szoba térképe (a gazda választja az előszobában). */
-const WD = lobby => FALU.get(lobby.settings.map);
+// A falu világa: a térkép, annyi lakóházzal, ahányan játszanak (4–12).
+const WD = lobby => FALU.get(lobby.settings.map, lobby.settings.houses);
 const TICK_MS = 50;
 const MAX_MSG_PER_SEC = 40;
 const SAY_COOLDOWN_MS = 700;
@@ -233,9 +234,39 @@ function sendRoster(lobby) {
   broadcast(lobby, { t: 'roster', players: roster(lobby) });
 }
 
+/** Változott a névsor: új ajánlott szereposztás, új házszám — mindenki megkapja. */
+function rosterChanged(lobby) {
+  if (lobby.phase === 'lobby' && !lobby.settings.custom) lobby.settings.selected = FR.recommend(lobby.players.length);
+  sendRoster(lobby);
+  sendLobby(lobby);
+}
+
 const rosterKey = lobby => lobby.players.map(p => p.id + ':' + p.name).join('|') + '#' + lobby.hostId;
 
+/** A megadott avatárokat a főtér kezdőhelyeire teszi (térkép- vagy házszám-váltáskor). */
+function relocate(lobby, which) {
+  const spawns = WD(lobby).SPAWNS;
+  lobby.players.forEach((p, i) => {
+    const a = lobby.g.avatars[p.id];
+    if (!a || (which && !which(a))) return;
+    [a.x, a.y] = spawns[i % spawns.length];
+    a.area = 0; a.budget = 0;
+    sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
+  });
+}
+
+/** Az előszobában a lakóházak száma a játékosokéhoz igazodik (a falu nő, ahogy jönnek). */
+function syncHouses(lobby) {
+  if (lobby.phase !== 'lobby') return;
+  const n = FALU.housesFor(lobby.players.length);
+  if (lobby.settings.houses === n) return;
+  lobby.settings.houses = n;
+  // Aki bent volt egy házban, vagy akire most épült ház, a főtérre kerül.
+  relocate(lobby, a => a.area > 0 || WD(lobby).blocked(a.x, a.y));
+}
+
 function lobbyState(lobby) {
+  syncHouses(lobby);
   const n = lobby.players.length;
   return {
     t: 'lobby', phase: lobby.phase, host: lobby.hostId, n,
@@ -389,7 +420,8 @@ function connect(lobby, p, ws) {
     if (game.result) send(ws, overMsg(lobby));
     if (roleOf(lobby, p.id) === 'hunter') send(ws, { t: 'traps', list: game.traps });
   }
-  sendRoster(lobby);
+  if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
+  else sendRoster(lobby);
 
   ws.on('message', raw => {
     const t = now();
@@ -501,14 +533,7 @@ function onOpts(lobby, msg) {
   if (FALU.MAPS[msg.map] && msg.map !== s.map) {
     s.map = msg.map;
     // Az új térképen a régi helyek falba eshetnek: mindenki az új főtérre kerül.
-    const spawns = WD(lobby).SPAWNS;
-    lobby.players.forEach((p, i) => {
-      const a = lobby.g.avatars[p.id];
-      if (!a) return;
-      [a.x, a.y] = spawns[i % spawns.length];
-      a.area = 0; a.budget = 0;
-      sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
-    });
+    relocate(lobby);
     lobby.g.dirty = true;
   }
   sendLobby(lobby);
@@ -531,6 +556,7 @@ function onKick(lobby, msg) {
 
 function startGame(lobby, ws) {
   if (lobby.phase !== 'lobby') return;
+  syncHouses(lobby);
   const n = lobby.players.length;
   const sel = lobby.settings.selected;
   const err = FR.validate(n, sel);
@@ -572,6 +598,7 @@ function startGame(lobby, ws) {
   // A boszorkány a kunyhóban lakik.
   const hut = WD(lobby).HOMES.find(h => h.kind === 'hut');
   for (const p of lobby.players) if (deck[lobby.players.indexOf(p)] === 'witch') lobby.g.avatars[p.id].home = hut.id;
+  placeAtHomes(lobby);
 
   NEEDS.init(lobby, WD(lobby));
   lobby.phase = 'play';
@@ -582,6 +609,25 @@ function startGame(lobby, ws) {
   sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
   const first = Math.min(lobby.settings.daySec * 1000, FIRST_DAY_MAX_MS);
   setClock(lobby, 'day', first, lobby.settings.firstDayVote ? 'vote' : 'night');
+}
+
+/** A játék elején mindenki a saját háza ajtaja előtt áll (ha ketten laknak egy házban, egymás mellett). */
+function placeAtHomes(lobby) {
+  const W = WD(lobby);
+  const count = {};
+  for (const p of lobby.players) {
+    const a = lobby.g.avatars[p.id];
+    const h = W.HOMES[a.home];
+    if (!h) continue;
+    const k = count[h.id] = (count[h.id] || 0) + 1;
+    const off = [0, -10, 10, -20, 20][(k - 1) % 5];
+    let [x, y] = h.front;
+    if (!W.blocked(x + off, y)) x += off;
+    a.x = x; a.y = y; a.dir = 0; a.area = 0; a.budget = 0;
+    a.sleeping = false;
+    sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
+  }
+  lobby.g.dirty = true;
 }
 
 /* ============================================================ véletlen események */
@@ -1887,11 +1933,7 @@ setInterval(() => {
       }
     } else g.hostGoneAt = 0;
 
-    if (g.rosterKey !== rosterKey(lobby)) {
-      if (lobby.phase === 'lobby' && !lobby.settings.custom) lobby.settings.selected = FR.recommend(lobby.players.length);
-      sendRoster(lobby);
-      sendLobby(lobby);
-    }
+    if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
 
     if (lobby.phase === 'play') tickPlay(lobby, t);
 

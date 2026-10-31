@@ -33,6 +33,8 @@ function setup(names) {
     MODE.connect(lobby, p, ws);
     P[n] = { p, ws, id: p.id, get a() { return lobby.g.avatars[p.id]; } };
   }
+  // A falu annyi házzal épül, ahányan vannak: a teszt is ezt a világot nézi.
+  FALU.select(lobby.settings.map, lobby.settings.houses);
   return { lobby, P };
 }
 const say = (pl, msg) => pl.ws.emit('message', JSON.stringify(msg));
@@ -592,7 +594,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(P.Anna, { t: 'start' });
     setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
     scatter(P);
-    const W = FALU.get('strand');
+    const W = FALU.get('strand', lobby.settings.houses);
     const [sx, sy] = W.FISH_SPOTS.find(([x, y]) => y > 28 * T);
     place(P.Béla, sx, sy);
     await sleep(60);
@@ -617,7 +619,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
   {
     say(P.Anna, { t: 'toLobby' });
     say(P.Anna, { t: 'opts', map: 'hegy' });
-    const HG = FALU.get('hegy');
+    const HG = FALU.get('hegy', lobby.settings.houses);
     ok(Object.values(P).every(pl => !HG.blocked(pl.a.x, pl.a.y) && HG.inPlaza(pl.a.x, pl.a.y)), 'térképváltáskor mindenki az új főtérre kerül');
     say(P.Anna, { t: 'recommend' });
     say(P.Anna, { t: 'start' });
@@ -641,7 +643,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(P.Anna, { t: 'opts', map: 'tel' });
     say(P.Anna, { t: 'start' });
     setRoles(lobby, P, { Anna: 'werewolf', Béla: 'villager', Cili: 'villager', Dani: 'villager', Emma: 'villager', Feri: 'villager', Gabi: 'villager' });
-    const TL = FALU.get('tel');
+    const TL = FALU.get('tel', lobby.settings.houses);
     await toPhase(lobby, 'night');
     const sp = TL.SPAWNS[0];
     place(P.Béla, sp[0], sp[1]);
@@ -652,10 +654,14 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
 
     say(P.Anna, { t: 'toLobby' });
     say(P.Anna, { t: 'opts', map: 'strand' });
-    const SD = FALU.get('strand');
+    const SD = FALU.get('strand', lobby.settings.houses);
     const westHomes = SD.HOMES.filter(h => h.district && h.district.includes('nyugati')).length;
     const eastHomes = SD.HOMES.filter(h => h.district && h.district.includes('keleti')).length;
-    ok(westHomes === 5 && eastHomes === 7, 'a strandon a lagúna két partján 5 és 7 ház áll');
+    const S12 = FALU.get('strand', 12);
+    const w12 = S12.HOMES.filter(h => h.district && h.district.includes('nyugati')).length;
+    const e12 = S12.HOMES.filter(h => h.district && h.district.includes('keleti')).length;
+    ok(w12 === 5 && e12 === 7, 'teli strandon a lagúna két partján 5 és 7 ház áll');
+    ok(westHomes > 0 && eastHomes > 0 && westHomes + eastHomes === lobby.settings.houses, 'kevesebb játékosnál is mindkét parton van ház (' + westHomes + '+' + eastHomes + ')');
     ok(SD.tileAt(23, 9) === '#' && SD.tileAt(23, 26) === '#' && SD.solidTile(23, 15), 'két híd van, köztük víz');
   }
 
@@ -702,7 +708,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     place(P.Anna, ...plaza(0, 0));
     await hold(P.Anna, 'R');
     force(null); g().event = null;
-    const W0 = FALU.get('nyar');
+    const W0 = FALU.get('nyar', lobby.settings.houses);
     const step = 72 * 1.35 * 0.35 + 3;
     force('moon');
     P.Anna.a.budget = 0; P.Anna.a.lastMove = Date.now() - 1000;
@@ -806,6 +812,34 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     P.Béla.a.lastPing = 0;
     say(P.Béla, { t: 'ping', k: 4 });
     ok(P.Dani.ws.last('ping').k === 4, 'a „Segítség!” jelzés is megérkezik');
+  }
+
+  /* ------------------------------------- dinamikus házszám, kezdés a ház előtt */
+  {
+    const { lobby: L3, P: Q } = setup(['Ági', 'Bori', 'Csaba']);
+    ok(L3.settings.houses === 4, '3 játékosnál 4 lakóház épül (a legkevesebb)');
+    ok(FALU.get(L3.settings.map, L3.settings.houses).RESIDENCES.length === 4, 'a világban tényleg 4 lakóház van');
+    // Egy negyedik és ötödik játékos érkezik: a falu nő
+    for (const n of ['Dóra', 'Ede']) { const p = srv.addPlayer(L3, n); const ws = new FakeWS(); MODE.connect(L3, p, ws); Q[n] = { p, ws, id: p.id, get a() { return L3.g.avatars[p.id]; } }; }
+    say(Q.Ági, { t: 'recommend' });   // ez is újraküldi az előszoba állapotát
+    ok(L3.settings.houses === 5, 'öt játékosnál 5 ház');
+    const W5 = FALU.get(L3.settings.map, 5);
+    ok(Object.values(Q).every(pl => !W5.blocked(pl.a.x, pl.a.y)), 'senki sem ragadt bele egy újonnan épült házba');
+    ok(FALU.get('nyar', 30).RESIDENCES.length === 12, '12 fölött sem lesz több ház (ketten laknak egyben)');
+    // Kezdés: mindenki a saját ajtaja előtt
+    say(Q.Ági, { t: 'recommend' });
+    say(Q.Ági, { t: 'start' });
+    ok(L3.phase === 'play', 'a kis játék elindult');
+    const near = Object.values(Q).every(pl => {
+      const h = W5.HOMES[pl.a.home];
+      return h && pl.a.area === 0 && Math.hypot(pl.a.x - h.front[0], pl.a.y - h.front[1]) <= 21;
+    });
+    ok(near, 'mindenki a saját háza ajtaja előtt kezd');
+    ok(Object.values(Q).every(pl => pl.ws.all('fix').length > 0), 'a kezdőhelyet minden kliens megkapja');
+    // Játék közben új néző érkezik: a házak száma nem változik
+    const sp = srv.addPlayer(L3, 'Néző'); sp.spectator = true; MODE.connect(L3, sp, new FakeWS());
+    ok(L3.settings.houses === 5, 'játék közben a házak száma rögzített');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');

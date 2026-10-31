@@ -317,7 +317,7 @@
       case 'roster': setRoster(m.players); break;
       case 'lobby':
         S.phase = m.phase; S.host = m.host; S.settings = m.settings;
-        buildScene(m.settings.map || F.DEFAULT_MAP);
+        buildScene(m.settings.map || F.DEFAULT_MAP, m.settings.houses);
         UI.onLobby(m);
         break;
       case 'role':
@@ -534,16 +534,22 @@
 
   // A jelenet csak akkor épül fel, amikor már tudjuk, melyik térképen játszik a szoba.
   let builtMap = null;
-  function buildScene(mapKey) {
-    if (builtMap) {
-      // A gazda térképet váltott: a legegyszerűbb tisztán újraépíteni az egészet.
-      if (mapKey !== builtMap) location.reload();
-      return;
+  let phaserGame = null;
+  /** A falu felépítése; ha a térkép vagy a házak száma változik, a helyén újraépül (oldalfrissítés nélkül). */
+  function buildScene(mapKey, houses) {
+    const key = mapKey + '/' + F.housesFor(houses);
+    if (key === builtMap) return;
+    if (phaserGame) {
+      // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
+      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) e[k] = null;
+      FX = null; scene = null; camKey = ''; lastArea = null;
+      phaserGame.destroy(true);
+      phaserGame = null;
     }
-    builtMap = mapKey;
-    F.select(mapKey);
+    builtMap = key;
+    F.select(mapKey, houses);
     {
-      new Phaser.Game({
+      phaserGame = new Phaser.Game({
         type: Phaser.AUTO,
         parent: 'game',
         backgroundColor: '#000000',
@@ -932,7 +938,7 @@
   let lastArea = null;
 
   function update(time, delta) {
-    if (!S.myId) return;
+    if (!S.myId || this !== scene) return;   // a lebontás alatt álló régi jelenet már nem frissül
     const dt = Math.min(delta, 50) / 1000;
     const t = serverNow();
     const self = ents.get(S.myId);

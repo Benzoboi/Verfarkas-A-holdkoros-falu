@@ -282,7 +282,7 @@
     hegy: { pond: 'Varsát nézni a hegyi tónál', herb1: 'Havasi gyopárt szedni a sziklafalon', herb2: 'Vargányát gyűjteni a fenyvesben', herb3: 'Rőzsét gyűjteni a szirtek közt' }
   };
 
-  function build(mapKey) {
+  function build(mapKey, skip) {
     const g = [];
     for (let y = 0; y < H; y++) g.push(Array.from({ length: W }, (_, x) => (x < MAIN_W ? '.' : 'X')));
     const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) g[y][x] = c; };
@@ -292,6 +292,7 @@
 
     const doors = [];
     const info = {};
+    let seq = 0, resIdx = 0;
     const B = {
       set, get, hline, vline,
       setIf(x, y, c, onlyOn) { if (get(x, y) === onlyOn) set(x, y, c); },
@@ -311,6 +312,9 @@
       /** Ház: tető, fal, ajtó középen, két ablak; az ajtótól ösvény az útig. */
       house(x, y, o) {
         const w = o.w || 5, rr = o.roofRows || 2, kind = o.kind || 'house';
+        const mySeq = seq++;
+        // Kevés játékosnál a távoli lakóházak helye üres telek marad (ott a szórt növényzet nő).
+        if (kind === 'house' && skip && skip.has(resIdx++)) return;
         for (let r = 0; r < rr; r++) hline(x, x + w - 1, y + r, o.roof || 'R');
         const wy = y + rr;
         hline(x, x + w - 1, wy, 'H');
@@ -318,7 +322,7 @@
         set(dx, wy, 'D');
         const windows = [];
         for (const wx of [x + 1, x + w - 2]) { set(wx, wy, 'O'); windows.push({ x: wx, y: wy }); }
-        doors.push({ x: dx, y: wy, windows, kind, district: o.district || null });
+        doors.push({ x: dx, y: wy, windows, kind, district: o.district || null, seq: mySeq });
         if (o.road != null) vline(dx, wy + 1, o.road, ':');
         if (o.yard) {
           // Templomudvar: egy sor kőburkolat a kapu előtt, körben kerítés, középen kapu.
@@ -429,7 +433,7 @@
 
     /* ---------------- belső szobák: 9×7 csempe, négyesével sorba rakva a falu mellé */
     const homes = doors.map((d, i) => {
-      const style = styleOf(d, i);
+      const style = styleOf(d, d.seq);
       const rx = MAIN_W + 2 + (i % 4) * 10, ry = 1 + Math.floor(i / 4) * 8;
       const flip = i % 2 === 1;
       const put = (lx, ly, c) => set(rx + (flip ? 8 - lx : lx), ry + ly, c);
@@ -476,9 +480,19 @@
   }
 
   /** Egy térkép teljes világa: a rács, és minden, ami belőle következik. */
-  function createWorld(mapKey) {
+  /** Melyik lakóházak maradnak ki, ha csak `houses` kell: a főtértől legtávolabbiak. */
+  function skipFor(mapKey, houses) {
+    const full = build(mapKey);
+    const res = full.homes.filter(h => h.kind === 'house');
+    if (!houses || houses >= res.length) return null;
+    const p = full.info.plaza, cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
+    const order = res.map((h, i) => [i, Math.hypot(h.door.x - cx, h.door.y - cy)]).sort((a, b) => a[1] - b[1]);
+    return new Set(order.slice(houses).map(([i]) => i));
+  }
+
+  function createWorld(mapKey, houses) {
     const MAP = Object.assign({ key: mapKey }, MAPS[mapKey]);
-    const built = build(mapKey);
+    const built = build(mapKey, skipFor(mapKey, houses));
     const GRID = built.grid;
     const HOMES = built.homes;
     const info = built.info;
@@ -696,17 +710,22 @@
   /* ---------------------------------------------------------- a modul */
 
   const worlds = {};
-  /** Egy térkép világa (gyorsítótárazva). Ismeretlen kulcsra a nyári falut adja. */
-  function get(key) {
+  /** Ennyi lakóház épül legfeljebb (és legalább ennyi, ha kevesen vannak). */
+  const MAX_HOUSES = 12, MIN_HOUSES = 4;
+  const housesFor = n => Math.max(MIN_HOUSES, Math.min(MAX_HOUSES, n || MAX_HOUSES));
+  /** Egy térkép világa adott számú lakóházzal (gyorsítótárazva). Ismeretlen kulcsra a nyári falut adja. */
+  function get(key, houses) {
     const k = MAPS[key] ? key : DEFAULT_MAP;
-    return worlds[k] || (worlds[k] = createWorld(k));
+    const n = housesFor(houses);
+    const ck = k + '/' + n;
+    return worlds[ck] || (worlds[ck] = createWorld(k, n));
   }
 
   const api = {
     TILE, MAIN_W, W, H, SPEED, HEAR_RADIUS, SOLID, LOOK, TUNIC_NAMES,
-    MAPS, MAP_KEYS, DEFAULT_MAP, get, cleanLook, randomLook,
+    MAPS, MAP_KEYS, DEFAULT_MAP, MAX_HOUSES, MIN_HOUSES, housesFor, get, cleanLook, randomLook,
     /** A böngésző ezzel vált térképet: a FALU objektum mezői az új térképéi lesznek. */
-    select(key) { Object.assign(api, get(key)); return api; }
+    select(key, houses) { Object.assign(api, get(key, houses)); return api; }
   };
   api.select(DEFAULT_MAP);
   return api;
