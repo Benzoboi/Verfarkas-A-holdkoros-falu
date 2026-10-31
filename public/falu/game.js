@@ -161,6 +161,17 @@
   if (touchDevice) {
     document.body.classList.add('touch');
     $('touch').hidden = false;
+    // Teljes képernyő (Androidon fektetve rögzíti is a képernyőt); iPhone-on a böngésző nem engedi.
+    const root = document.documentElement;
+    if (root.requestFullscreen) {
+      document.body.classList.add('can-fs');
+      $('fsBtn').onclick = () => {
+        if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+        root.requestFullscreen({ navigationUI: 'hide' })
+          .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}))
+          .catch(() => {});
+      };
+    }
     // Joystick: a lenyomás helyétől mért elmozdulás adja az irányt és a sebességet.
     const joy = $('joy'), knob = $('knob');
     let joyId = null, jx = 0, jy = 0;
@@ -318,6 +329,9 @@
         S.alive = true; S.dying = 0;
         UI.onStarted();
         SND.play('toll');
+        if (document.body.classList.contains('touch') && innerHeight > innerWidth) {
+          setTimeout(() => toast('📱 Fektesd el a telefont — úgy kényelmesebb játszani!'), 3500);
+        }
         setTimeout(() => SND.play('whoosh'), 300);
         break;
       case 'reset':

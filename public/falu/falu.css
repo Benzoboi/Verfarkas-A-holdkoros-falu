@@ -497,3 +497,47 @@ body.touch #inviteBtn, body.touch #leaveBtn { font-size: 0; padding: .35em .6em;
 body.touch #inviteBtn::before { content: '🔗'; font-size: 1rem; }
 body.touch #leaveBtn::before { content: '🚪'; font-size: 1rem; }
 body.touch .bar { flex-wrap: nowrap; max-width: calc(100vw - 24px); }
+
+/* =========================================== telefon fektetve (alacsony, széles kijelző) */
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch .bar { top: 6px; left: calc(8px + env(safe-area-inset-left)); padding: 2px 4px 2px 8px; gap: 4px; }
+  body.touch .bar button { padding: .25em .5em; font-size: .8rem; }
+  body.touch .bar .room { font-size: .78rem; }
+  body.touch #clock { top: 8px; left: 50%; transform: translateX(-50%); max-width: 32vw; font-size: .72rem; padding: 3px 10px; }
+  body.touch .tside { top: 6px; right: calc(8px + env(safe-area-inset-right)); flex-direction: row; gap: 6px; }
+  body.touch .tside .tb { width: 38px; height: 38px; font-size: 1rem; }
+  body.touch #pingMenu { top: 44px; right: 0; }
+  body.touch .role-chip { top: 50px; right: calc(10px + env(safe-area-inset-right)); font-size: .8rem; padding: .25em .6em; }
+  body.touch #needs { top: 48px; left: calc(8px + env(safe-area-inset-left)); width: 136px; font-size: .68rem; padding: 4px 6px;
+    max-height: calc(100vh - 186px); overflow: hidden; }
+  body.touch .nd-row { margin-bottom: 2px; }
+  body.touch .nd-bar { height: 6px; }
+  body.touch .nd-items { margin-top: 3px; gap: 2px 8px; }
+  body.touch .nd-warn { font-size: .64rem; margin-top: 2px; }
+  body.touch #joy { left: calc(14px + env(safe-area-inset-left)); bottom: 12px; width: 112px; height: 112px; }
+  body.touch #knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  body.touch .tbtns { right: calc(10px + env(safe-area-inset-right)); bottom: 10px; grid-template-columns: 44px 56px 56px; grid-template-rows: 44px 56px; gap: 6px; }
+  body.touch .tb { width: 44px; height: 44px; font-size: 1.1rem; }
+  body.touch .tb.big { width: 56px; height: 56px; font-size: 1.45rem; }
+  body.touch #hints { right: calc(12px + env(safe-area-inset-right)); bottom: 128px; font-size: .78rem; }
+  body.touch #holdBar, body.touch #fishBox { bottom: 74px; width: auto; max-width: 40vw; }
+  body.touch #log { left: 50%; transform: translateX(-50%); bottom: 6px; width: min(380px, calc(100vw - 400px)); font-size: .7rem; }
+  body.touch #log div:nth-last-child(n+4) { display: none; }
+  body.touch #toast { top: 20%; font-size: 1rem; max-width: 56vw; }
+  body.touch .banner { top: 44px; font-size: .82rem; padding: 4px 10px; max-width: 46vw; }
+  body.touch .banner.spec { top: auto; bottom: 74px; }
+  body.touch #chatForm { top: 48px; left: 20vw; right: 20vw; }
+  /* a panelek a gombsor alatt kezdődnek, teljes magasságban görgethetők */
+  body.touch .side { top: 50px; bottom: auto; right: calc(8px + env(safe-area-inset-right)); max-height: calc(100vh - 58px); padding: 10px 12px; }
+  body.touch .side h2 { font-size: 1rem; }
+  /* szavazás: középen, a joystick és a gombok között, kétoszlopos névsorral */
+  body.touch .side.vote { top: 40px; left: 50%; right: auto; transform: translateX(-50%); width: min(360px, calc(100vw - 500px)); min-width: 280px; max-height: calc(100vh - 46px); }
+  body.touch .vote .warn { margin: 0 0 4px; font-size: .78rem; }
+  body.touch #vpList { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  body.touch #vpList .vp-row { margin: 0; padding: 4px 6px; font-size: .85rem; }
+  body.touch #vpSkip { margin-top: 6px; padding: .3em; }
+  body.touch .modal-box { max-height: calc(100vh - 16px); padding: 12px 16px; }
+}
+/* teljes képernyő gomb (csak ahol a böngésző engedi) */
+#fsBtn { display: none; }
+body.touch.can-fs #fsBtn { display: inline-block; }
