@@ -154,7 +154,7 @@
     }
 
     // Kémények: a tető jobb felső részén
-    const chimneys = F.HOMES.filter(h => h.kind !== 'church').map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
+    const chimneys = F.HOMES.filter(h => !F.PUBLIC_KINDS.has(h.kind)).map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
 
     const voteGfx = scene.add.graphics().setDepth(100002);
 
@@ -193,7 +193,7 @@
     if (theme.lights) {
       const cols = [0xff4a4a, 0x4aff6a, 0x4a8aff, 0xffd84a, 0xff7ae0];
       for (const h of F.HOMES) {
-        if (h.kind === 'church') continue;
+        if (F.PUBLIC_KINDS.has(h.kind)) continue;
         const left = (h.door.x - 2) * T, y = h.door.y * T - 1;
         for (let x = 2, i = 0; x < 5 * T - 1; x += 4, i++) {
           const img = scene.add.image(left + x, y + (i % 2), 'dot').setTint(cols[i % cols.length]).setBlendMode('ADD').setDepth(DARK_DEPTH + 2);

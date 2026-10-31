@@ -397,6 +397,52 @@
     p.px(6, 9, '#d9b24a'); p.px(9, 9, '#d9b24a');
   }
 
+  /* ----------------------------- az istálló (piros pajta) és a bánya homlokzata */
+
+  function barnWall(p, e) {
+    p.rect(0, 0, T, T, '#9a3a2a');
+    for (let x = 3; x < T; x += 4) p.rect(x, 0, 1, T - 3, '#7a2a1e');
+    p.rect(0, 0, T, 2, '#e8e0d0');
+    p.rect(0, T - 3, T, 3, '#5a2418');
+    if (e.w) p.rect(0, 0, 2, T - 3, '#e8e0d0');
+    if (e.e) p.rect(T - 2, 0, 2, T - 3, '#e8e0d0');
+  }
+  function barnWindow(p, e) {
+    barnWall(p, e);
+    p.rect(3, 3, 10, 9, '#e8e0d0'); p.rect(4, 4, 8, 7, '#3a2418');
+    p.rect(4, 8, 8, 3, '#d8b04a'); p.px(6, 7, '#d8b04a'); p.px(9, 7, '#e2bf5a');
+  }
+  function barnDoor(p, e) {
+    barnWall(p, e);
+    p.rect(1, 2, 14, 14, '#e8e0d0'); p.rect(2, 3, 12, 13, '#7a2a1e');
+    for (let i = 0; i < 12; i++) { p.px(2 + i, 3 + i, '#e8e0d0'); p.px(13 - i, 3 + i, '#e8e0d0'); }
+    p.rect(7, 3, 2, 13, '#e8e0d0');
+  }
+  function rockFace(p) {
+    p.rect(0, 0, T, T, '#6f6a62');
+    for (const [x, y, w] of [[1, 2, 5], [8, 1, 6], [3, 7, 7], [11, 8, 4], [0, 12, 6], [8, 12, 7]]) { p.rect(x, y, w, 1, '#56524b'); p.rect(x, y + 1, w - 1, 1, '#857f75'); }
+    p.rect(0, T - 2, T, 2, '#4a463f');
+  }
+  function mineDoor(p) {
+    rockFace(p);
+    p.rect(3, 4, 10, 12, '#0e0b0a'); p.rect(4, 3, 8, 1, '#0e0b0a');
+    p.rect(2, 3, 2, 13, '#5e4127'); p.rect(12, 3, 2, 13, '#5e4127'); p.rect(1, 1, 14, 3, '#8a5f35'); p.rect(1, 3, 14, 1, '#5e4127');
+    p.px(5, 6, '#f2c76a'); p.px(5, 7, '#c08a3a');
+    p.rect(6, 13, 1, 3, '#7a7a80'); p.rect(9, 13, 1, 3, '#7a7a80');
+  }
+  /** A bánya belső fala és kavicsos padlója. */
+  function rockWallIn(p) {
+    p.rect(0, 0, T, T, '#3e3a34');
+    for (const [x, y, w, h] of [[1, 1, 6, 4], [9, 2, 5, 5], [3, 8, 7, 4], [12, 9, 3, 4]]) { p.rect(x, y, w, h, '#4e4941'); p.rect(x, y, w, 1, '#5e584e'); }
+    p.px(5, 3, '#b07a4a'); p.px(11, 4, '#c8c8d0');
+    p.rect(0, T - 2, T, 2, '#24211e');
+  }
+  function gravel(p, v) {
+    p.rect(0, 0, T, T, '#4f4a42');
+    const dots = [[2, 3], [7, 1], [12, 5], [4, 10], [10, 12], [14, 9], [1, 14], [8, 7]];
+    dots.forEach(([x, y], i) => p.px((x + v * 3) % T, (y + v * 5) % T, i % 2 ? '#5f594f' : '#3e3a33'));
+  }
+
   /** Kovácsoltvas kerítés: rudak lándzsahegyben; a szomszédok felé összeér. */
   function fence(p, tx, ty, e) {
     if (THEME.ground !== 'autumn') return picket(p, tx, ty, e);
@@ -859,7 +905,17 @@
     const houseCells = new Map();
     for (const h of FALU.HOMES || []) {
       if (!h.style) continue;
-      for (let yy = h.door.y - 2; yy <= h.door.y; yy++) for (let xx = h.door.x - 2; xx <= h.door.x + 2; xx++) houseCells.set(xx + ',' + yy, h.style);
+      const hw = Math.floor((h.w || 5) / 2);
+      for (let yy = h.door.y - (h.rr || 2); yy <= h.door.y; yy++) for (let xx = h.door.x - hw; xx <= h.door.x + hw; xx++) houseCells.set(xx + ',' + yy, h.style);
+    }
+    // Az istálló: piros pajtafal, szénapadlás-ablak, keresztpántos kapu; a bánya: sziklafal, gerendás tárna.
+    const barnCells = new Set(), mineCells = new Set();
+    for (const h of FALU.HOMES || []) {
+      const hw = Math.floor((h.w || 5) / 2);
+      for (let x = h.door.x - hw; x <= h.door.x + hw; x++) {
+        if (h.kind === 'stable') barnCells.add(x + ',' + h.door.y);
+        if (h.kind === 'mine') mineCells.add(x + ',' + h.door.y);
+      }
     }
     // A templom homlokzata (fal, ablakok, kapu) kő és ólomüveg.
     const churchCells = new Set();
@@ -936,6 +992,16 @@
           }
           case 'H': case 'O': case 'D': {
             const e = nb(n => n !== 'H' && n !== 'O' && n !== 'D');
+            if (barnCells.has(x + ',' + y)) {
+              key = 'barn' + c + (e.w ? 'w' : '') + (e.e ? 'e' : '');
+              draw = c === 'H' ? p => barnWall(p, e) : c === 'O' ? p => barnWindow(p, e) : p => barnDoor(p, e);
+              break;
+            }
+            if (mineCells.has(x + ',' + y)) {
+              key = 'mine' + c + ((x * 3) % 2);
+              draw = c === 'D' ? p => mineDoor(p) : p => rockFace(p);
+              break;
+            }
             const hs = houseCells.get(x + ',' + y);
             if (hs) {
               key = 'Hs' + c + JSON.stringify(hs) + (e.w ? 'w' : '') + (e.e ? 'e' : '');
@@ -952,6 +1018,8 @@
             break;
           }
           case 'X': key = 'in:' + 'X'; draw = p => p.rect(0, 0, T, T, '#000000'); break;
+          case 'r': key = 'in:r'; draw = p => rockWallIn(p); break;
+          case 'y': { const v = (x * 2 + y) % 3; key = 'in:y' + v; draw = p => gravel(p, v); break; }
           case 'I': key = 'in:' + 'I'; draw = p => backWall(p); break;
           case 'J': key = 'in:' + 'J'; draw = p => sideWall(p); break;
           case 'n': key = 'in:' + 'n'; draw = p => innerWindow(p); break;
@@ -1404,6 +1472,28 @@
         p.rect(1, 5, 12, 1, '#4a4a50'); p.rect(1, 12, 12, 1, '#4a4a50');
         p.rect(3, 1, 8, 2, '#5288bb'); p.rect(4, 1, 4, 1, '#9cc3e6');
         p.rect(2, 16, 10, 1, woodD);
+      }),
+      // Az istálló és a bánya belseje
+      st_cow: make(18, 14, p => {
+        p.rect(2, 3, 11, 7, '#f2efe6'); p.rect(4, 4, 3, 3, '#2b2a2e'); p.rect(9, 6, 3, 2, '#2b2a2e');
+        p.rect(12, 1, 5, 5, '#f2efe6'); p.px(15, 2, '#2b2a2e'); p.rect(13, 4, 4, 2, '#e8a0a0'); p.px(12, 0, '#d8c8a0'); p.px(16, 0, '#d8c8a0');
+        for (const x of [3, 5, 9, 11]) p.rect(x, 10, 1, 4, '#d8d4c8');
+        p.rect(1, 4, 1, 4, '#2b2a2e'); p.rect(0, 13, 18, 1, 'rgba(0,0,0,0.25)');
+      }),
+      st_cart: make(16, 13, p => {
+        p.rect(1, 4, 14, 6, '#4a4a50'); p.rect(1, 4, 14, 1, '#6a6a72'); p.rect(2, 1, 12, 4, '#b07a4a');
+        p.px(4, 1, '#d89a5a'); p.px(9, 2, '#c8c8d0'); p.px(12, 1, '#d89a5a');
+        p.rect(3, 10, 3, 3, '#2b2a2e'); p.rect(10, 10, 3, 3, '#2b2a2e');
+      }),
+      st_rocks: make(16, 12, p => {
+        p.rect(1, 5, 14, 7, '#6f6a62'); p.rect(3, 2, 8, 4, '#7d776e'); p.rect(9, 4, 5, 3, '#857f75');
+        p.px(5, 4, '#b07a4a'); p.px(11, 6, '#c8c8d0'); p.rect(0, 11, 16, 1, '#3e3a34');
+      }),
+      st_ore: make(20, 20, p => {
+        p.rect(1, 4, 18, 16, '#5a554c'); p.rect(3, 1, 14, 4, '#6a645a'); p.rect(1, 18, 18, 2, '#3e3a34');
+        for (const [x, y] of [[4, 6], [12, 5], [8, 10], [14, 13], [5, 14], [10, 16]]) { p.rect(x, y, 2, 2, '#d89a5a'); p.px(x, y, '#ffd08a'); }
+        for (const [x, y] of [[7, 4], [15, 9], [3, 11]]) p.px(x, y, '#e8f0ff');
+        p.rect(16, 12, 1, 7, '#8a5f35'); p.rect(14, 11, 4, 2, '#9a9a95');
       }),
       // Törött kerítés: egy deszka kidőlt, mellette szerszám
       st_fence: make(26, 14, p => {

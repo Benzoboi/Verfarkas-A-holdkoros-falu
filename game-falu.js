@@ -20,6 +20,9 @@ const T = FALU.TILE;
 /** A szoba térképe (a gazda választja az előszobában). */
 // A falu világa: a térkép, annyi lakóházzal, ahányan játszanak (4–12).
 const WD = lobby => FALU.get(lobby.settings.map, lobby.settings.houses);
+// Középületek: templom, istálló, bánya — nincs gazdájuk, nem zárhatók, éjjel zárva.
+const PUBLIC_NAMES = { church: 'A templom', stable: 'Az istálló', mine: 'A bánya' };
+const isPublic = h => !!PUBLIC_NAMES[h.kind];
 const TICK_MS = 50;
 const MAX_MSG_PER_SEC = 40;
 const SAY_COOLDOWN_MS = 700;
@@ -663,9 +666,11 @@ const JOB_REACH = 22;
 
 function stationPos(lobby, id) {
   const W = WD(lobby);
-  if (id === 'bakery') return W.BAKERY;
+  if (id === 'bakery') return Object.assign({ area: 0 }, W.BAKERY);
   return W.STATIONS.find(st => st.id === id) || null;
 }
+/** A munkahely mellett állsz-e (ugyanabban a térben: kint, istállóban, bányában)? */
+const atStation = (a, pos, reach) => !!pos && (pos.area || 0) === a.area && Math.hypot(a.x - pos.x, a.y - pos.y) <= reach;
 const jobsOn = lobby => lobby.settings.jobs !== false;
 /** Akinek a munkája beszámít a falu haladásába (a farkas-csapat csak színleli). */
 const jobCounts = (lobby, pid) => FR.teamOf(roleOf(lobby, pid)) !== 'wolf';
@@ -738,9 +743,9 @@ function jobAction(lobby, a) {
     if (j.done) continue;
     const st = JOBS[j.key].steps[j.step];
     const pos = stationPos(lobby, st.at);
-    if (!pos || Math.hypot(a.x - pos.x, a.y - pos.y) > JOB_REACH) {
+    if (!atStation(a, pos, JOB_REACH)) {
       // A munka egy későbbi lépése van itt: megmondjuk, mi kell előbb.
-      const later = JOBS[j.key].steps.slice(j.step + 1).some(ls => { const lp = stationPos(lobby, ls.at); return lp && Math.hypot(a.x - lp.x, a.y - lp.y) <= JOB_REACH; });
+      const later = JOBS[j.key].steps.slice(j.step + 1).some(ls => atStation(a, stationPos(lobby, ls.at), JOB_REACH));
       if (later && !blocked) blocked = { label: 'Előbb: ' + st.label.toLowerCase() + (st.take ? ' ' + CARRY[st.take] : '') };
       continue;
     }
@@ -757,7 +762,7 @@ function doJob(lobby, a, act) {
   if (!j || j.done || j.step !== act.step) return;
   const def = JOBS[j.key], st = def.steps[j.step];
   const pos = stationPos(lobby, st.at);
-  if (!pos || Math.hypot(a.x - pos.x, a.y - pos.y) > JOB_REACH + 4) return;
+  if (!atStation(a, pos, JOB_REACH + 4)) return;
   if (st.need) { if (a.carry !== st.need) return; a.carry = null; }
   if (st.take) a.carry = st.take;
   j.step++;
@@ -1332,8 +1337,8 @@ function onDoor(lobby, a, ws, msg) {
   if (h.id === a.home || (game && game.broken.has(h.id)) || masonPartnerHome(lobby, a, h) || !a.alive) {
     return enterHome(lobby, a, h);
   }
-  if (h.kind === 'church') {
-    if (isNight(lobby)) toast(lobby, a.pid, 'A templom éjszakára zárva.');
+  if (isPublic(h)) {
+    if (isNight(lobby)) toast(lobby, a.pid, PUBLIC_NAMES[h.kind] + ' éjszakára zárva.');
     else enterHome(lobby, a, h);
     return;
   }
@@ -1589,7 +1594,7 @@ function homeAtFront(lobby, a) {
 function windowAtFront(lobby, a) {
   if (a.area !== 0) return null;
   for (const h of WD(lobby).HOMES) {
-    if (h.kind === 'church') continue;
+    if (isPublic(h)) continue;
     for (const w of h.windows) {
       if (Math.hypot(a.x - (w.x * T + 8), a.y - ((w.y + 1) * T + 7)) <= 12) return h;
     }
@@ -1644,7 +1649,7 @@ function actionsFor(lobby, a) {
       const prey = livingNear(lobby, a, 22, b => !isWolf(lobby, b.pid) && !b.dyingUntil);
       if (prey) return game.killUsed ? { label: 'Ma éjjel már ejtettetek áldozatot' } : { id: 'attack', label: 'Támadás!', target: prey.pid };
       const h = homeAtFront(lobby, a);
-      if (h && h.kind !== 'church' && !game.broken.has(h.id)) {
+      if (h && !isPublic(h) && !game.broken.has(h.id)) {
         if (guardOf(lobby, h.id)) return { label: 'A testőr őrzi ezt az ajtót' };
         return { id: 'break', label: 'Ajtót betörni', ms: breakTime(lobby, h.id), home: h.id };
       }
@@ -1660,7 +1665,7 @@ function actionsFor(lobby, a) {
     }
     if (night && outside && role === 'robber' && !game.robberUsed.has(a.pid)) {
       const h = homeAtFront(lobby, a);
-      if (h && h.id !== a.home && h.kind !== 'church' && !game.broken.has(h.id)) return { id: 'pick', label: 'Zárat feszíteni', ms: LOCKPICK_MS, home: h.id };
+      if (h && h.id !== a.home && !isPublic(h) && !game.broken.has(h.id)) return { id: 'pick', label: 'Zárat feszíteni', ms: LOCKPICK_MS, home: h.id };
     }
     if (night && !outside && role === 'robber' && !game.robberUsed.has(a.pid) && a.area - 1 !== a.home && roomSpot(lobby, a, ['c'], 22, 0)) {
       const owner = Object.values(lobby.g.avatars).find(b => b.alive && b.home === a.area - 1 && b !== a);
@@ -1680,7 +1685,7 @@ function actionsFor(lobby, a) {
     }
     // Munka: ha itt van teendőd, az elsőbbséget kap; a puszta „előbb ezt hozd” tipp csak a végén.
     let jobHint = null;
-    if (outside && phaseOf(lobby) === 'day') {
+    if (phaseOf(lobby) === 'day') {
       const job = jobAction(lobby, a);
       if (job && job.id) return job;
       jobHint = job;
@@ -1705,7 +1710,7 @@ function actionsFor(lobby, a) {
       const h = WD(lobby).HOMES[a.area - 1];
       const mx = h.mat.x * T + 8, my = h.mat.y * T + 8;
       const onMat = Math.floor(a.x / T) === h.mat.x && Math.floor(a.y / T) === h.mat.y;
-      if (!onMat && Math.hypot(a.x - mx, a.y - my) <= 24 && h.kind !== 'church') {
+      if (!onMat && Math.hypot(a.x - mx, a.y - my) <= 24 && !isPublic(h)) {
         const n = game.planks[h.id] || 0;
         // Deszkát csak az szegezhet, akinek van vágott fája.
         if (n < 3 && !(a.need && a.need.logs > 0)) return { label: 'Barikádhoz fa kell — vágj egyet egy fáról!' };

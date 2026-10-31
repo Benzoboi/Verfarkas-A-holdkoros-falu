@@ -83,6 +83,19 @@ jönnek a játékosok, és a főtérhez legközelebbi házak maradnak. Ezen fel�
 templom és egy főtér, így minden szerep ugyanúgy működik. A játék elején mindenki a saját háza ajtaja
 előtt kezd. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
 
+**Nappali munkák** (Among Us-szerűen). Minden faluban áll egy 🐄 **istálló** (piros pajta karámmal,
+szénával, tehenekkel) és egy ⛏️ **bánya** (tárna érctelérrel, csillével) — mindkettőbe be lehet menni —,
+kint pedig kovácsműhely, tyúkól, veteményes, vizeshordó és egy törött kerítés. Nappal mindenki 3 munkát
+kap (pl. szénát vinni a karámba, ércet bányászni és elvinni a kovácsnak, tojást vinni a péknek); a holmit
+kézben kell cipelni, és mindenki látja, ki mit visz. A következő lépés helye fölött sárga **!** jelez.
+A farkasok is kapnak munkát, de csak színlelik: a falu közös sávja tőlük nem telik. Ha a sáv aznap
+megtelik, mindenki kap egy nyomot a naplójába, és megtelik a lámpása; **3 teli nap után a falu nyer**
+(mindkettő kikapcsolható az előszobában).
+
+**Eszköztár.** A képernyő alján: a kosárban minden ételnek saját helye van (kattintásra azt eszed meg,
+jobb klikkel odaadod), a kulacs kortyokkal, a lámpás olajszinttel, a tűzifa számlálóval; házban a
+kandalló és a kamra is.
+
 **Telefonon** érintős vezérlés van (joystick, akciógombok); fektetve kényelmesebb: a felület ilyenkor
 kompakt, a szavazás középre kerül, a ⛶ gombbal teljes képernyőre válthatsz (Androidon fekvő helyzetbe
 is rögzíti).

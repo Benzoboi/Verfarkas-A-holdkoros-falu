@@ -868,6 +868,10 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     const { lobby: LJ, P: J } = setup(['Jani', 'Kati', 'Laci', 'Mari', 'Nóri']);
     const W = FALU.get(LJ.settings.map, LJ.settings.houses);
     ok(W.STATIONS.length === 8, 'a térképen mind a 8 munkahely megvan');
+    const stableH = W.HOMES.find(h => h.kind === 'stable'), mineH = W.HOMES.find(h => h.kind === 'mine');
+    ok(stableH && mineH, 'van istálló és bánya is (önálló épület)');
+    ok(W.STATIONS.find(st => st.id === 'pen').area === stableH.id + 1 && W.STATIONS.find(st => st.id === 'mine').area === mineH.id + 1, 'a karám az istállóban, az ér a bányában van');
+    ok(W.placeName(W.STATIONS.find(st => st.id === 'hay').x, W.STATIONS.find(st => st.id === 'hay').y) === 'az istállóban', 'a hely neve: „az istállóban”');
     say(J.Jani, { t: 'recommend' });
     say(J.Jani, { t: 'start' });
     setRoles(LJ, J, { Jani: 'werewolf', Kati: 'villager', Laci: 'villager', Mari: 'villager', Nóri: 'villager' });
@@ -889,7 +893,9 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
       at(J.Kati, steps[0]);
       await hold(J.Kati, 'E');
       ok(!!J.Kati.a.carry, 'felvette a holmit (' + J.Kati.a.carry + ')');
+      at(J.Laci, steps[0]); J.Laci.a.x += 6;   // Laci is ott áll (az istállóban)
       ok(LJ.g.avatars[J.Kati.id].carry && MI.snapshotFor(LJ, J.Laci.id).p.some(e => e[0] === J.Kati.id && e[7]), 'a többiek látják, mit visz a kezében');
+      scatter({ Laci: J.Laci });
     }
     at(J.Kati, steps[steps.length - 1]);
     await hold(J.Kati, 'E');

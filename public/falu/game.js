@@ -629,6 +629,8 @@
     // Templomtorony és díszek a házakon (kémény, virágláda / koszorú / pókháló — térképenként)
     const theme = F.MAP.theme || {};
     this.textures.addCanvas('tower', ART.towerTexture(theme));
+    const stt = ART.stationTextures();
+    for (const k of Object.keys(stt)) this.textures.addCanvas(k, stt[k]);
     const deco = ART.decorTextures();
     for (const k of Object.keys(deco)) this.textures.addCanvas(k, deco[k]);
     for (const h of F.HOMES) {
@@ -636,6 +638,8 @@
         this.add.image(h.door.x * T + 8, h.door.y * T - 8, 'tower').setOrigin(0.5, 1).setDepth(h.door.y * T);
         continue;
       }
+      if (h.kind === 'mine') this.add.image((h.door.x + 2) * T + 4, (h.door.y + 1) * T + 6, 'st_cart').setOrigin(0.5, 1).setDepth((h.door.y + 1) * T + 6);
+      if (F.PUBLIC_KINDS.has(h.kind)) continue;   // istálló, bánya: nincs kémény, virágláda
       const [chx, chy] = h.chimney || [(h.door.x + 1) * T + 6, (h.door.y - 2) * T + 2];
       this.add.image(chx, chy + 7, theme.roofSnow ? 'chimneySnow' : 'chimney').setOrigin(0.5, 1).setDepth(0.8);
       if (theme.lights) this.add.image(h.door.x * T + 8, h.door.y * T + 6, 'wreath').setDepth(0.8);
@@ -673,9 +677,11 @@
       .setOrigin(0).setAngle(i === 1 ? -10 : i === 2 ? 10 : 0).setDepth(0.7).setVisible(false)));
 
     // Nappali munkahelyek (karám, bánya, kovács…) és a saját teendőid jelölői
-    const stt = ART.stationTextures();
-    for (const k of Object.keys(stt)) this.textures.addCanvas(k, stt[k]);
-    for (const st of F.STATIONS) this.add.image(st.x, (st.ty + 1) * T + 1, 'st_' + st.kind).setOrigin(0.5, 1).setDepth((st.ty + 1) * T);
+    for (const st of F.STATIONS) {
+      const key = st.kind === 'mine' && st.area ? 'st_ore' : 'st_' + st.kind;   // bent a bányában érctelér
+      this.add.image(st.x, (st.ty + 1) * T + 1, key).setOrigin(0.5, 1).setDepth((st.ty + 1) * T);
+    }
+    for (const pr of F.PROPS) this.add.image(pr.x, (pr.ty + 1) * T + 1, pr.key).setOrigin(0.5, 1).setDepth((pr.ty + 1) * T);
     this.jobMarks = [];
     drawJobMarks(this);
 
@@ -745,12 +751,12 @@
       if (j.done) continue;
       const at = j.steps[j.step] && j.steps[j.step].at;
       const pos = at === 'bakery' ? F.BAKERY : F.STATIONS.find(st => st.id === at);
-      if (pos) spots.set(at, at === 'bakery' ? [pos.x, pos.y - 16] : [pos.x, pos.ty * T - 6]);
+      if (pos) spots.set(at, at === 'bakery' ? [pos.x, pos.y - 16, 0] : [pos.x, pos.ty * T - 6, pos.area || 0]);
     }
-    for (const [x, y] of spots.values()) {
+    for (const [x, y, area] of spots.values()) {
       const m = sc.add.text(x, y, '!', { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#ffd84a', stroke: '#0a0912', strokeThickness: 3 })
         .setOrigin(0.5, 1).setResolution(4).setDepth(100002).setVisible(false);
-      m.baseY = y;
+      m.baseY = y; m.area = area;
       sc.jobMarks.push(m);
     }
   }
@@ -1132,8 +1138,8 @@
     this.inPlanks.forEach((list, i) => list.forEach((p, j) => p.setVisible(!S.broken.has(i) && j < (S.planks[i] || 0))));
     const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0;
     this.taskMarks.forEach(m => m.setVisible(showTasks));
-    const showJobs = S.clock && S.clock.phase === 'day' && S.alive && S.phase === 'play' && vp.area === 0;
-    this.jobMarks.forEach(m => m.setVisible(showJobs).setY(m.baseY + Math.sin(time / 260) * 1.5));
+    const showJobs = S.clock && S.clock.phase === 'day' && S.alive && S.phase === 'play';
+    this.jobMarks.forEach(m => m.setVisible(showJobs && m.area === vp.area).setY(m.baseY + Math.sin(time / 260) * 1.5));
     this.eyeMarks.forEach((m, i) => m.setVisible(S.eyes.includes(i) && vp.area === 0));
     if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0);
 
