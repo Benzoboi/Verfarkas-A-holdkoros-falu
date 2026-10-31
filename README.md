@@ -81,7 +81,15 @@ szerpentinnel; a sziklák eltakarják a kilátást). Mindenhol 12 lakóház, egy
 főtér van, így minden szerep ugyanúgy működik. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
 
 **Hangok és látvány.** Harang, bagoly és tücskök, madárcsicsergés, dörömbölés, sikoly, üvöltés —
-mind kódból generálva, irány és távolság szerint (🔊 gombbal némítható). Akasztófa a főtéren,
+mind kódból generálva, irány és távolság szerint (🔊 gombbal némítható). A lépteknek is hangja van
+a talaj szerint (fű, földút, kő, fapadló, hó, homok; a farkas tompán dobban), és szinte minden
+cselekvés szól: lámpás, csapda, leselkedés, lövés, elalvás, figyelmeztetés, győzelem / vereség.
+
+**Zene.** Térképenként saját, kódból komponált zene (🎵 gombbal kapcsolható): a nyári faluban furulya
+és pengetős, télen csengettyűk, karácsonykor zenedoboz és szánkócsengő, halloweenkor orgona,
+a strandon marimba és konga, a hegyekben kürt és mély bordúnzúgás. Nappal nyugodt, a szavazáskor dobok
+szólnak, éjjel mollra vált, lüktető basszussal és szívdobbanással — és egyre feszültebb, minél
+mélyebb az éj (telihold, vihar és haldoklás még rá is tesz). Akasztófa a főtéren,
 vér, füst, szilánkok, szentjánosbogarak, lepkék, kéményfüst és szavazási nyilak.
 
 Teszteléshez a napszakok rövidíthetők: `FALU_DAY_SEC=20 FALU_NIGHT_SEC=30 FALU_VOTE_SEC=15 node server.js`.
@@ -93,7 +101,8 @@ falu-needs.js        túlélés: éhség, víz, meleg (tűzifa), lámpásolaj, h
 ws-lite.js           függőség nélküli WebSocket a valós idejű mozgáshoz
 persist.js           a szobák mentése és visszatöltése (mindkét játékmódhoz)
 public/falu/         a kliens: térkép (world.js), szerepek (roles-falu.js), grafika (art.js),
-                     hangok (sound.js), effektek (fx.js), panelek (ui.js), játék (game.js)
+                     hangok (sound.js), zene (music.js), effektek (fx.js), panelek (ui.js),
+                     játék (game.js)
 public/falu/vendor/  Phaser 3 (MIT), helyben kiszolgálva
 tests/falu-sim.js    a teljes játékmenet, minden szerep és a túlélés szimulációs tesztje
 ```

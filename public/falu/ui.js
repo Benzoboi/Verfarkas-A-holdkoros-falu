@@ -447,6 +447,10 @@
     const soundLabel = () => { $('soundBtn').textContent = window.FALU_SOUND.isOn() ? '🔊' : '🔇'; };
     $('soundBtn').onclick = () => { window.FALU_SOUND.toggle(); soundLabel(); $('soundBtn').blur(); };
     soundLabel();
+    const musicLabel = () => { $('musicBtn').textContent = window.FALU_MUSIC.isOn() ? '🎵' : '🔕'; $('musicBtn').style.opacity = window.FALU_SOUND.isOn() ? '' : '0.5'; };
+    $('musicBtn').onclick = () => { window.FALU_MUSIC.toggle(); musicLabel(); $('musicBtn').blur(); };
+    $('soundBtn').addEventListener('click', musicLabel);
+    musicLabel();
     $('ovClose').onclick = () => { $('overPanel').hidden = true; };
 
     function closeTransient() {

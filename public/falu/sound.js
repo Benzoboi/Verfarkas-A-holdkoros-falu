@@ -257,6 +257,41 @@
       burst(t + 0.4, 1.6, out, { freq: 90, peak: 0.6, a: 0.2 });
     },
     fanfare({ t, out }) { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('square', f, t + i * 0.12, 0.12, out, 0.08)); },
+    /* ---- lépések: a talaj szerint ---- */
+    step_grass({ t, out }) { burst(t, 0.05, out, { freq: 380, peak: 0.16 }); },
+    step_dirt({ t, out }) { burst(t, 0.045, out, { type: 'bandpass', freq: 900, q: 1.2, peak: 0.16 }); burst(t + 0.01, 0.02, out, { type: 'highpass', freq: 3500, peak: 0.05 }); },
+    step_stone({ t, out }) { tone('triangle', 260 + Math.random() * 60, t, 0.025, out, 0.1, 0.002); burst(t, 0.025, out, { type: 'bandpass', freq: 2200, q: 2, peak: 0.1 }); },
+    step_snow({ t, out }) { burst(t, 0.09, out, { type: 'bandpass', freq: 1400, endFreq: 2600, q: 2.5, peak: 0.2 }); },
+    step_sand({ t, out }) { burst(t, 0.07, out, { freq: 700, peak: 0.08, a: 0.01 }); },
+    step_wood({ t, out }) { tone('triangle', 170 + Math.random() * 30, t, 0.05, out, 0.18, 0.002, 120); burst(t, 0.03, out, { type: 'bandpass', freq: 800, peak: 0.08 }); },
+    step_wolf({ t, out }) { tone('sine', 75, t, 0.07, out, 0.35, 0.003, 50); burst(t, 0.05, out, { freq: 300, peak: 0.12 }); },
+
+    /* ---- egyéb effektek ---- */
+    blip({ t, out }) { tone('sine', 620 + Math.random() * 120, t, 0.05, out, 0.06, 0.003); },
+    click({ t, out }) { tone('square', 900, t, 0.015, out, 0.04, 0.001); },
+    shot({ t, out }) { burst(t, 0.06, out, { type: 'highpass', freq: 1200, peak: 0.9 }); burst(t, 0.8, out, { freq: 300, peak: 0.7, a: 0.005 }); tone('sine', 90, t, 0.25, out, 0.6, 0.002, 40); },
+    witchAlert({ t, out }) {
+      const o = ac.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(220, t + 1.2);
+      vibrato(o, t, 6, 12, 1.3);
+      const g = ac.createGain(); env(g, t, 0.2, 1, 0.18); o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.3);
+      tone('sine', 495, t + 0.1, 0.9, out, 0.08, 0.2, 330);
+    },
+    gasp({ t, out }) { burst(t, 0.25, out, { type: 'bandpass', freq: 1800, endFreq: 900, q: 1.5, peak: 0.25, a: 0.02 }); },
+    sleep({ t, out }) { burst(t, 0.9, out, { type: 'bandpass', freq: 700, endFreq: 400, q: 1, peak: 0.12, a: 0.3 }); },
+    whoosh({ t, out }) { burst(t, 0.35, out, { type: 'bandpass', freq: 400, endFreq: 3000, q: 1, peak: 0.25, a: 0.1 }); },
+    victory({ t, out }) { [523, 659, 784, 1047, 1047, 1319].forEach((f, i) => tone('triangle', f, t + i * 0.13, i === 5 ? 0.6 : 0.14, out, 0.16)); },
+    defeat({ t, out }) { [392, 349, 311, 262].forEach((f, i) => tone('triangle', f, t + i * 0.28, 0.35, out, 0.14, 0.02)); },
+    creak({ t, out }) {
+      const o = ac.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(140, t); o.frequency.linearRampToValueAtTime(220, t + 0.25); o.frequency.linearRampToValueAtTime(160, t + 0.5);
+      const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 6;
+      const g = ac.createGain(); env(g, t, 0.05, 0.5, 0.12); o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + 0.6);
+    },
+    lantern({ t, out }) { tone('square', 1400, t, 0.02, out, 0.05, 0.001); burst(t + 0.03, 0.25, out, { type: 'bandpass', freq: 1200, q: 0.8, peak: 0.1, a: 0.05 }); },
+    setTrap({ t, out }) { tone('square', 700, t, 0.03, out, 0.08, 0.001); tone('square', 520, t + 0.08, 0.04, out, 0.1, 0.001); },
+    ghost({ t, out }) { tone('sine', 660, t, 1.6, out, 0.07, 0.4, 330); tone('sine', 667, t, 1.6, out, 0.06, 0.4, 336); },
+    warn({ t, out }) { tone('triangle', 440, t, 0.1, out, 0.1); tone('triangle', 349, t + 0.14, 0.18, out, 0.1); },
     ping({ t, out }) { tone('sine', 988, t, 0.12, out, 0.18, 0.005); tone('sine', 1319, t + 0.1, 0.18, out, 0.16, 0.005); },
     alarm({ t, out }) { for (let i = 0; i < 3; i++) tone('square', i % 2 ? 660 : 880, t + i * 0.14, 0.1, out, 0.07, 0.005); },
     hit({ t, out }) {
@@ -304,5 +339,8 @@
     return enabled;
   }
 
-  root.FALU_SOUND = { play, toggle, isOn: () => enabled };
+  /** A közös hangkörnyezet (a zenének). peek: ne hozza létre, ha még nincs. */
+  function context(peek) { return peek ? ac : enabled ? audio() : null; }
+
+  root.FALU_SOUND = { play, toggle, isOn: () => enabled, context };
 })(typeof self !== 'undefined' ? self : this);

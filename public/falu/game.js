@@ -19,6 +19,7 @@
 
   const $ = id => document.getElementById(id);
   const SND = window.FALU_SOUND;
+  const MUS = window.FALU_MUSIC;
   let FX = null;
 
   let session = loadSession();
@@ -152,6 +153,7 @@
     if (e.code === 'KeyE' || e.code === 'KeyR') sendMsg({ t: 'act', k: e.code === 'KeyE' ? 'E' : 'R', on: false });
   });
   window.addEventListener('blur', releaseKeys);
+  document.addEventListener('click', e => { if (e.target.closest('button')) SND.play('click'); });
 
   /* -------------------------------------------- érintőképernyős vezérlés */
 
@@ -316,6 +318,7 @@
         S.alive = true; S.dying = 0;
         UI.onStarted();
         SND.play('toll');
+        setTimeout(() => SND.play('whoosh'), 300);
         break;
       case 'reset':
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
@@ -351,7 +354,19 @@
       }
       case 'doors': S.broken = new Set(m.broken); S.planks = m.planks; break;
       case 'lamps': S.lampsOut = new Set(m.out); break;
-      case 'needs': S.needs = m; UI.onNeeds(m); break;
+      case 'needs': {
+        const wasAsleep = S.needs && S.needs.sleeping;
+        const was = S.needs || {};
+        S.needs = m; UI.onNeeds(m);
+        if (m.sleeping && !wasAsleep) SND.play('sleep');
+        if (!m.sleeping && wasAsleep) SND.play('gasp');
+        if (m.on && was.on) {
+          if (m.lantern !== was.lantern) SND.play('lantern');
+          // Figyelmeztetés, amikor egy szükséglet a vészes szint alá esik
+          for (const k of ['h', 'w', 'c']) if (m[k] < 20 && was[k] >= 20) { SND.play('warn'); break; }
+        }
+        break;
+      }
       case 'fires': S.fires = new Set(m.h); break;
       case 'fish': {
         if (m.dir != null) me.dir = m.dir;
@@ -367,7 +382,7 @@
       }
       case 'prints': S.prints = m.list; drawPrints(); break;
       case 'corpses': S.corpses = m.list; drawCorpses(); break;
-      case 'traps': S.traps = m.list; drawTraps(); break;
+      case 'traps': if (S.traps && m.list.length > S.traps.length) SND.play('setTrap'); S.traps = m.list; drawTraps(); break;
       case 'votes':
         if (S.myId && m.v[S.myId] !== S.votes[S.myId]) SND.play('tick');
         S.votes = m.v; UI.onVotes();
@@ -378,7 +393,7 @@
         S.hold = m.end ? null : { label: m.label, ms: m.ms, start: performance.now() };
         UI.onHold(S.hold);
         break;
-      case 'peek': S.peek = m.on; camKey = ''; break;
+      case 'peek': if (m.on && !S.peek) SND.play('creak'); S.peek = m.on; camKey = ''; break;
       case 'noise': {
         logLine(null, m.text + ' ' + m.place + '!', 'noise');
         toast(m.text + ' ' + m.place + '!');
@@ -389,14 +404,15 @@
       }
       case 'clue': UI.onClue(m); if (!m.old) SND.play('chime'); break;
       case 'dying': S.dying = m.until; UI.onDying(m.until); break;
-      case 'dead': S.alive = false; S.dying = 0; UI.onDead(); break;
+      case 'dead': S.alive = false; S.dying = 0; UI.onDead(); SND.play('ghost'); break;
       case 'death':
         logLine(null, '☠️ ' + m.text + ' Szerepe: ' + m.role, 'death');
         toast('☠️ ' + m.text);
-        if (m.cause !== 'vote') SND.play('toll');
+        if (m.cause === 'hunter') SND.play('shot');
+        else if (m.cause !== 'vote') SND.play('toll');
         break;
-      case 'alert': S.alert = m; UI.onAlert(m); break;
-      case 'shoot': UI.onShoot(m); break;
+      case 'alert': S.alert = m; UI.onAlert(m); SND.play('witchAlert'); break;
+      case 'shoot': UI.onShoot(m); SND.play('alarm'); break;
       case 'ping': {
         const L = listener();
         if (FX && m.area === L.area) FX.ping(m, { 1: 0xff5a4a, 2: 0x6ee7d0, 3: 0xffcf4a, 4: 0xff7ab8 }[m.k] || 0xffffff);
@@ -404,13 +420,19 @@
         logLine(m.name, m.emoji + ' ' + m.text + (m.target ? ' — ' + m.target : '') + ' (' + m.place + ')', 'ping');
         break;
       }
-      case 'over': UI.onOver(m); break;
+      case 'over': {
+        UI.onOver(m);
+        const mine = m.roles.find(r => r.id === S.myId);
+        SND.play(mine && mine.won ? 'victory' : 'defeat');
+        break;
+      }
       case 'say': {
         const e = ents.get(m.id);
         const p = S.roster.find(x => x.id === m.id);
         const name = (p ? p.name : '???') + (m.ch ? ' (' + m.ch + ')' : '');
         logLine(name, m.text, m.ch ? 'ch' : '');
         if (e && !m.ch) showBubble(e, m.text);
+        if (m.id !== S.myId) SND.play('blip');
         break;
       }
     }
@@ -767,6 +789,21 @@
     return 0;
   }
 
+  /** Mit szóljon a zene: térkép, napszak és feszültség (az éj vége felé, teliholdkor, haldokolva nő). */
+  function musicState(t) {
+    const out = { map: F.MAP.key, mode: 'off', tension: 0, event: S.event && S.event.key };
+    if (S.phase === 'lobby') out.mode = 'lobby';
+    else if (S.phase === 'play' && S.clock) {
+      const c = S.clock;
+      if (c.phase === 'night') {
+        const prog = c.end > c.start ? Math.max(0, Math.min(1, (t - c.start) / (c.end - c.start))) : 0.5;
+        out.mode = 'night';
+        out.tension = Math.min(1, 0.3 + prog * 0.45 + (out.event === 'moon' ? 0.15 : 0) + (out.event === 'storm' ? 0.1 : 0) + (S.dying ? 0.4 : 0));
+      } else out.mode = c.phase === 'vote' ? 'vote' : 'day';
+    }
+    return out;
+  }
+
   const myRole = () => (S.role ? S.role.role : null);
 
   /** A saját fénykör mérete: farkas, éjjeli bagoly, leselkedő kislány messzebbre lát. */
@@ -783,6 +820,19 @@
   const LIGHT_R = { 'light-big': 110, 'light-me': 64, 'light-small': 38 };
 
   function listener() { return viewPoint(); }
+
+  /** Melyik lépéshang illik ide: a talaj és a térkép szerint. */
+  function stepSound(e) {
+    if (e.flags & 1) return 'step_wolf';
+    const c = F.tileAt(Math.floor(e.x / T), Math.floor(e.y / T));
+    if (c === '#' || c === 'P' || c === 'M') return 'step_wood';
+    if (c === '=') return 'step_stone';
+    if (c === '_') return 'step_sand';
+    const g = F.MAP.theme.ground;
+    if (g === 'snow') return 'step_snow';
+    if (c === ':') return 'step_dirt';
+    return 'step_grass';
+  }
 
   function viewPoint() {
     if (S.peek && area > 0) {
@@ -941,8 +991,21 @@
     const knowsWolves = S.role && S.role.mates && (myRole() === 'werewolf' || myRole() === 'minion');
 
     const k = Math.min(1, dt * 14);
+    let steps = 0;
     for (const [id, e] of ents) {
       if (!e.sprite) continue;
+      // Lépések hangja: a talaj szerint (fű, út, kő, hó, homok, fa); a farkasé tompa dobbanás.
+      if (e.moving && (id === S.myId ? me.ready : e.seen) && !(e.flags & (2 | 128 | 2048))) {
+        const ph = Math.floor((time + (id.length * 37)) / 260) % 2;
+        if (e.stepPh !== ph) {
+          e.stepPh = ph;
+          const d = Math.hypot(e.x - me.x, e.y - me.y);
+          if (d < 9 * T && steps < 4 && !(e.flags & 4)) {
+            steps++;
+            SND.play(stepSound(e), { dx: e.x - me.x, dy: e.y - me.y, range: 9 * T, vol: id === S.myId ? 0.7 : 0.55 });
+          }
+        }
+      }
       if (id !== S.myId) {
         if (Math.hypot(e.tx - e.x, e.ty - e.y) > 64) { e.x = e.tx; e.y = e.ty; }
         else { e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; }
@@ -1026,6 +1089,7 @@
       rest: S.needs.sleepOn && S.alive && !S.needs.sleeping ? S.needs.r : 100, me: vp
     });
     FX.drawVotes(S.votes, ents, S.clock && S.clock.phase === 'vote' && vp.area === 0);
+    MUS.update(musicState(t));
     UI.frame(t, area);
     if (lastArea !== area) {
       if (lastArea !== null && lastArea >= 0 && area >= 0) SND.play('door');
