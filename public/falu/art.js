@@ -760,10 +760,46 @@
     p.rect(1, 3, 14, 1, '#8a8a85');
     for (let y = 5; y < 15; y += 3) p.rect(1, y, 14, 1, '#5a5a55');
     p.rect(4, 7, 8, 9, '#1a1310');
-    p.rect(5, 12, 6, 3, '#f2a03a');
-    p.rect(6, 10, 4, 3, '#f7d36b');
-    p.px(7, 9, '#fff1c2');
+    p.rect(4, 7, 8, 1, '#0e0a08');
+    // hamu és két keresztbe tett hasáb (a láng fölötte animált sprite)
     p.rect(4, 15, 8, 1, '#3b2a1c');
+    p.rect(5, 14, 6, 1, '#5e4127'); p.rect(4, 13, 3, 1, '#6b4a2b'); p.rect(9, 13, 3, 1, '#6b4a2b');
+    p.px(6, 14, '#8a5f35'); p.px(9, 14, '#8a5f35');
+  }
+
+  /** A kandalló lángja: 6 kockás animáció (8×9 képpont kockánként), alul parázzsal. */
+  function flameSheet() {
+    const FW = 8, FH = 9, N = 6;
+    const c = document.createElement('canvas');
+    c.width = FW * N; c.height = FH * 2;   // 2. sor: kialvóban lévő parázs
+    const ctx = c.getContext('2d');
+    const put = (x, y, col) => { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); };
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let f = 0; f < N; f++) {
+      const ox = f * FW;
+      for (let x = 0; x < FW; x++) {
+        const mid = 1 - Math.abs(x - 3.5) / 4.2;                       // középen magasabb
+        const wave = 0.72 + 0.28 * Math.sin(f * 1.05 + x * 1.3) + (rnd() - 0.5) * 0.25;
+        const h = Math.max(1, Math.round(FH * mid * wave));
+        for (let k = 0; k < h; k++) {
+          const y = FH - 1 - k, rel = k / h;
+          const core = mid > 0.55 && rel < 0.55;
+          const col = rel > 0.85 ? '#ffe9a0' : core ? (rel < 0.25 ? '#fff6d0' : '#f7d36b') : rel < 0.35 ? '#c0401f' : '#f2803a';
+          put(ox + x, y, col);
+        }
+      }
+      // felszálló szikra
+      const sx = 1 + Math.floor(rnd() * 6), sy = Math.floor(rnd() * 3);
+      put(ox + sx, sy, '#ffd36b');
+      // parázs (2. sor)
+      for (let x = 1; x < FW - 1; x++) {
+        const glow = 0.5 + 0.5 * Math.sin(f * 1.1 + x * 2.1);
+        put(ox + x, FH * 2 - 1, glow > 0.6 ? '#f2803a' : '#8a2a14');
+        if (glow > 0.8) put(ox + x, FH * 2 - 2, '#c0401f');
+      }
+    }
+    return { canvas: c, fw: FW, fh: FH, frames: N };
   }
 
   function bedHead(p, v) {
@@ -1400,6 +1436,7 @@
   }
 
   root.FALU_ART = {
+    flameSheet,
     T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES
   };

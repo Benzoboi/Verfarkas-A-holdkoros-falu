@@ -236,6 +236,12 @@
       burst(t, 0.08, out, { type: 'bandpass', freq: 900, peak: 0.9 });
       tone('triangle', 180, t, 0.12, out, 0.5, 0.002, 90);
     },
+    // a kandallóban pattogó fa
+    crackle({ t, out }) {
+      const n = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) burst(t + Math.random() * 0.25, 0.012, out, { type: 'highpass', freq: 2500 + Math.random() * 2500, peak: 0.08 + Math.random() * 0.1 });
+      burst(t, 0.4, out, { type: 'lowpass', freq: 500, peak: 0.03, a: 0.1 });
+    },
     fire({ t, out }) {
       burst(t, 0.9, out, { freq: 500, peak: 0.25, a: 0.2 });
       for (let i = 0; i < 10; i++) burst(t + Math.random() * 0.9, 0.02, out, { type: 'highpass', freq: 4000, peak: 0.3 });

@@ -582,7 +582,7 @@
       for (let y = h.room.y0; y <= h.room.y1; y++) {
         for (let x = h.room.x0; x <= h.room.x1; x++) {
           const c = F.tileAt(x, y);
-          if (c === 't' || c === 'f' || c === 'u' || c === 'a') list.push([x * T + T / 2, y * T + (c === 'f' ? 12 : 4)]);
+          if (c === 't' || c === 'f' || c === 'u' || c === 'a') list.push([x * T + T / 2, y * T + (c === 'f' ? 12 : 4), c]);
         }
       }
     }
@@ -605,6 +605,7 @@
     this.textures.addCanvas('light-lamp', ART.lightTexture(52, 0.95));
     this.textures.addCanvas('light-win', ART.lightTexture(26, 0.75));
     this.textures.addCanvas('light-candle', ART.lightTexture(56, 1));
+    this.candleLight = this.make.image({ key: 'light-candle', add: false }).setOrigin(0.5);
     this.textures.addCanvas('glow', ART.glowTexture(24, '255,196,90'));
     const props = ART.propTextures();
     for (const k of Object.keys(props)) this.textures.addCanvas(k, props[k]);
@@ -631,6 +632,26 @@
       for (const w of h.windows) {
         if (theme.ground === 'autumn') this.add.image(w.x * T + 4, w.y * T + 4, 'cobweb').setOrigin(0).setDepth(0.8);
         else if (theme.ground !== 'snow') this.add.image(w.x * T + 8, w.y * T + 12, 'flowerbox').setOrigin(0.5, 0).setDepth(0.8);
+      }
+    }
+    // A kandallók lángja: animált sprite, fölötte meleg fény; kialudt tűznél parázs.
+    const fl = ART.flameSheet();
+    const ftex = this.textures.addCanvas('flame', fl.canvas);
+    for (let i = 0; i < fl.frames; i++) { ftex.add(i, 0, i * fl.fw, 0, fl.fw, fl.fh); ftex.add('e' + i, 0, i * fl.fw, fl.fh, fl.fw, fl.fh); }
+    if (!this.anims.exists('flame')) {
+      this.anims.create({ key: 'flame', frames: Array.from({ length: fl.frames }, (_, i) => ({ key: 'flame', frame: i })), frameRate: 10, repeat: -1 });
+      this.anims.create({ key: 'embers', frames: Array.from({ length: fl.frames }, (_, i) => ({ key: 'flame', frame: 'e' + i })), frameRate: 3, repeat: -1 });
+    }
+    this.hearths = [];
+    for (const h of F.HOMES) {
+      for (let y = h.room.y0; y <= h.room.y1; y++) for (let x = h.room.x0; x <= h.room.x1; x++) {
+        if (F.tileAt(x, y) !== 'f') continue;
+        const fx = x * T + 8, fy = y * T + 15;
+        const spr = this.add.sprite(fx, fy, 'flame', 0).setOrigin(0.5, 1).setDepth(y * T + T);
+        spr.play({ key: 'flame', startFrame: Math.floor(Math.random() * fl.frames) });
+        spr.anims.timeScale = 0.85 + Math.random() * 0.3;
+        const glow = this.add.image(fx, fy + 6, 'glow').setBlendMode('ADD').setDepth(50001).setVisible(false);
+        this.hearths.push({ home: h.id, x: fx, y: fy, spr, glow, burning: null, nextSpark: 0, nextCrackle: 0 });
       }
     }
     this.pumpkinGlow = F.GLOWS.map(([x, y]) => this.add.image(x, y, 'glow').setScale(0.9).setDepth(50001).setBlendMode('ADD').setVisible(false));
@@ -863,6 +884,31 @@
     return { x: me.x, y: me.y, area };
   }
 
+  /** Kandallók: ég-e (ha a tűzifa számít, a szerver mondja meg), lobogó fény, szikrák, pattogás. */
+  function updateHearths(sc, time, level, vp) {
+    const known = S.needs.on && S.needs.all !== false && S.fires;
+    for (const hh of sc.hearths) {
+      const burning = !known || S.fires.has(hh.home);
+      if (burning !== hh.burning) { hh.burning = burning; hh.spr.play(burning ? 'flame' : 'embers', true); }
+      const here = vp.area === hh.home + 1;
+      const flick = 0.8 + 0.12 * Math.sin(time / 90 + hh.x) + 0.08 * Math.sin(time / 37 + hh.y);
+      hh.glow.setVisible(here)
+        .setAlpha((burning ? 0.1 + 0.55 * level : 0.05 + 0.15 * level) * flick)
+        .setScale(burning ? 0.85 + 0.15 * flick : 0.5);
+      if (!here || !burning) continue;
+      if (time > hh.nextSpark) {
+        hh.nextSpark = time + 160 + Math.random() * 480;
+        const sp = sc.add.image(hh.x + (Math.random() - 0.5) * 5, hh.y - 6, 'dot').setScale(0.5).setTint(Math.random() < 0.5 ? 0xffd36b : 0xf2803a)
+          .setBlendMode('ADD').setDepth(50002);
+        sc.tweens.add({ targets: sp, y: sp.y - 9 - Math.random() * 8, x: sp.x + (Math.random() - 0.5) * 6, alpha: 0, duration: 600 + Math.random() * 600, onComplete: () => sp.destroy() });
+      }
+      if (time > hh.nextCrackle) {
+        hh.nextCrackle = time + 700 + Math.random() * 2200;
+        SND.play('crackle', { dx: hh.x - vp.x, dy: hh.y - vp.y, range: 180, vol: 0.8 });
+      }
+    }
+  }
+
   function drawDarkness(sc, level) {
     const rt = sc.dark;
     rt.clear();
@@ -876,7 +922,14 @@
       rt.erase(sc.roomCut, x, y);
       if (level > 0.01) {
         rt.fill(NIGHT_COLOR, INDOOR_DARK * level, x, y, w, hh);
-        for (const [lx, ly] of INDOOR_LIGHTS[h.id]) rt.erase('light-candle', lx - 56, ly - 56);
+        // Lobogó fények: a kandallóé erősen, a gyertyáké finoman; kialudt tűznél csak a parázs dereng.
+        const now = performance.now();
+        const hearth = sc.hearths && sc.hearths.find(hh => hh.home === h.id);
+        for (const [lx, ly, c] of INDOOR_LIGHTS[h.id]) {
+          let k = 1 + 0.03 * Math.sin(now / 130 + lx);
+          if (c === 'f') k = hearth && !hearth.burning ? 0.55 : 1 + 0.07 * Math.sin(now / 85 + lx) + 0.05 * Math.sin(now / 37 + ly);
+          rt.erase(sc.candleLight.setScale(k), lx, ly);
+        }
       }
       return;
     }
@@ -1078,7 +1131,9 @@
       wg.glass.setVisible(on);
       wg.glow.setVisible(on && vp.area === 0).setAlpha(level);
     }
-    this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i)).setAlpha(level * 0.8));
+    this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i))
+      .setAlpha(level * 0.8 * (0.88 + 0.08 * Math.sin(time / 110 + g.x) + 0.04 * Math.sin(time / 43 + g.y))));
+    updateHearths(this, time, level, vp);
     this.pumpkinGlow.forEach(g => g.setVisible(level > 0.15 && vp.area === 0 && !(S.event && S.event.key === 'storm')).setAlpha(level * (0.6 + 0.2 * Math.sin(time / 180 + g.x))));
     this.doorFx.forEach((fx, i) => {
       const broken = S.broken.has(i), n = S.planks[i] || 0;
