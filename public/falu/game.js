@@ -600,7 +600,13 @@
 
     this.textures.addCanvas('light-me', ART.lightTexture(64, 1));
     this.textures.addCanvas('light-small', ART.lightTexture(38, 1));
-    this.textures.addCanvas('light-lantern', ART.lightTexture(44, 0.9));
+    this.textures.addCanvas('light-lantern', ART.lightTexture(58, 0.9));
+    this.textures.addCanvas('light-lantern-me', ART.lightTexture(96, 1));
+    // A saját fénykör képként (így lobogtatható); a lámpás széle meleg sárgán dereng.
+    this.lightImgs = {};
+    for (const k of ['light-big', 'light-me', 'light-small', 'light-lantern-me']) this.lightImgs[k] = this.make.image({ key: k, add: false }).setOrigin(0.5);
+    this.textures.addCanvas('lantern-glow', ART.lightTexture(96, 1));
+    this.lanternGlow = this.add.image(0, 0, 'lantern-glow').setTint(0xffb050).setBlendMode('ADD').setDepth(50001).setVisible(false);
     this.textures.addCanvas('light-big', ART.lightTexture(110, 1));
     this.textures.addCanvas('light-lamp', ART.lightTexture(52, 0.95));
     this.textures.addCanvas('light-win', ART.lightTexture(26, 0.75));
@@ -857,9 +863,9 @@
     const lantern = !S.needs.on || (S.needs.lantern && S.needs.o > 0);
     const fog = (F.MAP.fogMul && F.MAP.fogMul < 1) || (S.event && (S.event.key === 'storm' || S.event.key === 'fog'));
     if (myRole() === 'insomniac') return lantern ? (fog ? 'light-me' : 'light-big') : 'light-me';
-    return lantern && !fog ? 'light-me' : 'light-small';
+    if (S.event && S.event.key === 'storm') return 'light-small';   // viharban a lámpás sem segít
+    return lantern ? (fog ? 'light-me' : 'light-lantern-me') : 'light-small';
   }
-  const LIGHT_R = { 'light-big': 110, 'light-me': 64, 'light-small': 38 };
 
   function listener() { return viewPoint(); }
 
@@ -950,10 +956,11 @@
     if (ev === 'fog') { color = 0x2a2e36; }
     rt.fill(color, dark, 0, 0, F.MAIN_W * T, F.H * T);
     const key = myLight();
-    const r = LIGHT_R[key];
-    rt.erase(key, vp.x - r, vp.y - r - 6);
+    const now = performance.now();
+    const flick = key === 'light-lantern-me' ? 1 + 0.025 * Math.sin(now / 120) + 0.015 * Math.sin(now / 47) : 1;
+    rt.erase(sc.lightImgs[key].setScale(flick), vp.x, vp.y - 6);
     // A többiek lámpása is világít.
-    for (const e of ents.values()) if (e.seen && (e.flags & 256)) rt.erase('light-lantern', e.x - 44, e.y - 50);
+    for (const e of ents.values()) if (e.seen && (e.flags & 256)) rt.erase('light-lantern', e.x - 58, e.y - 64);
     F.LAMPS.forEach(([lx, ly], i) => { if (!S.lampsOut.has(i)) rt.erase('light-lamp', lx - 52, ly - 46); });
     for (const wg of sc.winGlass) if (S.lit.has(wg.home)) rt.erase('light-win', wg.x - 26, wg.y - 20);
     // Töklámpások
@@ -1134,6 +1141,9 @@
     this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i))
       .setAlpha(level * 0.8 * (0.88 + 0.08 * Math.sin(time / 110 + g.x) + 0.04 * Math.sin(time / 43 + g.y))));
     updateHearths(this, time, level, vp);
+    const lanternLit = level > 0.3 && vp.area === 0 && S.alive && !S.needs.sleeping && myLight() === 'light-lantern-me';
+    this.lanternGlow.setVisible(lanternLit);
+    if (lanternLit) this.lanternGlow.setPosition(vp.x, vp.y - 6).setScale(1 + 0.025 * Math.sin(time / 120)).setAlpha(0.13 * level);
     this.pumpkinGlow.forEach(g => g.setVisible(level > 0.15 && vp.area === 0 && !(S.event && S.event.key === 'storm')).setAlpha(level * (0.6 + 0.2 * Math.sin(time / 180 + g.x))));
     this.doorFx.forEach((fx, i) => {
       const broken = S.broken.has(i), n = S.planks[i] || 0;

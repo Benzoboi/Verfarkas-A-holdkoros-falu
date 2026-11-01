@@ -27,6 +27,7 @@ const MOVE_BUDGET_SEC = 0.35;
 
 // Látás éjjel
 const NIGHT_SEE = 4.5 * T;
+const LANTERN_SEE = 6 * T;   // égő lámpással ennyire látsz éjjel (lámpás nélkül csak a közvetlen környezeted)
 const WOLF_SEE = 6.5 * T;
 const SCENT = 10 * T;
 const GIRL_SEE = 9 * T;
@@ -1318,10 +1319,12 @@ function canSee(lobby, v, t) {
   let r = NIGHT_SEE;
   if (v.peek) r = abilityOf(lobby, v.pid) === 'littlegirl' ? GIRL_SEE : NIGHT_SEE;
   else if (v.wolfForm) r = WOLF_SEE;
-  else r = NEEDS.nightSee(lobby, needsCtx(lobby), v, game && abilityOf(lobby, v.pid) === 'insomniac' ? NIGHT_SEE * 2 : NIGHT_SEE);
+  else r = NEEDS.nightSee(lobby, needsCtx(lobby), v, game && abilityOf(lobby, v.pid) === 'insomniac' ? NIGHT_SEE * 2 : LANTERN_SEE);
   if (!v.wolfForm) r *= WD(lobby).MAP.fogMul || 1;   // Halloweenkor köd
   if (v.wolfForm && eventIs(lobby, 'moon')) r *= 1.3;
   if (eventIs(lobby, 'storm') || eventIs(lobby, 'fog')) r *= v.wolfForm ? 0.8 : 0.6;
+  // Viharban a lámpás sem segít sokat: csak a közvetlen környezet látszik.
+  if (eventIs(lobby, 'storm') && !v.wolfForm) r = Math.min(r, NIGHT_SEE * 0.6);
   if (d <= r) return 1;
   // Aki lámpással jár, azt messziről is látni.
   // Viharban a kézi lámpás fénye is csak a közelben látszik.
