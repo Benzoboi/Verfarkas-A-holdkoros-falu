@@ -27,7 +27,7 @@ function setup(names) {
   const lobby = srv.makeLobby('falu');
   srv.lobbies.set(lobby.code, lobby);
   // A régi tesztek minden funkciót néznek: a „Teljes” előbeállítással futnak.
-  Object.assign(lobby.settings, MODE.PRESETS.full, { preset: 'full' });
+  Object.assign(lobby.settings, MODE.PRESETS.full, { preset: 'full', trial: false });
   const P = {};
   for (const n of names) {
     const p = srv.addPlayer(lobby, n);
@@ -892,6 +892,102 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     place(Q.Peti, tk.x, tk.y);
     const E = MODE._internal.actionsFor(LP, Q.Peti.a).E;
     ok(!E || E.id !== 'task', 'kikapcsolva nincsenek éjjeli ✦ feladatok');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ------------------------------------- bíróság, végrendelet, hirdetőtábla, szellemek */
+  {
+    const { lobby: LB, P: B } = setup(['Ádám', 'Bea', 'Csilla', 'Dénes', 'Edit']);
+    Object.assign(LB.settings, { trial: true, corpses: 'inspect', needs: 0 });
+    say(B.Ádám, { t: 'start' });
+    setRoles(LB, B, { Ádám: 'werewolf', Bea: 'seer', Csilla: 'villager', Dénes: 'villager', Edit: 'villager' });
+    say(B.Bea, { t: 'will', text: 'Látnok vagyok. Ádám gyanús!' });
+    ok(B.Bea.a.will === 'Látnok vagyok. Ádám gyanús!' && B.Bea.ws.last('will').text === B.Bea.a.will, 'a végrendelet elmentődött');
+    const G = LB.g.game;
+    // a szavazás: mindenki Ádámra a főtéren
+    await toPhase(LB, 'vote');
+    ok(LB.g.clock.phase === 'vote', 'szavazás van');
+    for (const [i, n] of ['Bea', 'Csilla', 'Dénes', 'Edit'].entries()) place(B[n], ...plaza(i * 12, 0));
+    place(B.Ádám, ...plaza(0, 20));
+    for (const n of ['Bea', 'Csilla', 'Dénes']) say(B[n], { t: 'vote', target: B.Ádám.id });
+    say(B.Edit, { t: 'vote', target: B.Bea.id });
+    LB.g.clock.end = Date.now(); await sleep(120);
+    ok(LB.g.clock.phase === 'trial' && G.trial && G.trial.pid === B.Ádám.id, 'a legtöbb szavazat után Ádám bíróság elé került');
+    const W = FALU.get(LB.settings.map, LB.settings.houses);
+    ok(Math.hypot(B.Ádám.a.x - W.GALLOWS.x, B.Ádám.a.y - ((W.GALLOWS_TILE[1] + 1) * T + 10)) < 2, 'a vádlott az akasztófa elé állt');
+    ok(B.Edit.ws.last('trial').pid === B.Ádám.id, 'mindenki tudja, ki a vádlott');
+    for (const pl of Object.values(B)) pl.ws.clear();
+    B.Ádám.a.lastSay = 0;
+    say(B.Ádám, { t: 'say', text: 'Ártatlan vagyok!' });
+    const heard = B.Edit.ws.last('say');
+    ok(heard && heard.ch === 'védőbeszéd' && heard.text === 'Ártatlan vagyok!', 'a védőbeszédet mindenki hallja, bárhol van');
+    B.Bea.a.lastSay = 0;
+    say(B.Bea, { t: 'say', text: 'Hazudik!' });
+    ok(!B.Edit.ws.last('say') || B.Edit.ws.last('say').text !== 'Hazudik!', 'védőbeszéd alatt a többiek nem beszélhetnek');
+    const fx0 = B.Ádám.a.x;
+    say(B.Ádám, { t: 'mv', x: fx0 + 3, y: B.Ádám.a.y, d: 0, m: 1 });
+    ok(B.Ádám.a.x === fx0, 'a vádlott nem mozdulhat');
+    LB.g.clock.end = Date.now(); await sleep(120);
+    ok(LB.g.clock.phase === 'judge', 'jön az ítélet');
+    say(B.Ádám, { t: 'judge', v: 'innocent' });
+    ok(!G.trial.judge[B.Ádám.id], 'a vádlott nem szavazhat magáról');
+    say(B.Bea, { t: 'judge', v: 'guilty' }); say(B.Csilla, { t: 'judge', v: 'guilty' }); say(B.Dénes, { t: 'judge', v: 'innocent' });
+    LB.g.clock.end = Date.now(); await sleep(120);
+    const vd = B.Edit.ws.last('verdict');
+    ok(vd && vd.guilty === 2 && vd.innocent === 1, 'ítélet: 2 bűnös, 1 ártatlan');
+    ok(!B.Ádám.a.alive, 'bűnös többséggel felakasztották');
+    ok(G.result && /falu/i.test(G.result.headline), 'az egyetlen farkas halálával a falu nyert');
+    const entry = (B.Edit.ws.last('board').list || []).find(e => e.id === B.Ádám.id);
+    ok(entry && entry.cause === 'vote' && entry.day >= 1, 'a hirdetőtáblán: ki, mikor, hogyan');
+  }
+  {
+    // Felmentés, végrendelet a táblán, vizsgálat után a halál oka, szellemek csevegése
+    const { lobby: LC, P: C } = setup(['Feri', 'Gizi', 'Hugó', 'Ica', 'Jenő', 'Kata']);
+    Object.assign(LC.settings, { trial: true, corpses: 'inspect', needs: 0 });
+    say(C.Feri, { t: 'start' });
+    setRoles(LC, C, { Feri: 'werewolf', Gizi: 'seer', Hugó: 'villager', Ica: 'villager', Jenő: 'villager', Kata: 'werewolf' });
+    const G = LC.g.game;
+    say(C.Gizi, { t: 'will', text: 'Feri farkas.' });
+    await toPhase(LC, 'vote');
+    for (const [i, n] of ['Feri', 'Gizi', 'Hugó', 'Ica', 'Jenő', 'Kata'].entries()) place(C[n], ...plaza(i * 10, 0));
+    for (const n of ['Feri', 'Hugó', 'Ica']) say(C[n], { t: 'vote', target: C.Jenő.id });
+    LC.g.clock.end = Date.now(); await sleep(120);
+    LC.g.clock.end = Date.now(); await sleep(120);
+    for (const n of ['Feri', 'Gizi', 'Hugó', 'Kata']) say(C[n], { t: 'judge', v: 'innocent' });
+    say(C.Ica, { t: 'judge', v: 'guilty' });
+    LC.g.clock.end = Date.now(); await sleep(120);
+    ok(C.Jenő.a.alive && LC.g.clock.phase === 'night', 'ártatlan többséggel felmentették, jön az éjszaka');
+    // Éjjel a farkas megöli Gizit — a táblára a végrendelete is kikerül, a halál oka még titok
+    C.Feri.a.wolfForm = true;
+    place(C.Gizi, ...plaza(0, 0)); place(C.Feri, ...plaza(8, 0));
+    await hold(C.Feri, 'E');
+    if (C.Gizi.a.dyingUntil) { C.Gizi.a.dyingUntil = Date.now(); await sleep(120); }
+    await toPhase(LC, 'day');
+    const e = (C.Hugó.ws.last('board').list || []).find(x => x.id === C.Gizi.id);
+    ok(e && e.will === 'Feri farkas.', 'a végrendelet kikerült a hirdetőtáblára');
+    ok(e && e.cause === null, 'vizsgálós módban a halál oka a táblán még ismeretlen');
+    const corpse = G.corpses.find(c => c.id === C.Gizi.id);
+    place(C.Hugó, corpse.x + 6, corpse.y);
+    await hold(C.Hugó, 'E');
+    const e2 = (C.Ica.ws.last('board').list || []).find(x => x.id === C.Gizi.id);
+    ok(e2 && e2.cause === 'wolf' && e2.by === 'Hugó', 'megvizsgálás után a táblán: farkas ölte meg (Hugó vizsgálta)');
+    // A hirdetőtábla elolvasása az E-vel
+    const BW = FALU.get(LC.settings.map, LC.settings.houses).BOARD;
+    place(C.Ica, BW.x, BW.y);
+    const act = MODE._internal.actionsFor(LC, C.Ica.a).E;
+    ok(act && act.id === 'board', 'a tábla előtt: „Hirdetőtábla elolvasása”');
+    say(C.Ica, { t: 'act', k: 'E', on: true }); await sleep(80);
+    ok(C.Ica.ws.last('boardOpen'), 'megnyílik a tábla');
+    // Szellemek: a halott Gizi beszél — csak a halottak hallják
+    for (const pl of Object.values(C)) pl.ws.clear();
+    C.Gizi.a.lastSay = 0;
+    say(C.Gizi, { t: 'say', text: 'Feri volt az!' });
+    ok(!C.Hugó.ws.last('say'), 'az élők nem hallják a szellemet');
+    C.Jenő.a.alive = false;
+    C.Gizi.a.lastSay = 0;
+    say(C.Gizi, { t: 'say', text: 'Hallasz?' });
+    const gh = C.Jenő.ws.last('say');
+    ok(gh && gh.ch === 'szellem' && gh.text === 'Hallasz?', 'a halottak hallják egymást, bárhol vannak');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 

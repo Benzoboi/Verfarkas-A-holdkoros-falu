@@ -383,6 +383,24 @@
         break;
       }
       case 'fires': S.fires = new Set(m.h); break;
+      case 'will': S.will = m.text; UI.onWill(m.text); break;
+      case 'board': {
+        const before = S.board ? S.board.length : 0;
+        S.board = m.list; UI.onBoard();
+        if (S.board.length > before && S.phase === 'play') logLine(null, '📜 Új bejegyzés a főtéri hirdetőtáblán.');
+        break;
+      }
+      case 'boardOpen': UI.openBoard(); SND.play('click'); break;
+      case 'trial': {
+        const was = S.trial && S.trial.pid;
+        S.trial = m.pid ? m : null;
+        if (!m.pid) S.myJudge = null;
+        if (m.pid && m.pid !== was) { S.myJudge = null; SND.play('bell'); }
+        UI.onTrial();
+        break;
+      }
+      case 'judged': S.myJudge = m.v; UI.onTrial(); SND.play('tick'); break;
+      case 'verdict': UI.onVerdict(m); if (m.guilty <= m.innocent) SND.play('chime'); break;
       case 'fish': {
         if (m.dir != null) me.dir = m.dir;
         S.fishBite = m.s === 'bite';
@@ -446,7 +464,7 @@
         const p = S.roster.find(x => x.id === m.id);
         const name = (p ? p.name : '???') + (m.ch ? ' (' + m.ch + ')' : '');
         logLine(name, m.text, m.ch ? 'ch' : '');
-        if (e && !m.ch) showBubble(e, m.text);
+        if (e && (!m.ch || m.ch === 'védőbeszéd' || m.ch === 'szellem')) showBubble(e, m.text);
         if (m.id !== S.myId) SND.play('blip');
         break;
       }
@@ -847,7 +865,7 @@
         const prog = c.end > c.start ? Math.max(0, Math.min(1, (t - c.start) / (c.end - c.start))) : 0.5;
         out.mode = 'night';
         out.tension = Math.min(1, 0.3 + prog * 0.45 + (out.event === 'moon' ? 0.15 : 0) + (out.event === 'storm' ? 0.1 : 0) + (S.dying ? 0.4 : 0));
-      } else out.mode = c.phase === 'vote' ? 'vote' : 'day';
+      } else out.mode = ['vote', 'trial', 'judge'].includes(c.phase) ? 'vote' : 'day';
     }
     return out;
   }
@@ -1008,7 +1026,8 @@
 
     if (me.ready) {
       let vx = 0, vy = 0;
-      const frozen = S.dying || S.peek || S.hold || (self && (self.flags & 32)) || chatFocused || UI.modalOpen();
+      const accused = S.trial && S.trial.pid === S.myId && S.clock && (S.clock.phase === 'trial' || S.clock.phase === 'judge');
+      const frozen = S.dying || S.peek || S.hold || accused || (self && (self.flags & 32)) || chatFocused || UI.modalOpen();
       let analog = 1;
       if (!frozen) {
         if (me.keys.left) vx -= 1;
@@ -1191,7 +1210,8 @@
     leave,
     toast,
     saveLook(look) { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); },
-    serverNow
+    serverNow,
+    log: text => logLine(null, text)
   });
 
   const k = new URLSearchParams(location.search).get('k');

@@ -397,6 +397,17 @@
     p.px(6, 9, '#d9b24a'); p.px(9, 9, '#d9b24a');
   }
 
+  /** Hirdetőtábla a főtéren: két oszlop, kis tető, kitűzött papírok. */
+  function noticeBoard(p) {
+    p.rect(2, 4, 2, 12, '#5e4127'); p.rect(12, 4, 2, 12, '#5e4127');
+    p.rect(1, 3, 14, 9, '#7a5434'); p.rect(2, 4, 12, 7, '#a07a50');
+    p.rect(0, 1, 16, 2, '#5a3c22'); p.rect(1, 0, 14, 1, '#7a5434');
+    p.rect(3, 5, 4, 5, '#efe6cf'); p.rect(8, 5, 5, 3, '#f2ead6'); p.rect(9, 8, 4, 3, '#e8dcc0');
+    p.px(5, 5, '#c0443a'); p.px(10, 5, '#3f78c4'); p.px(11, 8, '#c0443a');
+    p.rect(4, 7, 2, 1, '#8a8070'); p.rect(4, 9, 2, 1, '#8a8070'); p.rect(9, 6, 3, 1, '#8a8070');
+    p.rect(1, 15, 14, 1, 'rgba(0,0,0,0.25)');
+  }
+
   /** Kovácsoltvas kerítés: rudak lándzsahegyben; a szomszédok felé összeér. */
   function fence(p, tx, ty, e) {
     if (THEME.ground !== 'autumn') return picket(p, tx, ty, e);
@@ -923,6 +934,7 @@
             break;
           }
           case '=': key = 'c' + (y % 2); { const v = y % 2; draw = p => cobble(p, 0, v); } break;
+          case 'N': key = 'N'; draw = p => { cobble(p, 0, y % 2); noticeBoard(p); }; break;
           case '~': { const e = nb(n => n !== '~'); key = 'w' + flagKey(e) + (x % 2); draw = p => water(p, x % 2, y % 3, e); break; }
           case 'T': {
             // Ha legalább három oldalról fa veszi körül, összefüggő erdő; különben magányos fa.

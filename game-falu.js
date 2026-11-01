@@ -73,9 +73,9 @@ const live = new Set();
 /* Előbeállítások. Normál (alap): evés, ivás, favágás, lámpásolaj és éjjeli feladatok.
    Egyszerű: csak mozgás, beszélgetés, szavazás. Teljes: + alvás és kialvatlanság. */
 const PRESETS = {
-  simple: { needs: 0, needsAll: false, sleep: false, events: false, nightTasks: false, corpses: 'icon' },
-  normal: { needs: 2, needsAll: true, sleep: false, events: true, nightTasks: true, corpses: 'inspect' },
-  full:   { needs: 2, needsAll: true, sleep: true, events: true, nightTasks: true, corpses: 'inspect' }
+  simple: { needs: 0, needsAll: false, sleep: false, events: false, nightTasks: false, corpses: 'icon', trial: true },
+  normal: { needs: 2, needsAll: true, sleep: false, events: true, nightTasks: true, corpses: 'inspect', trial: true },
+  full:   { needs: 2, needsAll: true, sleep: true, events: true, nightTasks: true, corpses: 'inspect', trial: true }
 };
 /** Melyik előbeállításnak felel meg a mostani (vagy 'custom'). */
 const presetOf = s => Object.keys(PRESETS).find(k => Object.entries(PRESETS[k]).every(([o, v]) => s[o] === v)) || 'custom';
@@ -161,7 +161,7 @@ const nameOf = (lobby, pid) => { const p = lobby.players.find(x => x.id === pid)
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const phaseOf = lobby => (lobby.g.clock ? lobby.g.clock.phase : null);
 const isNight = lobby => phaseOf(lobby) === 'night';
-const isDaytime = lobby => phaseOf(lobby) === 'day' || phaseOf(lobby) === 'vote';
+const isDaytime = lobby => ['day', 'vote', 'trial', 'judge'].includes(phaseOf(lobby));
 const roleOf = (lobby, pid) => (GAME(lobby) ? GAME(lobby).roles[pid] : null);
 /** Amit a játékos a képességeihez használ: a részeges nem tudja, mi lett, ezért falusiként játszik. */
 const abilityOf = (lobby, pid) => (GAME(lobby) && GAME(lobby).drunk.has(pid) ? 'villager' : roleOf(lobby, pid));
@@ -433,7 +433,10 @@ function connect(lobby, p, ws) {
     if (!a.alive) send(ws, { t: 'dead' });
     if (game.result) send(ws, overMsg(lobby));
     if (roleOf(lobby, p.id) === 'hunter') send(ws, { t: 'traps', list: game.traps });
+    sendBoard(lobby, ws);
+    sendTrial(lobby, ws);
   }
+  send(ws, { t: 'will', text: a.will || '' });
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
   else sendRoster(lobby);
 
@@ -482,6 +485,8 @@ function handle(lobby, p, a, ws, msg) {
       if (lobby.phase === 'play' && ['Q', 'T', 'F', 'G'].includes(msg.k)) { NEEDS.key(lobby, needsCtx(lobby), a, msg.k, msg.i); lobby.g.dirty = true; }
       return;
     case 'vote': return onVote(lobby, a, msg);
+    case 'judge': return onJudge(lobby, a, msg);
+    case 'will': return onWill(lobby, a, msg);
     case 'shoot': return onShoot(lobby, a, msg);
     case 'look': return onLook(lobby, p, a, msg);
     case 'roles': if (isHost) onRoles(lobby, msg); return;
@@ -545,6 +550,7 @@ function onOpts(lobby, msg) {
   if (msg.events != null) s.events = !!msg.events;
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
+  if (msg.trial != null) s.trial = !!msg.trial;
   if (PRESETS[msg.preset]) {
     Object.assign(s, PRESETS[msg.preset]);
     s.custom = false;
@@ -602,6 +608,7 @@ function startGame(lobby, ws) {
     broken: new Set(), planks: {},
     lampsOut: new Set(),
     traps: [], prints: [], pendingPrints: [],
+    board: [], trial: null,
     tasksDone: {}, journal: {},
     corpses: [], nightNews: [],
     votes: {},
@@ -615,6 +622,7 @@ function startGame(lobby, ws) {
     game.shown[p.id] = deck[i];
     const a = avatarOf(lobby, p);
     a.baseHome = residences[i % residences.length];
+    a.will = '';
     resetAvatar(a);
   });
   // A boszorkány a kunyhóban lakik.
@@ -708,7 +716,13 @@ function advance(lobby) {
       startNight(lobby);
     }
   } else if (phase === 'vote') {
-    resolveVote(lobby);
+    if (resolveVote(lobby) === 'trial') return;
+    if (!game.result) startNight(lobby);
+  } else if (phase === 'trial') {
+    setClock(lobby, 'judge', JUDGE_MS, 'night');
+    broadcast(lobby, { t: 'toast', text: '⚖️ Ítélet! Bűnös vagy ártatlan ' + nameOf(lobby, game.trial.pid) + '?' });
+  } else if (phase === 'judge') {
+    resolveJudge(lobby);
     if (!game.result) startNight(lobby);
   } else if (phase === 'night') {
     dawn(lobby);
@@ -941,6 +955,11 @@ function announceDeath(lobby, n) {
   const text = secret ? 'Holttestet találtak ' + (n.place || 'a faluban') + ': ' + name + '. Hogy mi történt, azt csak a holttest árulja el.'
                       : DEATH_TEXT[n.cause](name);
   broadcast(lobby, { t: 'death', id: n.id, name, cause: secret ? null : n.cause, role, text });
+  // A főtéri hirdetőtáblára: ki, mikor, hogyan (ha tudni), milyen szerep, és a végrendelete.
+  const dead = lobby.g.avatars[n.id];
+  (game.board = game.board || []).push({ id: n.id, name, day: game.day, cause: secret ? null : n.cause,
+    place: n.place || null, role, will: (dead && dead.will) || '' });
+  sendBoard(lobby);
   sendCorpses(lobby);
   sendRoster(lobby);
 }
@@ -1042,6 +1061,13 @@ function resolveVote(lobby) {
     return;
   }
   const victim = top[0];
+  if (lobby.settings.trial !== false && lobby.g.avatars[victim].alive) { startTrial(lobby, victim); return 'trial'; }
+  hang(lobby, victim);
+}
+
+/** Akasztás a falu döntése szerint (a tímár ezzel nyer). */
+function hang(lobby, victim) {
+  const game = GAME(lobby);
   die(lobby, victim, 'vote');
   if (roleOf(lobby, victim) === 'tanner' && !game.drunk.has(victim)) {
     endGame(lobby, {
@@ -1052,6 +1078,81 @@ function resolveVote(lobby) {
     return;
   }
   checkWin(lobby, 'vote');
+}
+
+/* ============================================================ bíróság */
+
+const TRIAL_MS = (Number(process.env.FALU_TRIAL_SEC) || 20) * 1000;   // védőbeszéd
+const JUDGE_MS = (Number(process.env.FALU_JUDGE_SEC) || 15) * 1000;   // ítélet
+
+/** A legtöbb szavazatot kapott játékos az akasztófa elé áll, és védekezhet. */
+function startTrial(lobby, pid) {
+  const game = GAME(lobby);
+  const W = WD(lobby);
+  const a = lobby.g.avatars[pid];
+  game.trial = { pid, judge: {} };
+  const x = W.GALLOWS.x, y = (W.GALLOWS_TILE[1] + 1) * T + 10;
+  if (!W.blocked(x, y)) { a.x = x; a.y = y; }
+  a.area = 0; a.budget = 0; a.dir = 0; a.hold = null; a.peek = false;
+  if (a.sleeping) NEEDS.wake(lobby, needsCtx(lobby), a);
+  sendTo(lobby, pid, { t: 'fix', x: a.x, y: a.y });
+  setClock(lobby, 'trial', TRIAL_MS, 'judge');
+  sendTrial(lobby);
+  broadcast(lobby, { t: 'toast', text: '⚖️ ' + nameOf(lobby, pid) + ' a vádlottak padján — hallgassátok meg a védekezését!' });
+  lobby.g.dirty = true;
+}
+
+function sendTrial(lobby, ws) {
+  const game = GAME(lobby);
+  const tr = game && game.trial;
+  const msg = tr ? { t: 'trial', pid: tr.pid, name: nameOf(lobby, tr.pid), cast: Object.keys(tr.judge).length } : { t: 'trial', pid: null };
+  if (ws) send(ws, msg); else broadcast(lobby, msg);
+}
+
+/** Ítélet: bűnös / ártatlan / tartózkodik — bárhonnan, de csak élő és nem a vádlott. */
+function onJudge(lobby, a, msg) {
+  const game = GAME(lobby);
+  if (!game || !game.trial || phaseOf(lobby) !== 'judge' || !a.alive || a.pid === game.trial.pid) return;
+  const v = ['guilty', 'innocent', 'skip'].includes(msg.v) ? msg.v : null;
+  if (!v) return;
+  game.trial.judge[a.pid] = v;
+  sendTo(lobby, a.pid, { t: 'judged', v });
+  sendTrial(lobby);
+}
+
+function resolveJudge(lobby) {
+  const game = GAME(lobby);
+  const tr = game.trial;
+  game.trial = null;
+  if (!tr) return;
+  const votes = Object.entries(tr.judge).filter(([pid]) => lobby.g.avatars[pid] && lobby.g.avatars[pid].alive);
+  const guilty = votes.filter(([, v]) => v === 'guilty').length;
+  const innocent = votes.filter(([, v]) => v === 'innocent').length;
+  const name = nameOf(lobby, tr.pid);
+  broadcast(lobby, { t: 'verdict', pid: tr.pid, name, guilty, innocent,
+    votes: votes.map(([pid, v]) => ({ name: nameOf(lobby, pid), v })) });
+  sendTrial(lobby);
+  if (guilty > innocent && lobby.g.avatars[tr.pid].alive) {
+    broadcast(lobby, { t: 'toast', text: '⚖️ Bűnös! (' + guilty + ' : ' + innocent + ') — ' + name + ' az akasztófára kerül.' });
+    hang(lobby, tr.pid);
+  } else {
+    broadcast(lobby, { t: 'toast', text: '⚖️ Felmentették! (' + guilty + ' : ' + innocent + ') — ' + name + ' szabadon távozhat.' });
+  }
+}
+
+/* ============================================================ végrendelet, hirdetőtábla */
+
+const WILL_MAX = 300;
+function onWill(lobby, a, msg) {
+  if (!a.alive && GAME(lobby)) return;   // halott már nem írhat
+  a.will = String(msg.text || '').replace(/\r/g, '').slice(0, WILL_MAX);
+  sendTo(lobby, a.pid, { t: 'will', text: a.will });
+}
+
+function sendBoard(lobby, ws) {
+  const game = GAME(lobby);
+  const msg = { t: 'board', list: (game && game.board) || [] };
+  if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
 
 function onShoot(lobby, a, msg) {
@@ -1072,7 +1173,8 @@ function speedOf(lobby, a) {
 }
 
 function frozen(lobby, a, t) {
-  return a.dyingUntil > 0 || a.stunUntil > t || a.peek || a.sleeping;
+  const tr = GAME(lobby) && GAME(lobby).trial;
+  return a.dyingUntil > 0 || a.stunUntil > t || a.peek || a.sleeping || !!(tr && tr.pid === a.pid);
 }
 
 function onMove(lobby, a, ws, msg) {
@@ -1231,6 +1333,11 @@ function onSay(lobby, p, a, msg) {
   if (game && /^\/sz\s/i.test(text) && game.lovers && game.lovers.includes(p.id)) {
     text = text.replace(/^\/sz\s+/i, '');
     return deliver(b => game.lovers.includes(b.pid), { ch: 'szerelmesek' });
+  }
+  if (game && game.trial && phaseOf(lobby) === 'trial') {
+    if (p.id === game.trial.pid) return deliver(() => true, { ch: 'védőbeszéd' });
+    sendTo(lobby, p.id, { t: 'toast', text: '🤫 Csend! Most a vádlott védekezik.' });
+    return;
   }
   deliver(b => b.area === a.area && Math.hypot(b.x - a.x, b.y - a.y) <= FALU.HEAR_RADIUS && (b.alive || !game || !b.alive));
 }
@@ -1542,6 +1649,8 @@ function actionsFor(lobby, a) {
       const c = game.corpses.find(c => !c.hanged && c.area === a.area && Math.hypot(c.x - a.x, c.y - a.y) <= 20 && !(done && done.includes(c.id)));
       if (c) return { id: 'inspect', label: 'Megvizsgálni: ' + nameOf(lobby, c.id), ms: 2500, target: c.id };
     }
+    const board = WD(lobby).BOARD;
+    if (outside && board && Math.hypot(a.x - board.x, a.y - board.y) <= 18) return { id: 'board', label: '📜 Hirdetőtábla elolvasása' };
     // Az ablak elsőbbséget kap (mellette áll az ágy is).
     if (!outside && roomSpot(lobby, a, ['n'], 14, 1)) return { id: 'peek', label: a.peek ? 'Abbahagyni a leselkedést' : 'Kilesni az ablakon' };
     const need = NEEDS.actionE(lobby, needsCtx(lobby), a);
@@ -1733,6 +1842,10 @@ function perform(lobby, a, act) {
       return;
     }
 
+    case 'board':
+      sendTo(lobby, me, { t: 'boardOpen' });
+      return;
+
     case 'task':
       (game.tasksDone[me] = game.tasksDone[me] || new Set()).add(act.task);
       toast(lobby, me, '✔ Kész — hajnalban kiderül, mire bukkantál.');
@@ -1744,6 +1857,8 @@ function perform(lobby, a, act) {
       game.inspected = game.inspected || {};
       (game.inspected[me] = game.inspected[me] || []).push(c.id);
       addJournal(lobby, me, '🔍 ' + nameOf(lobby, c.id) + ' holtteste: ' + (CORPSE_TRUTH[c.cause] || 'semmi különös.'));
+      const entry = (game.board || []).find(e => e.id === c.id && !e.cause);
+      if (entry) { entry.cause = c.cause; entry.by = nameOf(lobby, me); sendBoard(lobby); }
       return;
     }
 

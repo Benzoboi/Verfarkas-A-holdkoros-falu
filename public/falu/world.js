@@ -38,7 +38,7 @@
    *   u  üst           h  polc            a  oltár             p  templompad
    */
   const SOLID = new Set(['~', 'T', 'B', 'W', 'L', 'R', 'K', 'H', 'O', 'D', '^', 'Q', '+', '*', 'F', 'Z',
-                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S']);
+                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'N']);
 
   /**
    * A térképek. theme: hogyan néz ki; coldMul: éjjel mennyire gyorsan fázol;
@@ -306,6 +306,10 @@
           set(f.gallows[0], f.gallows[1], 'G');
           set(f.bakery[0], f.bakery[1], 'S');
           set(x0, y0, 'L'); set(x1, y0, 'L'); set(x0, y1, 'L'); set(x1, y1, 'L');
+          // Hirdetőtábla (a halottak és a végrendeletek): a tér egyik szélén, ami szabad.
+          const taken = [f.well, f.gallows, f.bakery, f.xmas].filter(Boolean).map(q => q.join(','));
+          const spot = [[x0 + 2, y0], [x1 - 2, y0], [x0 + 2, y1], [x1 - 2, y1], [x0 + 3, y0]].find(q => !taken.includes(q.join(',')) && get(q[0], q[1]) === '=');
+          if (spot) { set(spot[0], spot[1], 'N'); info.board = spot; }
           if (f.xmas && mapKey === 'karacsony') set(f.xmas[0], f.xmas[1], '*');
         };
       },
@@ -651,6 +655,8 @@
     ].map(t => { const [x, y] = nearestFree(t.at[0], t.at[1]); return Object.assign({ x, y }, t); });
 
     const BAKERY = { x: BAKERY_TILE[0] * TILE + 8, y: (BAKERY_TILE[1] - 1) * TILE + 10 };
+    // A hirdetőtábla előtt (alatta) állva lehet elolvasni.
+    const BOARD = info.board ? { tx: info.board[0], ty: info.board[1], x: info.board[0] * TILE + 8, y: (info.board[1] + 1) * TILE + 8 } : null;
 
     const FISH_SPOTS = [];
     for (let y = 0; y < H; y++) {
@@ -676,7 +682,7 @@
     }
 
     return {
-      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, FISH_SPOTS,
+      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, BOARD, FISH_SPOTS,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked
     };

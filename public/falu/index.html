@@ -113,6 +113,7 @@
       <label class="cb"><input id="optWobble" type="checkbox"> A részeges éjjel dülöngél</label>
       <label class="cb"><input id="optFirstVote" type="checkbox"> Az első napon is legyen szavazás</label>
       <label class="cb"><input id="optNeedsAll" type="checkbox"> Víz, hideg és lámpásolaj is (az éhség mellett)</label>
+      <label class="cb"><input id="optTrial" type="checkbox"> Bíróság: a vádlott védekezhet, utána bűnös / ártatlan szavazás</label>
       <label class="cb"><input id="optNightTasks" type="checkbox"> Éjjeli ✦ feladatok (nyomokért ki kell menni éjjel)</label>
     </div>
     </details>
@@ -126,6 +127,11 @@
   <button id="journalBtn" class="journal-btn">📓 Napló</button>
   <aside id="journal" class="side small-side" hidden>
     <header><h2>Napló</h2><button id="jrClose" class="mini ghost">✕</button></header>
+    <div class="jr-will">
+      <h3>📜 Végrendeleted</h3>
+      <textarea id="willText" maxlength="300" rows="3" placeholder="Pl.: Látnok vagyok. 1. éjjel: Béla falusi…"></textarea>
+      <div class="jr-will-row"><small class="muted">Ha meghalsz, kikerül a főtéri hirdetőtáblára.</small><button id="willSave" class="mini">Mentés</button></div>
+    </div>
     <div id="jrList"></div>
   </aside>
 
@@ -172,9 +178,27 @@
     <div id="spList"></div>
   </div>
 
+  <!-- bíróság: vádlott, ítélet -->
+  <div id="trialBanner" class="banner trial" hidden></div>
+  <div id="judgePanel" class="side vote" hidden>
+    <header><h2>⚖️ Ítélet</h2></header>
+    <p id="jpWho"></p>
+    <div class="jp-btns">
+      <button data-v="guilty" class="jp-btn guilty">👎 Bűnös</button>
+      <button data-v="innocent" class="jp-btn innocent">👍 Ártatlan</button>
+    </div>
+    <button data-v="skip" class="wide ghost jp-btn">Tartózkodom</button>
+    <p id="jpNote" class="muted small"></p>
+  </div>
+  <!-- a főtéri hirdetőtábla -->
+  <div id="boardPanel" class="modal-box wide-box" hidden>
+    <h2>📜 Hirdetőtábla</h2>
+    <div id="bdList"></div>
+    <button id="bdClose" class="primary wide">Bezár</button>
+  </div>
   <div id="dyingBox" class="banner danger" hidden>🩸 Haldokolsz… <b id="dyingLeft"></b> mp — talán valaki még megment.</div>
   <div id="specBanner" class="banner spec" hidden>👁 Nézőként figyeled a játékot — mindent látsz, de csak a halottak és a többi néző hall. A következő körben már játszhatsz!</div>
-  <div id="deadBanner" class="banner" hidden>☠ Meghaltál. Szellemként bejárhatod a falut és mindent látsz, de csak a holtak hallanak.</div>
+  <div id="deadBanner" class="banner" hidden>☠ Meghaltál. Szellemként bejárhatod a falut és mindent látsz. 👻 A többi halottal beszélgethetsz — az élők nem hallanak.</div>
 
   <div id="overPanel" class="modal-box wide-box" hidden>
     <h2 id="ovHead"></h2>

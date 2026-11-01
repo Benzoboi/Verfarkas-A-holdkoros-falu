@@ -148,6 +148,7 @@
       $('optEvents').checked = st.events !== false; $('optEvents').disabled = !host;
       $('optNeedsAll').checked = st.needsAll !== false; $('optNeedsAll').disabled = !host || !st.needs;
       $('optNightTasks').checked = st.nightTasks !== false; $('optNightTasks').disabled = !host;
+      $('optTrial').checked = st.trial !== false; $('optTrial').disabled = !host;
       for (const b of document.querySelectorAll('#lpPresets [data-preset]')) {
         b.classList.toggle('on', st.preset === b.dataset.preset);
         b.disabled = !host;
@@ -185,13 +186,13 @@
     $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
     $('startBtn').onclick = () => ctx.send({ t: 'start' });
     $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
-    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optNeedsAll', 'optNightTasks']) {
+    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optNeedsAll', 'optNightTasks', 'optTrial']) {
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
         drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
         wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
         events: $('optEvents').checked,
-        needsAll: $('optNeedsAll').checked, nightTasks: $('optNightTasks').checked
+        needsAll: $('optNeedsAll').checked, nightTasks: $('optNightTasks').checked, trial: $('optTrial').checked
       }));
     }
 
@@ -383,6 +384,38 @@
       el.addEventListener('pointerup', () => { if (lp && lp !== 'shown') clearTimeout(lp); if (lp === 'shown') setTimeout(hideTip, 1600); lp = null; });
     }
 
+    /* ============================================== hirdetőtábla, bíróság */
+
+    const CAUSE_TEXT = { wolf: '🐺 a farkas ölte meg', poison: '🧪 megmérgezték', vote: '🪢 a falu felakasztotta', hunter: '🏹 a vadász lelőtte',
+      grief: '💔 belehalt a bánatba', starve: '🍖 éhen halt', cold: '🥶 megfagyott' };
+    function renderBoard() {
+      const list = (S.board || []).slice().reverse();
+      $('bdList').innerHTML = !list.length ? '<p class="muted">Még senki sem halt meg. Ide kerül, ki, mikor és hogyan halt meg — és a végrendelete.</p>'
+        : list.map(e => '<div class="bd-item"><div class="bd-head"><b>☠️ ' + esc(e.name) + '</b> <span class="muted">' + e.day + '. nap</span></div>' +
+          '<div>' + esc(e.role || '') + ' · ' + (e.cause ? CAUSE_TEXT[e.cause] || e.cause : '❔ ismeretlen ok' + (e.place ? ' (' + esc(e.place) + ')' : '')) +
+          (e.by ? ' <span class="muted">— ' + esc(e.by) + ' vizsgálta meg</span>' : '') + '</div>' +
+          (e.will ? '<blockquote>📜 „' + esc(e.will) + '”</blockquote>' : '<div class="muted small">Nem hagyott végrendeletet.</div>') + '</div>').join('');
+    }
+    $('bdClose').onclick = () => { $('boardPanel').hidden = true; };
+
+    function renderTrial() {
+      const tr = S.trial;
+      const phase = S.clock && S.clock.phase;
+      const on = !!tr && S.phase === 'play' && (phase === 'trial' || phase === 'judge');
+      $('trialBanner').hidden = !on;
+      if (on) $('trialBanner').innerHTML = phase === 'trial'
+        ? '⚖️ <b>' + esc(tr.name) + '</b> a vádlottak padján — ' + (tr.pid === S.myId ? 'védekezz! Most csak te beszélhetsz, mindenki hall.' : 'hallgasd meg a védekezését.')
+        : '⚖️ Ítélet <b>' + esc(tr.name) + '</b> ügyében · ' + (tr.cast || 0) + ' szavazat';
+      const judging = on && phase === 'judge';
+      $('judgePanel').hidden = !judging;
+      if (!judging) return;
+      $('jpWho').innerHTML = 'Bűnös <b>' + esc(tr.name) + '</b>? Ha több a bűnös szavazat, felakasztják.';
+      const can = S.alive && tr.pid !== S.myId;
+      for (const b of document.querySelectorAll('#judgePanel .jp-btn')) { b.disabled = !can; b.classList.toggle('on', S.myJudge === b.dataset.v); }
+      $('jpNote').textContent = tr.pid === S.myId ? 'Rólad döntenek — te nem szavazhatsz.' : !S.alive ? 'Halottként nem szavazhatsz.' : 'Bárhonnan szavazhatsz.';
+    }
+    for (const b of document.querySelectorAll('#judgePanel .jp-btn')) b.onclick = () => ctx.send({ t: 'judge', v: b.dataset.v });
+
     let fishTimer = null;
     function renderFish(st) {
       const box = $('fishBox');
@@ -529,6 +562,9 @@
       $('journalBtn').textContent = '📓 Napló' + (journal.length ? ' (' + journal.length + ')' : '');
     }
     $('journalBtn').onclick = () => toggleJournal();
+    // Végrendelet: a naplóban írható, halálkor a főtéri táblára kerül.
+    $('willSave').onclick = () => { ctx.send({ t: 'will', text: $('willText').value }); $('willSave').textContent = '✔ Mentve'; setTimeout(() => { $('willSave').textContent = 'Mentés'; }, 1500); };
+    $('willText').addEventListener('keydown', e => e.stopPropagation());
     $('jrClose').onclick = () => toggleJournal(false);
     function toggleJournal(force) {
       const p = $('journal');
@@ -578,6 +614,8 @@
       const ev = S.event ? ' · ' + S.event.emoji + ' ' + S.event.name : '';
       if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik') + ev;
       if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
+      if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
+      if (c.phase === 'judge') return '⚖️ Ítélet: bűnös vagy ártatlan? · ' + mmss;
       return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik' + ev;
     }
 
@@ -630,11 +668,11 @@
     $('ovClose').onclick = () => { $('overPanel').hidden = true; };
 
     function closeTransient() {
-      for (const id of ['votePanel', 'shootPanel', 'dyingBox', 'deadBanner', 'overPanel', 'holdBar', 'fishBox']) $(id).hidden = true;
+      for (const id of ['votePanel', 'shootPanel', 'dyingBox', 'deadBanner', 'overPanel', 'holdBar', 'fishBox', 'judgePanel', 'trialBanner', 'boardPanel']) $(id).hidden = true;
     }
 
     return {
-      modalOpen: () => !$('editor').hidden,
+      modalOpen: () => !$('editor').hidden || !$('boardPanel').hidden,
       toggleJournal,
       frame,
       onLobby(m) {
@@ -664,7 +702,7 @@
         renderChip();
         renderLobby();
       },
-      onTime() { renderVotes(); },
+      onTime() { renderVotes(); renderTrial(); },
       onVotes() { renderVotes(); },
       onHint(m) {
         const show = (k, label, on) => {
@@ -732,6 +770,14 @@
       },
       onArea() { renderVotes(); },
       onNeeds(m) { renderNeeds(m); },
+      onWill(text) { if (document.activeElement !== $('willText')) $('willText').value = text || ''; $('willText').disabled = S.phase === 'play' && !S.alive; },
+      onBoard() { if (!$('boardPanel').hidden) renderBoard(); },
+      openBoard() { renderBoard(); $('boardPanel').hidden = false; },
+      onTrial() { renderTrial(); },
+      onVerdict(m) {
+        const who = m.votes.map(v => v.name + ': ' + (v.v === 'guilty' ? '👎' : v.v === 'innocent' ? '👍' : '–')).join(', ');
+        ctx.log('⚖️ Ítélet ' + m.name + ' ügyében — bűnös ' + m.guilty + ', ártatlan ' + m.innocent + (who ? ' (' + who + ')' : ''));
+      },
       onSpectator(on) {
         $('specBanner').hidden = !on;
         if (on) { $('needs').hidden = true; $('roleChip').hidden = true; $('invBar').hidden = true; }

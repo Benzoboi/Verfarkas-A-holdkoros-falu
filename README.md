@@ -83,6 +83,13 @@ jönnek a játékosok, és a főtérhez legközelebbi házak maradnak. Ezen fel�
 templom és egy főtér, így minden szerep ugyanúgy működik. A játék elején mindenki a saját háza ajtaja
 előtt kezd. A `+`/`−` gombbal nagyíthatsz és kicsinyíthetsz.
 
+**Bíróság, hirdetőtábla, végrendelet** (a Town of Salem mintájára). Szavazáskor a legtöbb szavazatot
+kapott játékos az akasztófa elé áll, és 20 másodpercig védekezhet — ilyenkor csak ő beszél, de mindenki
+hallja. Utána 15 másodperc ítélet: 👎 bűnös vagy 👍 ártatlan; ha több a bűnös, felakasztják, különben
+felmentik. A főtéri **hirdetőtáblán** (E) ott áll, ki mikor halt meg, milyen szerepe volt, hogyan halt
+meg (vizsgálós módban csak akkor, ha valaki megvizsgálta a holttestet), és a **végrendelete**, amit a
+naplóban (J) bármikor megírhatsz. A halottak szellemként egymással beszélgethetnek.
+
 **Telefonon** érintős vezérlés van (joystick, akciógombok); fektetve kényelmesebb: a felület ilyenkor
 kompakt, a szavazás középre kerül, a ⛶ gombbal teljes képernyőre válthatsz (Androidon fekvő helyzetbe
 is rögzíti).
