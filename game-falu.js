@@ -91,7 +91,6 @@ function defaultSettings() {
     daySec: Number(process.env.FALU_DAY_SEC) || 150,
     voteSec: Number(process.env.FALU_VOTE_SEC) || 45,
     nightSec: Number(process.env.FALU_NIGHT_SEC) || 90,
-    drunkWobble: true,
     firstDayVote: false,
     // needs: éhség (+víz/meleg/olaj, ha needsAll): 0 ki, 1 laza, 2 normál, 3 kemény; sleep: alvás
     wolfName: 'hidden', // farkasalak neve: hidden | close | always
@@ -238,6 +237,7 @@ function roster(lobby) {
       online: lobby.g.sockets.some(s => s.pid === p.id),
       host: p.id === lobby.hostId,
       dead: !!(game && game.publicDead.has(p.id)),
+      mayor: !!(game && game.mayor === p.id),
       spectator: !!p.spectator
     };
   });
@@ -303,7 +303,7 @@ function roleInfo(lobby, pid) {
   if (!game) return { t: 'role', role: null };
   const shown = game.shown[pid];
   const others = (pred) => lobby.players.filter(p => p.id !== pid && pred(p.id)).map(p => ({ id: p.id, name: p.name }));
-  const info = { t: 'role', role: shown, mates: [], lover: null, settings: { drunkWobble: lobby.settings.drunkWobble } };
+  const info = { t: 'role', role: shown, mates: [], lover: null };
   const real = roleOf(lobby, pid);
   if (real === 'werewolf' || (real === 'minion' && !game.drunk.has(pid))) info.mates = others(id => isWolf(lobby, id));
   if (real === 'mason' && !game.drunk.has(pid)) info.mates = others(id => roleOf(lobby, id) === 'mason' && !game.drunk.has(id));
@@ -541,7 +541,6 @@ function onOpts(lobby, msg) {
   s.daySec = num(msg.daySec, 30, 600, s.daySec);
   s.voteSec = num(msg.voteSec, 15, 180, s.voteSec);
   s.nightSec = num(msg.nightSec, 30, 600, s.nightSec);
-  if (msg.drunkWobble != null) s.drunkWobble = !!msg.drunkWobble;
   if (msg.firstDayVote != null) s.firstDayVote = !!msg.firstDayVote;
   if (msg.needs != null) s.needs = num(msg.needs, 0, 3, s.needs);
   if (msg.sleep != null) s.sleep = !!msg.sleep;
@@ -597,14 +596,14 @@ function startGame(lobby, ws) {
     drunk: new Set(),
     publicDead: new Set(),
     lovers: null, cupidPicks: [],
-    tmTouch: [], tmUsedDay: 0, tmSwapped: [],
+
     dgDone: false,
     witchHeal: true, witchPoison: true,
     killUsed: false, poisoned: new Set(),
     elderHit: new Set(),
     guardLast: {}, guardTonight: {}, repelUsed: new Set(),
-    seerUsed: new Set(), robberUsed: new Set(), trapUsed: new Set(), minionUsed: new Set(), tannerUsed: new Set(),
-    robbed: [], visitors: {},
+    seerUsed: new Set(), trapUsed: new Set(), minionUsed: new Set(), tannerUsed: new Set(),
+    visitors: {}, mayor: null,
     broken: new Set(), planks: {},
     lampsOut: new Set(),
     traps: [], prints: [], pendingPrints: [],
@@ -749,32 +748,10 @@ function startNight(lobby) {
         sendRole(lobby, p.id);
       }
     }
-    // A részeges kicseréli a lapját egy játékban nem lévő lapra, és nem tudja, mire.
-    const unused = FR.SPECIALS.filter(k => k !== 'mason' && k !== 'drunk' && !Object.values(game.roles).includes(k));
-    for (const p of lobby.players) {
-      if (roleOf(lobby, p.id) === 'drunk') {
-        game.roles[p.id] = pick(unused.length ? unused : ['villager']) || 'villager';
-        game.drunk.add(p.id);
-      }
-    }
   }
-  // A bajkeverő nappali érintései éjszakára cserélnek.
-  if (game.tmTouch.length === 2) {
-    const [x, y] = game.tmTouch;
-    if (lobby.g.avatars[x].alive && lobby.g.avatars[y].alive) {
-      [game.roles[x], game.roles[y]] = [game.roles[y], game.roles[x]];
-      [game.shown[x], game.shown[y]] = [game.shown[y], game.shown[x]];
-      for (const id of [x, y]) {
-        toast(lobby, id, '🃏 Furcsán érzed magad… mintha nem az lennél, aki eddig.');
-        clue(lobby, id, 'A szerepkártyád megváltozott: ' + roleLabel(game.shown[id]) + '.');
-      }
-      sendRolesTo(lobby, id => true);
-    }
-  }
-  game.tmTouch = [];
 
   game.killUsed = false;
-  game.seerUsed.clear(); game.robberUsed.clear(); game.trapUsed.clear();
+  game.seerUsed.clear(); game.trapUsed.clear();
   game.minionUsed.clear(); game.tannerUsed.clear(); game.repelUsed.clear();
   game.guardTonight = {};
   game.lampsOut.clear();
@@ -839,24 +816,20 @@ function dawn(lobby) {
     if (!a.alive) continue;
     if (abilityOf(lobby, p.id) === 'insomniac') {
       const v = game.visitors[a.home];
-      addJournal(lobby, p.id, v && v.size ? '🦉 Az éjjel járt valaki a házadban.' : '🦉 Az éjjel senki sem járt a házadban.');
+      addJournal(lobby, p.id, v && v.size ? '🔦 Az éjjel járt valaki a házadban.' : '🔦 Az éjjel senki sem járt a házadban.');
     }
   }
-  for (const id of game.robbed) {
-    if (!g.avatars[id] || !g.avatars[id].alive) continue;
-    toast(lobby, id, '🥷 Az éjjel valaki kicserélte a szerepkártyádat!');
-    addJournal(lobby, id, 'Az új szerepkártyád: ' + roleLabel(game.shown[id]) + '.');
-    sendRole(lobby, id);
-  }
-  game.robbed = [];
-
   game.planks = {};
   game.broken.clear();
   game.lampsOut.clear();
   game.traps = [];
   sendDoors(lobby); sendLamps(lobby);
   for (const p of lobby.players) if (roleOf(lobby, p.id) === 'hunter') sendTo(lobby, p.id, { t: 'traps', list: [] });
-  for (const [pid, home] of Object.entries(game.guardTonight)) game.guardLast[pid] = home;
+  for (const [pid, home] of Object.entries(game.guardTonight)) {
+    game.guardLast[pid] = home;
+    const owners = lobby.players.filter(p => g.avatars[p.id].home === home).map(p => p.name);
+    note(lobby, '🛡️ ' + nameOf(lobby, pid) + ' (testőr) ' + (owners.length ? owners.join(' és ') + ' ajtaja előtt' : 'egy ajtó előtt') + ' őrködött.');
+  }
 
   checkWin(lobby, 'night');
 }
@@ -920,6 +893,7 @@ function die(lobby, pid, cause) {
     game.corpses.push({ id: pid, x: Math.round(a.x), y: Math.round(a.y), area: a.area, cause, look: CORPSE_LOOK[cause] || 'plain' });
   }
   sendTo(lobby, pid, { t: 'dead', cause });
+  note(lobby, '☠️ ' + DEATH_TEXT[cause](who(lobby, pid)));
   const news = { id: pid, cause, place: a.area > 0 ? 'egy házban' : WD(lobby).placeName(a.x, a.y) };
   // Az éjszakai halálesetekről csak hajnalban tud a falu.
   if (isNight(lobby) && ['wolf', 'poison', 'grief', 'starve', 'cold'].includes(cause)) game.nightNews.push(news);
@@ -1011,9 +985,11 @@ function overMsg(lobby) {
     t: 'over', result: game.result,
     roles: lobby.players.filter(p => roleOf(lobby, p.id)).map(p => ({
       id: p.id, name: p.name, alive: lobby.g.avatars[p.id].alive,
-      role: game.drunk.has(p.id) ? '🍺 Részeges → ' + roleLabel(roleOf(lobby, p.id)) : roleLabel(roleOf(lobby, p.id)),
+      role: roleLabel(roleOf(lobby, p.id)),
       won: game.result.winners.includes(p.id)
-    }))
+    })),
+    // „Mi történt valójában?” — napokra, éjszakákra bontva
+    timeline: game.timeline || []
   };
 }
 
@@ -1050,8 +1026,9 @@ function resolveVote(lobby) {
   const counts = {};
   for (const [voter, target] of Object.entries(game.votes)) {
     if (target === 'skip' || !lobby.g.avatars[voter].alive) continue;
-    counts[target] = (counts[target] || 0) + 1;
+    counts[target] = (counts[target] || 0) + (voter === game.mayor ? 2 : 1);
   }
+  if (Object.keys(counts).length) note(lobby, '🔔 Szavazás: ' + Object.entries(counts).sort((x, y) => y[1] - x[1]).map(([id, n]) => nameOf(lobby, id) + ' ' + n).join(', ') + '.');
   const max = Math.max(0, ...Object.values(counts));
   const top = Object.keys(counts).filter(id => counts[id] === max);
   game.votes = {};
@@ -1079,6 +1056,16 @@ function hang(lobby, victim) {
   }
   checkWin(lobby, 'vote');
 }
+
+/* ============================================================ visszajátszás */
+
+/** A játék végén megmutatott „Mi történt valójában?” idővonalhoz jegyzi fel az eseményeket. */
+function note(lobby, text) {
+  const game = GAME(lobby);
+  if (!game || game.result) return;
+  (game.timeline = game.timeline || []).push({ day: game.day, night: isNight(lobby), text });
+}
+const who = (lobby, pid) => nameOf(lobby, pid) + ' (' + roleLabel(roleOf(lobby, pid)) + ')';
 
 /* ============================================================ bíróság */
 
@@ -1126,8 +1113,10 @@ function resolveJudge(lobby) {
   game.trial = null;
   if (!tr) return;
   const votes = Object.entries(tr.judge).filter(([pid]) => lobby.g.avatars[pid] && lobby.g.avatars[pid].alive);
-  const guilty = votes.filter(([, v]) => v === 'guilty').length;
-  const innocent = votes.filter(([, v]) => v === 'innocent').length;
+  const weight = pid => (pid === game.mayor ? 2 : 1);   // a felfedett polgármester szavazata kettőt ér
+  const guilty = votes.filter(([, v]) => v === 'guilty').reduce((n, [pid]) => n + weight(pid), 0);
+  const innocent = votes.filter(([, v]) => v === 'innocent').reduce((n, [pid]) => n + weight(pid), 0);
+  note(lobby, '⚖️ Bíróság: ' + who(lobby, tr.pid) + ' — bűnös ' + guilty + ', ártatlan ' + innocent + (guilty > innocent ? ' → felakasztották.' : ' → felmentették.'));
   const name = nameOf(lobby, tr.pid);
   broadcast(lobby, { t: 'verdict', pid: tr.pid, name, guilty, innocent,
     votes: votes.map(([pid, v]) => ({ name: nameOf(lobby, pid), v })) });
@@ -1235,6 +1224,7 @@ function afterMove(lobby, a, t) {
       broadcast(lobby, { t: 'fx', kind: 'trap', x: tr.x, y: tr.y, area: 0 });
       cancelHold(lobby, a);
       broadcast(lobby, { t: 'toast', text: '🪤 Csapda csattant ' + WD(lobby).placeName(tr.x, tr.y) + '!' });
+      note(lobby, '🪤 ' + who(lobby, a.pid) + ' beleragadt ' + nameOf(lobby, tr.owner) + ' csapdájába.');
       sendTo(lobby, tr.owner, { t: 'traps', list: game.traps.filter(x => x.owner === tr.owner) });
       sendTo(lobby, a.pid, { t: 'fix', x: a.x, y: a.y });
     }
@@ -1454,7 +1444,7 @@ function nameShown(lobby, viewer, wolf) {
 const ACT_CODES = {
   inspect: 'work',
   'n:chop': 'chop', 'n:berry': 'berry', 'n:water': 'water', 'n:cook': 'cook', 'n:oil': 'oil',
-  barricade: 'hammer', seer: 'peer', pick: 'pick', task: 'task', break: 'break', transform: 'transform'
+  barricade: 'hammer', seer: 'peer', task: 'task', break: 'break', transform: 'transform'
 };
 function actCode(a) {
   if (a.fishing) return 'fish';
@@ -1471,7 +1461,7 @@ function targetOf(lobby, a, act) {
   else if (act.id === 'n:cook') t = tile(['f', 'u']);
   else if (act.id === 'n:oil') t = tile(['a']);
   else if (act.id === 'barricade') t = tile(['M']);
-  else if (act.id === 'break' || act.id === 'pick') t = tile(['D']);
+  else if (act.id === 'break') t = tile(['D']);
   else if (act.id === 'seer') t = tile(['O']);
   return t ? [t.cx, t.cy] : null;
 }
@@ -1618,21 +1608,9 @@ function actionsFor(lobby, a) {
       const h = windowAtFront(lobby, a);
       if (h) return { id: 'seer', label: 'Benézni az ablakon', ms: SEER_MS, home: h.id };
     }
-    if (night && outside && role === 'robber' && !game.robberUsed.has(a.pid)) {
-      const h = homeAtFront(lobby, a);
-      if (h && h.id !== a.home && h.kind !== 'church' && !game.broken.has(h.id)) return { id: 'pick', label: 'Zárat feszíteni', ms: LOCKPICK_MS, home: h.id };
-    }
-    if (night && !outside && role === 'robber' && !game.robberUsed.has(a.pid) && a.area - 1 !== a.home && roomSpot(lobby, a, ['c'], 22, 0)) {
-      const owner = Object.values(lobby.g.avatars).find(b => b.alive && b.home === a.area - 1 && b !== a);
-      if (owner) return { id: 'steal', label: 'Szerepkártyát cserélni a ládában', target: owner.pid };
-    }
     if (day && game.day === 1 && role === 'cupid' && !game.lovers) {
       const b = livingNear(lobby, a, TOUCH, b => !game.cupidPicks.includes(b.pid));
       if (b) return { id: 'arrow', label: 'Nyilat lőni: ' + name(b), target: b.pid };
-    }
-    if (day && role === 'troublemaker' && game.tmUsedDay !== game.day) {
-      const b = livingNear(lobby, a, TOUCH, b => !game.tmTouch.includes(b.pid));
-      if (b) return { id: 'touch', label: 'Megérinteni: ' + name(b) + ' (' + (game.tmTouch.length + 1) + '/2)', target: b.pid };
     }
     if (day && game.day === 1 && realRole === 'doppelganger' && !game.dgDone) {
       const b = livingNear(lobby, a, TOUCH);
@@ -1671,6 +1649,7 @@ function actionsFor(lobby, a) {
 
   /* ---- [R] ---- */
   const R = (() => {
+    if (role === 'mayor' && day && !game.mayor && outside && WD(lobby).inPlaza(a.x, a.y)) return { id: 'reveal', label: '🎩 Felfedni magad: polgármester vagyok!' };
     if (realRole === 'werewolf' && night) {
       return a.wolfForm ? { id: 'revert', label: 'Visszaváltozni' } : { id: 'transform', label: 'Átváltozni', ms: TRANSFORM_MS };
     }
@@ -1753,6 +1732,7 @@ function perform(lobby, a, act) {
       fx(lobby, 'break', h.front[0], h.door.y * T + 10, 0);
       fx(lobby, 'break', h.spawn[0], h.spawn[1] + 16, h.id + 1);
       noise(lobby, h.front[0], h.front[1], '💥 Recsegve betört egy ajtó', me);
+      note(lobby, '💥 ' + who(lobby, me) + ' betörte ' + ((lobby.players.filter(p => g.avatars[p.id].home === h.id).map(p => p.name).join(' és ')) || 'egy üres ház') + ' ajtaját.');
       for (const b of Object.values(g.avatars)) {
         if (b.area !== h.id + 1) continue;
         NEEDS.wake(lobby, needsCtx(lobby), b);
@@ -1767,6 +1747,7 @@ function perform(lobby, a, act) {
       game.witchHeal = false;
       fx(lobby, 'heal', target.x, target.y, target.area);
       toast(lobby, me, '🧪 Megmentetted ' + nameOf(lobby, target.pid) + ' életét. Az életmentő italod elfogyott.');
+      note(lobby, '🧪 ' + who(lobby, me) + ' életmentő itallal megmentette: ' + nameOf(lobby, target.pid) + '.');
       toast(lobby, target.pid, '🧪 Valaki egy italt öntött a szádba… túlélted!');
       sendRole(lobby, me);
       return;
@@ -1778,29 +1759,12 @@ function perform(lobby, a, act) {
       const owners = lobby.players.filter(p => g.avatars[p.id].home === h.id).map(p => p.name);
       if (!inside.length) {
         addJournal(lobby, me, '🔮 ' + (owners.length ? owners.join(' és ') + ' háza' : 'A ház') + ' üres volt az éjjel — nincs otthon.');
+        note(lobby, '🔮 ' + who(lobby, me) + ' benézett ' + (owners.length ? owners.join(' és ') + ' házába' : 'egy házba') + ', de üres volt.');
       } else {
         const b = inside.find(x => x.home === h.id) || pick(inside);
         addJournal(lobby, me, '🔮 ' + nameOf(lobby, b.pid) + ' szerepe: ' + roleLabel(roleOf(lobby, b.pid)) + '.');
+        note(lobby, '🔮 ' + who(lobby, me) + ' benézett ' + nameOf(lobby, b.pid) + ' ablakán: ' + roleLabel(roleOf(lobby, b.pid)) + '.');
       }
-      return;
-    }
-
-    case 'pick': {
-      const h = WD(lobby).HOMES[act.home];
-      for (const b of Object.values(g.avatars)) if (b.alive && b.area === h.id + 1) toast(lobby, b.pid, '🥷 Valaki besurrant a házadba!');
-      return enterHome(lobby, a, h);
-    }
-
-    case 'steal': {
-      if (!target) return;
-      game.robberUsed.add(me);
-      [game.roles[me], game.roles[target.pid]] = [game.roles[target.pid], game.roles[me]];
-      [game.shown[me], game.shown[target.pid]] = [game.shown[target.pid], game.shown[me]];
-      game.drunk.delete(me);
-      game.robbed.push(target.pid);
-      addJournal(lobby, me, '🥷 Elcserélted a lapod ' + nameOf(lobby, target.pid) + ' lapjával. Új szereped: ' + roleLabel(game.shown[me]) + '.');
-      sendRole(lobby, me);
-      sendRolesTo(lobby, id => isWolf(lobby, id) || roleOf(lobby, id) === 'minion');
       return;
     }
 
@@ -1811,6 +1775,7 @@ function perform(lobby, a, act) {
       toast(lobby, me, '💘 Talált! (' + game.cupidPicks.length + '/2)');
       if (game.cupidPicks.length === 2) {
         game.lovers = game.cupidPicks.slice();
+        note(lobby, '💘 ' + who(lobby, me) + ' összekötötte ' + game.lovers.map(id => who(lobby, id)).join(' és ') + ' szívét.');
         for (const id of game.lovers) {
           const other = game.lovers.find(x => x !== id) || id;
           toast(lobby, id, '💘 Szerelmes lettél: ' + nameOf(lobby, other) + '! (/sz-szel írhattok egymásnak)');
@@ -1820,22 +1785,14 @@ function perform(lobby, a, act) {
       return;
     }
 
-    case 'touch':
-      if (!target) return;
-      game.tmTouch.push(target.pid);
-      if (game.tmTouch.length === 2) {
-        game.tmUsedDay = game.day;
-        toast(lobby, me, '🃏 Kész. Éjjel ' + game.tmTouch.map(id => nameOf(lobby, id)).join(' és ') + ' szerepe helyet cserél.');
-      } else toast(lobby, me, '🃏 Megérintetted ' + nameOf(lobby, target.pid) + '-t. Még egy ember kell.');
-      return;
-
     case 'copy': {
       if (!target) return;
       game.dgDone = true;
-      const copied = roleOf(lobby, target.pid) === 'drunk' || game.drunk.has(target.pid) ? 'villager' : roleOf(lobby, target.pid);
+      const copied = roleOf(lobby, target.pid);
       game.roles[me] = copied;
       game.shown[me] = copied;
       addJournal(lobby, me, '🎭 Lemásoltad ' + nameOf(lobby, target.pid) + ' szerepét: ' + roleLabel(copied) + '.');
+      note(lobby, '🎭 ' + nameOf(lobby, me) + ' (alakváltó) lemásolta ' + nameOf(lobby, target.pid) + ' szerepét: ' + roleLabel(copied) + ' lett.');
       sendRole(lobby, me);
       if (copied === 'werewolf') sendRolesTo(lobby, id => isWolf(lobby, id) || roleOf(lobby, id) === 'minion');
       if (copied === 'witch') a.home = WD(lobby).HOMES.find(h => h.kind === 'hut').id;
@@ -1844,6 +1801,14 @@ function perform(lobby, a, act) {
 
     case 'board':
       sendTo(lobby, me, { t: 'boardOpen' });
+      return;
+
+    case 'reveal':
+      if (game.mayor || abilityOf(lobby, me) !== 'mayor') return;
+      game.mayor = me;
+      broadcast(lobby, { t: 'toast', text: '🎩 ' + nameOf(lobby, me) + ' felfedte magát: ő a falu polgármestere! A szavazata mostantól kettőt ér.' });
+      note(lobby, '🎩 ' + nameOf(lobby, me) + ' felfedte magát: polgármester.');
+      sendRoster(lobby);
       return;
 
     case 'task':
@@ -1857,6 +1822,7 @@ function perform(lobby, a, act) {
       game.inspected = game.inspected || {};
       (game.inspected[me] = game.inspected[me] || []).push(c.id);
       addJournal(lobby, me, '🔍 ' + nameOf(lobby, c.id) + ' holtteste: ' + (CORPSE_TRUTH[c.cause] || 'semmi különös.'));
+      note(lobby, '🔍 ' + who(lobby, me) + ' megvizsgálta ' + nameOf(lobby, c.id) + ' holttestét.');
       const entry = (game.board || []).find(e => e.id === c.id && !e.cause);
       if (entry) { entry.cause = c.cause; entry.by = nameOf(lobby, me); sendBoard(lobby); }
       return;
@@ -1865,6 +1831,10 @@ function perform(lobby, a, act) {
     case 'peek':
       a.peek = !a.peek;
       sendTo(lobby, me, { t: 'peek', on: a.peek });
+      if (a.peek && isNight(lobby) && abilityOf(lobby, me) === 'littlegirl') {
+        game.peekNoted = game.peekNoted || {};
+        if (game.peekNoted[me] !== game.day) { game.peekNoted[me] = game.day; note(lobby, '👧 ' + nameOf(lobby, me) + ' (kislány) kilesett az ablakán.'); }
+      }
       return;
 
     case 'barricade':
@@ -1883,6 +1853,7 @@ function perform(lobby, a, act) {
       a.peek = false;
       sendTo(lobby, me, { t: 'peek', on: false });
       toast(lobby, me, '🐺 Átváltoztál!');
+      note(lobby, '🐺 ' + nameOf(lobby, me) + ' farkassá változott ' + WD(lobby).placeName(a.x, a.y) + '.');
       return;
 
     case 'revert':
@@ -1896,6 +1867,7 @@ function perform(lobby, a, act) {
       game.witchPoison = false;
       sendTo(lobby, me, { t: 'fx', kind: 'poison', x: Math.round(target.x), y: Math.round(target.y), area: target.area });
       toast(lobby, me, '🧪 Megmérgezted ' + nameOf(lobby, target.pid) + '-t. Hajnalban hat.');
+      note(lobby, '🧪 ' + who(lobby, me) + ' mérget csempészett ide: ' + who(lobby, target.pid) + '.');
       sendRole(lobby, me);
       return;
 
@@ -1904,6 +1876,7 @@ function perform(lobby, a, act) {
       game.traps.push({ x: Math.round(a.x), y: Math.round(a.y), owner: me });
       sendTo(lobby, me, { t: 'traps', list: game.traps.filter(x => x.owner === me) });
       toast(lobby, me, '🪤 Csapda élesítve.');
+      note(lobby, '🪤 ' + who(lobby, me) + ' csapdát rakott ' + WD(lobby).placeName(a.x, a.y) + '.');
       return;
 
     case 'lampOut':
@@ -1911,12 +1884,14 @@ function perform(lobby, a, act) {
       game.lampsOut.add(act.lamp);
       sendLamps(lobby);
       fx(lobby, 'lampOut', WD(lobby).LAMPS[act.lamp][0], WD(lobby).LAMPS[act.lamp][1], 0);
+      note(lobby, '🕯️ ' + who(lobby, me) + ' eloltott egy utcai lámpást.');
       return;
 
     case 'erase':
       game.minionUsed.add(me);
       game.pendingPrints = game.pendingPrints.filter(([x, y]) => Math.hypot(x - a.x, y - a.y) > 48);
       toast(lobby, me, '🧹 Eltüntetted a közeli nyomokat.');
+      note(lobby, '🧹 ' + who(lobby, me) + ' eltüntette a mancsnyomokat ' + WD(lobby).placeName(a.x, a.y) + '.');
       return;
 
     case 'fake':
@@ -1924,6 +1899,7 @@ function perform(lobby, a, act) {
       a.fakeUntil = t + 6000;
       a.lastPrint = null;
       toast(lobby, me, '🐾 Hat másodpercig mancsnyomokat hagysz.');
+      note(lobby, '🐾 ' + who(lobby, me) + ' hamis mancsnyomokat hagyott ' + WD(lobby).placeName(a.x, a.y) + '.');
       return;
   }
 }
@@ -1947,6 +1923,7 @@ function wolfAttack(lobby, wolf, target) {
     toast(lobby, wolf.pid, '🛡️ Valaki visszavert! 3 mp-re megbénultál.');
     if (guard !== target) toast(lobby, target.pid, '🛡️ Egy farkas rád vetette magát, de valaki visszaverte!');
     noise(lobby, target.x, target.y, '⚔️ Dulakodás zaja hallatszik');
+    note(lobby, '🛡️ ' + who(lobby, guard.pid) + ' visszaverte ' + who(lobby, wolf.pid) + ' támadását' + (guard !== target ? ' — ' + nameOf(lobby, target.pid) + ' életben maradt' : '') + '.');
     return;
   }
 
@@ -1960,10 +1937,12 @@ function wolfAttack(lobby, wolf, target) {
     toast(lobby, target.pid, '🧓 Fellökted a támadót és elmenekültél! A következő támadást már nem éled túl.');
     toast(lobby, wolf.pid, '🧓 Az öreg fellökött és elmenekült!');
     noise(lobby, target.x, target.y, '😱 Velőtrázó sikoly');
+    note(lobby, '🧓 ' + who(lobby, target.pid) + ' túlélte ' + who(lobby, wolf.pid) + ' támadását, és elmenekült.');
     return;
   }
 
   target.dyingUntil = t + DYING_MS;
+  note(lobby, '🐺 ' + who(lobby, wolf.pid) + ' támadott ' + WD(lobby).placeName(target.x, target.y) + ' — áldozat: ' + who(lobby, target.pid) + '.');
   target.peek = false;
   NEEDS.wake(lobby, needsCtx(lobby), target);
   fx(lobby, 'attack', target.x, target.y, target.area, { victim: target.pid });

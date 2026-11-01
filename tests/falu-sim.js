@@ -78,8 +78,8 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(!lobby.settings.custom, 'nem gazda nem állíthat szerepeket');
     say(P.Anna, { t: 'start' });
     ok(lobby.phase === 'lobby' && P.Anna.ws.last('toast').text.includes('Legalább 3'), '2 fővel nem indul, hibaüzenet jön');
-    say(P.Anna, { t: 'opts', daySec: 999, nightSec: 10, drunkWobble: false });
-    ok(lobby.settings.daySec === 600 && lobby.settings.nightSec === 30 && lobby.settings.drunkWobble === false, 'beállítások határok közé szorítva');
+    say(P.Anna, { t: 'opts', daySec: 999, nightSec: 10 });
+    ok(lobby.settings.daySec === 600 && lobby.settings.nightSec === 30, 'beállítások határok közé szorítva');
   }
 
   /* ------------------------------------------- teljes kör: farkas, boszorkány */
@@ -311,46 +311,31 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     placeHome(P.Feri, P.Feri.a.home);
     place(P.Gabi, P.Gabi.a.x, P.Gabi.a.y);
     await toPhase(lobby, 'day');
-    ok(P.Feri.ws.all('clue').some(c => c.text.includes('🦉')), 'az éjjeli bagoly hajnali jelentést kapott');
+    ok(P.Feri.ws.all('clue').some(c => c.text.includes('🔦')), 'az éjjeliőr hajnali jelentést kapott');
     say(P.Anna, { t: 'toLobby' });
   }
 
-  /* ------------------------------------- rabló, bajkeverő, alakváltó, részeges */
+  /* ------------------------------------------------ alakváltó, polgármester */
   {
-    say(P.Anna, { t: 'roles', wolves: 1, roles: { robber: true, troublemaker: true, doppelganger: true, drunk: true, seer: true } });
+    say(P.Anna, { t: 'roles', wolves: 1, roles: { doppelganger: true, seer: true, mayor: true } });
     say(P.Anna, { t: 'start' });
-    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'robber', Cili: 'troublemaker', Dani: 'doppelganger', Emma: 'drunk', Feri: 'seer', Gabi: 'villager' });
+    setRoles(lobby, P, { Anna: 'werewolf', Béla: 'mayor', Cili: 'villager', Dani: 'doppelganger', Emma: 'villager', Feri: 'seer', Gabi: 'villager' });
     scatter(P);
     // alakváltó lemásolja a látnokot
     place(P.Dani, ...plaza(0, 0)); place(P.Feri, ...plaza(10, 0));
     await sleep(60);
     await hold(P.Dani, 'E');
     ok(game(lobby).roles[P.Dani.id] === 'seer' && P.Dani.ws.last('role').role === 'seer', 'az alakváltó látnok lett');
-    // bajkeverő: Gabi + Anna
-    place(P.Cili, ...plaza(40, 40)); place(P.Gabi, ...plaza(50, 40));
-    await sleep(60);
-    await hold(P.Cili, 'E');
-    place(P.Gabi, ...plaza(200, 40)); place(P.Anna, ...plaza(30, 40));
-    await sleep(60);
-    await hold(P.Cili, 'E');
-    ok(game(lobby).tmTouch.length === 2, 'a bajkeverő megérintett két embert');
-    await toPhase(lobby, 'night');
-    ok(game(lobby).roles[P.Gabi.id] === 'werewolf' && game(lobby).roles[P.Anna.id] === 'villager', 'éjszakára Gabi és Anna szerepe megcserélődött');
-    ok(game(lobby).drunk.has(P.Emma.id) && game(lobby).roles[P.Emma.id] !== 'drunk', 'a részeges lapja kicserélődött (' + game(lobby).roles[P.Emma.id] + ')');
-    ok(P.Emma.ws.last('role').role === 'drunk', 'a részeges továbbra is részegesnek hiszi magát');
-    // rabló: Gabi (most farkas) házába tör, és ellopja a lapját
-    const gh = FALU.HOMES[P.Gabi.a.home];
-    placeFront(P.Béla, gh.id);
-    await sleep(60);
-    await hold(P.Béla, 'E');
-    ok(P.Béla.a.area === gh.id + 1, 'a rabló bejutott Gabi házába');
-    const chest = (() => { for (let y = gh.room.y0; y <= gh.room.y1; y++) for (let x = gh.room.x0; x <= gh.room.x1; x++) if (FALU.tileAt(x, y) === 'c') return [x * T + 8, y * T + 8 + 12]; })();
-    place(P.Béla, chest[0], chest[1]);
-    await sleep(60);
-    await hold(P.Béla, 'E');
-    ok(game(lobby).roles[P.Béla.id] === 'werewolf' && game(lobby).roles[P.Gabi.id] === 'robber', 'a rabló elcserélte a lapját: most ő a farkas');
-    await toPhase(lobby, 'day');
-    ok(P.Gabi.ws.all('toast').some(m => m.text.includes('kicserélte')), 'Gabi hajnalban megtudta, hogy kirabolták');
+    // polgármester: a főtéren felfedi magát
+    place(P.Béla, 5 * T, 10 * T + 8);
+    ok(!MODE._internal.actionsFor(lobby, P.Béla.a).R, 'a polgármester csak a főtéren fedheti fel magát');
+    place(P.Béla, ...plaza(60, 30));
+    const rv = MODE._internal.actionsFor(lobby, P.Béla.a).R;
+    ok(rv && rv.id === 'reveal', 'a főtéren: „Felfedni magad: polgármester vagyok!”');
+    await hold(P.Béla, 'R');
+    ok(game(lobby).mayor === P.Béla.id, 'a polgármester felfedte magát');
+    ok(P.Cili.ws.last('roster').players.find(p => p.id === P.Béla.id).mayor, 'mindenki látja, ki a polgármester');
+    ok(P.Gabi.ws.all('toast').some(m => /polgármestere/.test(m.text)), 'a falu értesült róla');
     say(P.Anna, { t: 'toLobby' });
   }
 
@@ -939,6 +924,9 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(G.result && /falu/i.test(G.result.headline), 'az egyetlen farkas halálával a falu nyert');
     const entry = (B.Edit.ws.last('board').list || []).find(e => e.id === B.Ádám.id);
     ok(entry && entry.cause === 'vote' && entry.day >= 1, 'a hirdetőtáblán: ki, mikor, hogyan');
+    const ov = B.Edit.ws.last('over');
+    ok(ov && ov.timeline.some(e => /Szavazás/.test(e.text)) && ov.timeline.some(e => /Bíróság/.test(e.text)) && ov.timeline.some(e => /☠️/.test(e.text)),
+      'a játék végén visszajátszás: szavazás, bíróság, halál');
   }
   {
     // Felmentés, végrendelet a táblán, vizsgálat után a halál oka, szellemek csevegése
@@ -955,7 +943,9 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     LC.g.clock.end = Date.now(); await sleep(120);
     for (const n of ['Feri', 'Gizi', 'Hugó', 'Kata']) say(C[n], { t: 'judge', v: 'innocent' });
     say(C.Ica, { t: 'judge', v: 'guilty' });
+    G.mayor = C.Ica.id;   // Ica a felfedett polgármester: a szavazata kettőt ér
     LC.g.clock.end = Date.now(); await sleep(120);
+    ok(C.Hugó.ws.last('verdict').guilty === 2 && C.Hugó.ws.last('verdict').innocent === 4, 'a polgármester ítélet-szavazata kettőt ér (2 : 4)');
     ok(C.Jenő.a.alive && LC.g.clock.phase === 'night', 'ártatlan többséggel felmentették, jön az éjszaka');
     // Éjjel a farkas megöli Gizit — a táblára a végrendelete is kikerül, a halál oka még titok
     C.Feri.a.wolfForm = true;
@@ -965,6 +955,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     await toPhase(LC, 'day');
     const e = (C.Hugó.ws.last('board').list || []).find(x => x.id === C.Gizi.id);
     ok(e && e.will === 'Feri farkas.', 'a végrendelet kikerült a hirdetőtáblára');
+    ok(G.timeline.some(x => x.night && /támadott/.test(x.text) && /Feri/.test(x.text)), 'a visszajátszásban ott az éjszakai támadás, a farkas nevével');
     ok(e && e.cause === null, 'vizsgálós módban a halál oka a táblán még ismeretlen');
     const corpse = G.corpses.find(c => c.id === C.Gizi.id);
     place(C.Hugó, corpse.x + 6, corpse.y);

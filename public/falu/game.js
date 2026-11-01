@@ -495,7 +495,9 @@
       }
       let e = ents.get(p.id);
       if (!e) { e = newEnt(); ents.set(p.id, e); }
-      e.name = p.name; e.look = p.look; e.online = p.online;
+      // A felfedett polgármester neve előtt cilinder.
+      if (p.mayor && old && !old.mayor) SND.play('fanfare');
+      e.name = (p.mayor ? '🎩 ' : '') + p.name; e.look = p.look; e.online = p.online;
     }
     for (const [id, e] of ents) {
       if (!id.includes(':') && !list.some(p => p.id === id)) { destroyEnt(e); ents.delete(id); }
@@ -1040,13 +1042,6 @@
       const len = Math.hypot(vx, vy);
       if (len) {
         vx = vx / len * analog; vy = vy / len * analog;
-        // A részeges éjjel dülöngél (ha a szobagazda bekapcsolta).
-        if (myRole() === 'drunk' && night && S.role.settings && S.role.settings.drunkWobble && S.alive) {
-          const w = Math.sin(time / 260) * 0.75;
-          const nx = vx - vy * w, ny = vy + vx * w;
-          const l2 = Math.hypot(nx, ny);
-          vx = nx / l2 * analog; vy = ny / l2 * analog;
-        }
       }
       me.moving = !!len;
       if (vx) me.dir = vx < 0 ? 1 : 2;

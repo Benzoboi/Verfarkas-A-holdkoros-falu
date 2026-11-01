@@ -40,9 +40,12 @@ Helyi hálón:   http://192.168.x.x:4600     <- a te géped tényleges címe
 A `http://localhost:4600/falu/` címen a Vérfarkas egy bejárható, felülnézetes faluban zajlik.
 
 **Előszoba.** Amíg vártok, sétálhattok. A 🎨 gombbal szerkesztheted a karakteredet (bőr, haj,
-tunika, kalap, kiegészítő). A szobagazda összeállítja a szerepeket: a panel mind a 17 szerepnél
+tunika, kalap, kiegészítő). A szobagazda összeállítja a szerepeket: a panel mind a 15 szerepnél
 leírja, hogyan működik térben, és létszám szerint ajánl összeállítást (3–18 fő).
-Itt állítható a napszakok hossza, a részeges dülöngélése és az első napi szavazás is.
+Itt állítható a napszakok hossza és az első napi szavazás is. A szerepek között van 🎩 **Polgármester**
+(a főtéren felfedheti magát, onnantól a szavazata kettőt ér) és 🔦 **Éjjeliőr** (kétszer messzebbre lát
+a sötétben, és hajnalban megtudja, járt-e valaki a házában). A játék végén 🎬 **visszajátszás** mutatja
+napról napra, mi történt valójában: ki kit támadott meg, kit nézett meg a látnok, hol őrködött a testőr…
 
 **Játék.** Nappal beszélgettek (csak a közelben állók hallanak), utána megkondul a harang, és
 **csak a főtéren lehet szavazni**. Éjjel sötét van: a saját fényköröd és a lámpások körül látsz.

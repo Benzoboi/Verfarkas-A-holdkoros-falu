@@ -110,7 +110,6 @@
       <label class="cb"><input id="optEvents" type="checkbox"> Véletlen események (telihold, vihar, vásárnap, köd)</label>
       <label class="cb"><input id="optSleep" type="checkbox"> Alvás és kialvatlanság (furcsa látomások)</label>
       <label class="cb"><input id="optCollide" type="checkbox"> A játékosok nem léphetnek egymásba</label>
-      <label class="cb"><input id="optWobble" type="checkbox"> A részeges éjjel dülöngél</label>
       <label class="cb"><input id="optFirstVote" type="checkbox"> Az első napon is legyen szavazás</label>
       <label class="cb"><input id="optNeedsAll" type="checkbox"> Víz, hideg és lámpásolaj is (az éhség mellett)</label>
       <label class="cb"><input id="optTrial" type="checkbox"> Bíróság: a vádlott védekezhet, utána bűnös / ártatlan szavazás</label>
@@ -204,6 +203,10 @@
     <h2 id="ovHead"></h2>
     <p id="ovExplain"></p>
     <div id="ovList"></div>
+    <details id="ovReplay" class="ov-replay" open>
+      <summary>🎬 Mi történt valójában?</summary>
+      <div id="ovTimeline"></div>
+    </details>
     <div class="row-btns">
       <button id="overHost" class="primary">↺ Vissza az előszobába</button>
       <button id="ovClose" class="ghost">Bezár</button>

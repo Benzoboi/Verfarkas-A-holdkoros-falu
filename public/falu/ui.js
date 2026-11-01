@@ -137,7 +137,6 @@
         if (document.activeElement !== inp) inp.value = st[key];
         inp.disabled = !host;
       }
-      $('optWobble').checked = !!st.drunkWobble; $('optWobble').disabled = !host;
       $('optFirstVote').checked = !!st.firstDayVote; $('optFirstVote').disabled = !host;
       if (document.activeElement !== $('optNeeds')) $('optNeeds').value = String(st.needs == null ? 2 : st.needs);
       $('optNeeds').disabled = !host;
@@ -186,10 +185,10 @@
     $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
     $('startBtn').onclick = () => ctx.send({ t: 'start' });
     $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
-    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optNeedsAll', 'optNightTasks', 'optTrial']) {
+    for (const id of ['optDay', 'optVote', 'optNight', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optNeedsAll', 'optNightTasks', 'optTrial']) {
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
-        drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
+        firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
         wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
         events: $('optEvents').checked,
         needsAll: $('optNeedsAll').checked, nightTasks: $('optNightTasks').checked, trial: $('optTrial').checked
@@ -767,6 +766,16 @@
           row.appendChild(el('span', 'wn', r.won ? '🏆' : ''));
           list.appendChild(row);
         }
+        // Visszajátszás: napokra és éjszakákra bontva, időrendben.
+        const tl = m.timeline || [];
+        $('ovReplay').hidden = !tl.length;
+        let html = '', last = '';
+        for (const e of tl) {
+          const head = e.day + '. ' + (e.night ? 'éjszaka 🌙' : 'nap ☀️');
+          if (head !== last) { html += '<h4>' + head + '</h4>'; last = head; }
+          html += '<div class="tl-item">' + esc(e.text) + '</div>';
+        }
+        $('ovTimeline').innerHTML = html;
       },
       onArea() { renderVotes(); },
       onNeeds(m) { renderNeeds(m); },

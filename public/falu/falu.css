@@ -668,3 +668,10 @@ body.touch #holdBar { bottom: 272px; }
 .jr-will-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
 body.touch .banner.trial { top: 100px; }
 @media (orientation: landscape) and (max-height: 560px) { body.touch .banner.trial { top: 40px; } }
+
+/* ======================================================== visszajátszás a játék végén */
+.ov-replay { margin-top: 12px; text-align: left; }
+.ov-replay summary { cursor: pointer; color: var(--gold); font-weight: 800; font-size: 1.02rem; margin-bottom: 6px; }
+#ovTimeline { max-height: 38vh; overflow-y: auto; padding-right: 4px; }
+#ovTimeline h4 { margin: 10px 0 4px; color: var(--gold); font-size: .85rem; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.tl-item { font-size: .84rem; padding: 2px 0 2px 6px; border-left: 2px solid rgba(216, 178, 107, .25); margin: 2px 0; }

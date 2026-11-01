@@ -88,42 +88,29 @@
            'hagyhatsz pár másodpercig, hogy gyanúsnak tűnj.'
     },
     insomniac: {
-      name: 'Éjjeli bagoly', emoji: '🦉', team: 'village', color: '#a99cf0', advanced: true,
-      short: 'Kétszer akkorát látsz a sötétben.',
-      how: 'Nem alszol: a sötétben kétszer akkora a látóköröd, mint másoké. Hajnalban megtudod, ' +
-           'járt-e valaki éjjel a házadban, és megváltozott-e a szereped.'
+      name: 'Éjjeliőr', emoji: '🔦', team: 'village', color: '#a99cf0',
+      short: 'Kétszer messzebbre látsz a sötétben, és tudod, ki járt nálad.',
+      how: 'Éjjel kétszer akkora a látóköröd, mint másoké — lámpás nélkül is. Hajnalban megtudod, ' +
+           'járt-e valaki éjjel a házadban.'
     },
-    robber: {
-      name: 'Rabló', emoji: '🥷', team: 'village', color: '#d9a441', advanced: true,
-      short: 'Zárat feszítesz, és szerepet lopsz.',
-      how: 'Éjjel valaki ajtajánál [E]-t nyomva tartva 8 mp alatt csendben kinyitod a zárat. Bent a ládánál ' +
-           '[E]-vel kicseréled a szerepkártyádat a gazdáéval, és megnézed az újat (éjjelente egyszer). ' +
-           'Ha a gazda otthon van, látja, hogy besurrantál.'
-    },
-    troublemaker: {
-      name: 'Bajkeverő', emoji: '🃏', team: 'village', color: '#e08bd0', advanced: true,
-      short: 'Két ember szerepét cseréled meg.',
-      how: 'Nappal érints meg két embert [E]-vel (észrevétlenül, ha tudsz). Éjszakára megcserélődik a ' +
-           'szerepük. Naponta egyszer.'
+    mayor: {
+      name: 'Polgármester', emoji: '🎩', team: 'village', color: '#e8c56a',
+      short: 'Felfedheted magad — onnantól a szavazatod kettőt ér.',
+      how: 'Nappal a főtéren [R]-rel felfedheted magad az egész falu előtt (egyszer a játékban). Onnantól ' +
+           'mindenki tudja, ki vagy, és a szavazásnál meg az ítéletnél a szavazatod kettőt ér. ' +
+           'Csak vigyázz: a farkasok is tudni fogják…'
     },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',
       how: 'Az első napon érints meg valakit [E]-vel: attól kezdve az ő szerepe a tiéd, csapatostul. ' +
            'Ha az első éjszakáig nem másolsz, falusi maradsz.'
-    },
-    drunk: {
-      name: 'Részeges', emoji: '🍺', team: 'village', color: '#c9a227', advanced: true,
-      short: 'Nem tudod, ki vagy valójában.',
-      how: 'Az első éjjel kicseréled a szerepedet egy játékban nem lévő lappal — de nem tudod, mire. ' +
-           'Úgy játszol, mintha falusi lennél, a valódi csapatod viszont az új lapé. ' +
-           'Ha a szobagazda bekapcsolta, éjjel dülöngélve jársz.'
     }
   };
 
   /** A különleges szerepek az ajánlás sorrendjében. */
-  const SPECIALS = ['seer', 'bodyguard', 'witch', 'hunter', 'littlegirl', 'minion', 'elder', 'cupid', 'mason',
-                    'tanner', 'insomniac', 'robber', 'troublemaker', 'doppelganger', 'drunk'];
+  const SPECIALS = ['seer', 'bodyguard', 'witch', 'hunter', 'mayor', 'littlegirl', 'minion', 'elder', 'cupid', 'mason',
+                    'tanner', 'insomniac', 'doppelganger'];
   // Ezeket nem ajánljuk magunktól — tapasztalt társaságnak valók.
   const AUTO_SPECIALS = SPECIALS.filter(k => !ROLES[k].advanced);
 
