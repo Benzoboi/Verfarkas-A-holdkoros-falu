@@ -1077,6 +1077,7 @@ function hang(lobby, victim) {
 const isHunt = lobby => lobby.settings.variant === 'hunt';
 const HUNT_KILL_REACH = 20;
 const HUNT_KILL_CD = 4000;
+const HUNT_TRANSFORM_MS = 2000;   // ennyi ideig tart az átváltozás (ezalatt látszik, hogy valami történik)
 const SHOT_RANGE = 8 * T;
 const SHOT_CONE = 0.7;          // ~40°: ennyire kell a célpont felé nézni
 const SHOT_CD = 1500;
@@ -1187,9 +1188,12 @@ function dropGun(lobby, a) {
 
 function tickHunt(lobby, t) {
   const game = GAME(lobby), h = game.hunt, g = lobby.g;
+  for (const a of Object.values(g.avatars)) if (a.transformUntil && !a.hold) a.transformUntil = 0;
+  tickHolds(lobby, t);
+  if (game.result) return;
   let changed = false;
   for (const a of Object.values(g.avatars)) {
-    if (!a.alive || a.area !== 0 || !roleOf(lobby, a.pid)) continue;
+    if (!a.alive || a.area !== 0 || a.wolfForm || !roleOf(lobby, a.pid)) continue;
     for (let i = h.coins.length - 1; i >= 0; i--) {
       const c = h.coins[i];
       if (Math.hypot(a.x - c.x, a.y - c.y) > COIN_REACH) continue;
@@ -1227,14 +1231,23 @@ function aimTarget(lobby, a) {
   return best;
 }
 
-function huntAction(lobby, a) {
+function huntActions(lobby, a) {
   const h = GAME(lobby).hunt, t = now();
   if (isWolf(lobby, a.pid)) {
+    // Emberként nem tud ölni: előbb át kell változnia (R), ami 2 mp és látható; vissza is változhat.
+    const R = a.wolfForm ? { id: 'revert', label: 'Visszaváltozni emberré' } : { id: 'transform', label: 'Átváltozni farkassá', ms: HUNT_TRANSFORM_MS };
     const prey = livingNear(lobby, a, HUNT_KILL_REACH, b => !isWolf(lobby, b.pid) && !!roleOf(lobby, b.pid));
-    if (!prey) return null;
-    if ((h.cd[a.pid] || 0) > t) return { label: '🐺 Még liheg… (' + Math.ceil((h.cd[a.pid] - t) / 1000) + ' mp)' };
-    return { id: 'hkill', label: '🐺 Támadás: ' + nameOf(lobby, prey.pid), target: prey.pid };
+    let E = null;
+    if (prey && !a.wolfForm) E = { label: 'Emberként nem tudsz ölni — [R]: átváltozás' };
+    else if (prey && (h.cd[a.pid] || 0) > t) E = { label: '🐺 Még liheg… (' + Math.ceil((h.cd[a.pid] - t) / 1000) + ' mp)' };
+    else if (prey) E = { id: 'hkill', label: '🐺 Támadás: ' + nameOf(lobby, prey.pid), target: prey.pid };
+    return { E, R };
   }
+  return { E: huntAction(lobby, a), R: null };
+}
+
+function huntAction(lobby, a) {
+  const h = GAME(lobby).hunt, t = now();
   if (h.gunOwner === a.pid) {
     if ((h.cd[a.pid] || 0) > t) return { label: '🔫 Újratöltés…' };
     const b = aimTarget(lobby, a);
@@ -1250,7 +1263,7 @@ function huntPerform(lobby, a, act) {
   const me = a.pid;
   if (act.id === 'hkill') {
     const b = g.avatars[act.target];
-    if (!isWolf(lobby, me) || !b || !b.alive || b.area !== a.area || dist(a, b) > HUNT_KILL_REACH + 4 || (h.cd[me] || 0) > t) return;
+    if (!isWolf(lobby, me) || !a.wolfForm || !b || !b.alive || b.area !== a.area || dist(a, b) > HUNT_KILL_REACH + 4 || (h.cd[me] || 0) > t) return;
     h.cd[me] = t + HUNT_KILL_CD;
     fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid });
     noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
@@ -1809,7 +1822,7 @@ function actionsFor(lobby, a) {
   const t = now();
   const out = { E: null, R: null };
   if (!game || game.result || !a.alive || a.dyingUntil || a.stunUntil > t) return out;
-  if (isHunt(lobby)) { out.E = huntAction(lobby, a); return out; }
+  if (isHunt(lobby)) return huntActions(lobby, a);
   const role = abilityOf(lobby, a.pid);
   const realRole = roleOf(lobby, a.pid);
   const night = isNight(lobby);

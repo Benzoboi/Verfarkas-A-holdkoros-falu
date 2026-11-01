@@ -95,7 +95,7 @@ naplóban (J) bármikor megírhatsz. A halottak szellemként egymással beszélg
 
 **🎯 Vadászat mód** (az előszobában a „Játék” résznél választható). Gyors, pörgős kör: mindenki látja
 mindenki nevét, nincs éjszaka és szavazás. Egy **vérfarkas** emberként jár a többiek között, és a
-közelben állókat [E]-vel megtámadhatja (4 mp-enként). Egy **vadásznál** puska van: nézz a célpont felé,
+közelben állókat — de csak farkassá változva ([R] 2 mp-ig, ezt a közelben látják) — [E]-vel megtámadhatja (4 mp-enként); [R]-rel vissza is változhat. Egy **vadásznál** puska van: nézz a célpont felé,
 [E]: lövés — ha a farkast találod, nyer a falu, de ha ártatlant lősz le, te is meghalsz, és a puska
 a földre esik, ahonnan bármelyik falusi felveheti. A falusiak közben **aranyat 🪙** gyűjtenek (csak rá
 kell lépni); a gyűjtött arany névhez kötve megmarad, később boltban költhető lesz. Ha lejár az idő

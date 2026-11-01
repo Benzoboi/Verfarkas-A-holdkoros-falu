@@ -1006,8 +1006,12 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     scatter(H);
     // a farkas megtámad egy falusit
     place(H.Ottó, ...plaza(0, 0)); place(H.Lili, ...plaza(10, 0));
+    const k0 = MODE._internal.actionsFor(LH, H.Lili.a);
+    ok(k0.E && !k0.E.id && k0.R && k0.R.id === 'transform', 'emberként a farkas nem tud ölni, előbb át kell változnia');
+    await hold(H.Lili, 'R');
+    ok(H.Lili.a.wolfForm, 'a farkas átváltozott');
     const ka = MODE._internal.actionsFor(LH, H.Lili.a).E;
-    ok(ka && ka.id === 'hkill', 'a farkas a közelben álló falusit megtámadhatja');
+    ok(ka && ka.id === 'hkill', 'farkasként a közelben álló falusit megtámadhatja');
     say(H.Lili, { t: 'act', k: 'E', on: true }); await sleep(80);
     ok(!H.Ottó.a.alive, 'Ottó meghalt');
     ok(MODE._internal.actionsFor(LH, H.Lili.a).E === null || !MODE._internal.actionsFor(LH, H.Lili.a).E.id, 'a farkasnak utána pihennie kell');

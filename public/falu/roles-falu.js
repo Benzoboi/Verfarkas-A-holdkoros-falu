@@ -118,8 +118,9 @@
   /** Vadászat módban a farkas és a falusi mást csinál, mint a falu-játékban. */
   const HUNT_HOW = {
     werewolf: { short: 'Emberként jársz köztük — és senki sem tudja, ki vagy.',
-      how: 'Menj oda valakihez, és [E]: támadás (4 mp-enként egyszer). Mindenkit el kell kapnod, mielőtt felvirrad — ' +
-           'de vigyázz, a vadásznál puska van. Az aranyat te is felszedheted, hogy ne lógj ki a sorból.' },
+      how: 'Emberként nem tudsz ölni: tartsd nyomva az [R]-t 2 mp-ig, és átváltozol farkassá (ezt a közelben látják!). ' +
+           'Farkasként gyorsabb vagy, és [E]-vel támadsz (4 mp-enként). [R]-rel bármikor visszaváltozhatsz, hogy elvegyülj. ' +
+           'Mindenkit el kell kapnod, mielőtt felvirrad — de a vadásznál puska van. Emberként az aranyat is felszedheted.' },
     villager: { short: 'Gyűjtsd az aranyat, és maradj életben!',
       how: 'Járd be a falut, és szedd fel a csillogó aranyakat 🪙 (csak rájuk kell lépni). Figyeld, ki viselkedik gyanúsan. ' +
            'Ha a vadász meghal, a puskája a földre esik — [E]-vel felveheted, és te lehetsz az új vadász.' }
