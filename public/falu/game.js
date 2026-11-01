@@ -337,6 +337,7 @@
       case 'reset':
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
+        S.coins = null; S.gun = null; drawCoins(); drawGun(); renderHuntHud();
         UI.onReset();
         break;
       case 's': applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
@@ -383,6 +384,13 @@
         break;
       }
       case 'fires': S.fires = new Set(m.h); break;
+      case 'coins': S.coins = m; drawCoins(); renderHuntHud(); break;
+      case 'gun': {
+        const had = S.gun && S.gun.mine;
+        S.gun = m; drawGun(); renderHuntHud();
+        if (m.mine && !had) SND.play('chime');
+        break;
+      }
       case 'will': S.will = m.text; UI.onWill(m.text); break;
       case 'board': {
         const before = S.board ? S.board.length : 0;
@@ -731,6 +739,7 @@
     for (const [id, e] of ents) ensureSprite(e, id);
     placeHomeMarker();
     drawPrints(); drawCorpses(); drawTraps();
+    this.coinSprites = new Map(); drawCoins(); drawGun();
   }
 
   function addSheet(key, canvas) {
@@ -761,6 +770,41 @@
     }).setOrigin(0.5, 1).setResolution(4).setDepth(100002);
     scene.homeMarker.homeId = home;
     scene.tweens.add({ targets: scene.homeMarker, y: '-=2', duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  /* --------------------------------------------- Vadászat: arany, puska */
+
+  function drawCoins() {
+    if (!scene) return;
+    scene.coinSprites = scene.coinSprites || new Map();
+    const want = new Map(((S.coins && S.coins.list) || []).map(([id, x, y]) => [id, [x, y]]));
+    for (const [id, spr] of scene.coinSprites) if (!want.has(id)) { spr.destroy(); scene.coinSprites.delete(id); }
+    for (const [id, [x, y]] of want) {
+      if (scene.coinSprites.has(id)) continue;
+      const spr = scene.add.image(x, y, 'coin').setDepth(y - 1);
+      scene.tweens.add({ targets: spr, y: y - 2, scaleX: 0.55, duration: 600 + (id % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      scene.coinSprites.set(id, spr);
+    }
+  }
+
+  function drawGun() {
+    if (!scene) return;
+    if (scene.gunSprite) { scene.gunSprite.destroy(); scene.gunGlow.destroy(); scene.gunSprite = null; }
+    const d = S.gun && S.gun.drop;
+    if (!d) return;
+    scene.gunSprite = scene.add.image(d.x, d.y + 2, 'rifle').setDepth(d.y).setAngle(-12);
+    scene.gunSprite.area = d.area;
+    scene.gunGlow = scene.add.image(d.x, d.y, 'glow').setBlendMode('ADD').setDepth(50001).setScale(0.8).setTint(0xffe9a0);
+    scene.tweens.add({ targets: scene.gunGlow, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });
+  }
+
+  function renderHuntHud() {
+    const box = $('huntHud');
+    const on = S.phase === 'play' && !!S.coins;
+    box.hidden = !on;
+    if (!on) return;
+    box.innerHTML = '🪙 ' + S.coins.mine + ' <span class="hh-total">· összesen ' + S.coins.total + '</span>' +
+      (S.gun && S.gun.mine ? '<div class="hh-gun">🔫 Nálad a puska — nézz a célpont felé, [E]: lövés</div>' : '');
   }
 
   function ensureSprite(e, id) {
@@ -863,7 +907,11 @@
     if (S.phase === 'lobby') out.mode = 'lobby';
     else if (S.phase === 'play' && S.clock) {
       const c = S.clock;
-      if (c.phase === 'night') {
+      if (c.phase === 'hunt') {
+        const prog = c.end > c.start ? Math.max(0, Math.min(1, (t - c.start) / (c.end - c.start))) : 0.5;
+        out.mode = 'night';
+        out.tension = Math.min(1, 0.35 + prog * 0.5 + (S.dying ? 0.4 : 0));
+      } else if (c.phase === 'night') {
         const prog = c.end > c.start ? Math.max(0, Math.min(1, (t - c.start) / (c.end - c.start))) : 0.5;
         out.mode = 'night';
         out.tension = Math.min(1, 0.3 + prog * 0.45 + (out.event === 'moon' ? 0.15 : 0) + (out.event === 'storm' ? 0.1 : 0) + (S.dying ? 0.4 : 0));
@@ -1155,6 +1203,7 @@
     this.lampGlow.forEach((g, i) => g.setVisible(level > 0.15 && vp.area === 0 && !S.lampsOut.has(i))
       .setAlpha(level * 0.8 * (0.88 + 0.08 * Math.sin(time / 110 + g.x) + 0.04 * Math.sin(time / 43 + g.y))));
     updateHearths(this, time, level, vp);
+    if (this.gunSprite) { const here = this.gunSprite.area === vp.area; this.gunSprite.setVisible(here); this.gunGlow.setVisible(here); }
     const lanternLit = level > 0.3 && vp.area === 0 && S.alive && !S.needs.sleeping && myLight() === 'light-lantern-me';
     this.lanternGlow.setVisible(lanternLit);
     if (lanternLit) this.lanternGlow.setPosition(vp.x, vp.y - 6).setScale(1 + 0.025 * Math.sin(time / 120)).setAlpha(0.13 * level);

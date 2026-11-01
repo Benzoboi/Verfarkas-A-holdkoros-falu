@@ -57,9 +57,22 @@
     <div id="lpPlayers" class="lp-players"></div>
     <button id="editBtn" class="wide">🎨 Karakterem szerkesztése</button>
 
+    <h3>Játék</h3>
+    <div class="lp-presets lp-variants" id="lpVariants">
+      <button data-variant="village" class="lp-preset"><b>🐺 Vérfarkas falu</b><small>Szerepek, nappal és éjszaka, szavazás, bíróság.</small></button>
+      <button data-variant="hunt" class="lp-preset"><b>🎯 Vadászat</b><small>Gyors kör: 1 farkas, 1 puskás vadász, aranygyűjtés.</small></button>
+    </div>
+    <div class="hunt-only">
+      <p class="muted small">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek, és a közelieket megtámadhatja.
+        A vadásznál puska van: ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
+        A falusiak közben aranyat 🪙 gyűjtenek. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
+      <div class="opts"><label>Kör hossza (mp) <input id="optHunt" type="number" min="60" max="900"></label></div>
+    </div>
+
     <h3>Térkép</h3>
     <div id="lpMaps" class="lp-maps"></div>
 
+    <div class="village-only">
     <h3>Szerepek a játékban</h3>
     <p class="muted small">Kattints egy szerep nevére: megmutatja, hogyan működik.</p>
     <div id="lpRoles"></div>
@@ -116,6 +129,7 @@
       <label class="cb"><input id="optNightTasks" type="checkbox"> Éjjeli ✦ feladatok (nyomokért ki kell menni éjjel)</label>
     </div>
     </details>
+    </div>
 
     <button id="startBtn" class="primary wide">▶ Játék indítása</button>
     <p id="startWait" class="muted center">A szobagazda indítja a játékot. Addig sétálj nyugodtan!</p>
@@ -156,6 +170,7 @@
     <button class="inv-slot ctx" data-slot="pantry"><span class="ic">🥫</span><span class="cnt"></span></button>
   </div>
   <div id="invTip" hidden></div>
+  <div id="huntHud" hidden></div>
   <div id="fishBox" hidden></div>
   <div id="sleepBox" hidden></div>
   <div id="hints">

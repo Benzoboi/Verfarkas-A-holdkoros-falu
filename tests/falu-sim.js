@@ -982,6 +982,65 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ----------------------------------------------------------- Vadászat mód */
+  {
+    const { lobby: LH, P: H } = setup(['Lili', 'Misi', 'Nóra', 'Ottó', 'Panni']);
+    say(H.Lili, { t: 'opts', variant: 'hunt', huntSec: 120 });
+    ok(LH.settings.variant === 'hunt', 'a gazda a Vadászat módot választotta');
+    say(H.Lili, { t: 'start' });
+    const G = LH.g.game;
+    const roles = Object.values(G.roles);
+    ok(LH.phase === 'play' && LH.g.clock.phase === 'hunt', 'elindult a vadászat');
+    ok(roles.filter(r => r === 'werewolf').length === 1 && roles.filter(r => r === 'gunner').length === 1, 'egy farkas, egy puskás vadász, a többiek falusiak');
+    ok(G.hunt.coins.length >= 8, 'arany szóródott a faluba');
+    // determinisztikus szerepek a teszthez
+    for (const [n, r] of Object.entries({ Lili: 'werewolf', Misi: 'gunner', Nóra: 'villager', Ottó: 'villager', Panni: 'villager' })) { G.roles[H[n].id] = r; G.shown[H[n].id] = r; }
+    G.hunt.gunOwner = H.Misi.id;
+    scatter(H);
+    // aranygyűjtés: rálép
+    const c = G.hunt.coins[0];
+    place(H.Nóra, c.x, c.y);
+    await sleep(500);
+    ok((G.hunt.got[H.Nóra.id] || 0) >= 1 && H.Nóra.ws.last('coins').mine >= 1, 'Nóra felszedett egy aranyat');
+    ok((LH.g.wallet || {})['Nóra'] >= 1, 'az arany a pénztárcájába került (később boltban költhető)');
+    scatter(H);
+    // a farkas megtámad egy falusit
+    place(H.Ottó, ...plaza(0, 0)); place(H.Lili, ...plaza(10, 0));
+    const ka = MODE._internal.actionsFor(LH, H.Lili.a).E;
+    ok(ka && ka.id === 'hkill', 'a farkas a közelben álló falusit megtámadhatja');
+    say(H.Lili, { t: 'act', k: 'E', on: true }); await sleep(80);
+    ok(!H.Ottó.a.alive, 'Ottó meghalt');
+    ok(MODE._internal.actionsFor(LH, H.Lili.a).E === null || !MODE._internal.actionsFor(LH, H.Lili.a).E.id, 'a farkasnak utána pihennie kell');
+    // a vadász ártatlant lő: mindketten meghalnak, a puska leesik
+    scatter(H);
+    place(H.Misi, ...plaza(0, 30)); H.Misi.a.dir = 2; place(H.Nóra, ...plaza(40, 30));
+    const sa = MODE._internal.actionsFor(LH, H.Misi.a).E;
+    ok(sa && sa.id === 'hshoot' && sa.target === H.Nóra.id, 'a vadász arra lő, amerre néz: Nórára');
+    say(H.Misi, { t: 'act', k: 'E', on: true }); await sleep(80);
+    ok(!H.Nóra.a.alive && !H.Misi.a.alive, 'ártatlant lőtt: Nóra és a vadász is meghalt');
+    ok(G.hunt.gunDrop && !G.hunt.gunOwner && H.Panni.ws.last('gun').drop, 'a puska a földre esett, mindenki látja');
+    ok(!G.result, 'a játék megy tovább (a farkas és Panni él)');
+    // Panni felveszi a puskát, és lelövi a farkast
+    place(H.Panni, G.hunt.gunDrop.x, G.hunt.gunDrop.y);
+    const pa = MODE._internal.actionsFor(LH, H.Panni.a).E;
+    ok(pa && pa.id === 'hpick', 'a falusi felveheti a puskát');
+    say(H.Panni, { t: 'act', k: 'E', on: true }); await sleep(80);
+    ok(G.hunt.gunOwner === H.Panni.id && H.Panni.ws.last('gun').mine, 'Panni lett az új vadász');
+    H.Lili.a.dir = 0;
+    place(H.Panni, ...plaza(0, 60)); H.Panni.a.dir = 0; place(H.Lili, ...plaza(0, 100));
+    G.hunt.cd = {};
+    say(H.Panni, { t: 'act', k: 'E', on: true }); await sleep(80);
+    ok(!H.Lili.a.alive && G.result && /falu győzött/.test(G.result.headline), 'Panni lelőtte a farkast — a falu győzött');
+    ok(G.result.winners.includes(H.Panni.id) && !G.result.winners.includes(H.Lili.id), 'a falusiak nyertek, a farkas nem');
+    ok(H.Panni.ws.last('over').timeline.some(e => /lelőtte a vérfarkast/.test(e.text)), 'a visszajátszásban ott a döntő lövés');
+    // Idő lejár: a falu nyer
+    say(H.Lili, { t: 'toLobby' });
+    say(H.Lili, { t: 'start' });
+    LH.g.clock.end = Date.now(); await sleep(120);
+    ok(LH.g.game.result && /Felvirradt/.test(LH.g.game.result.headline), 'ha lejár az idő, a falu győz');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);

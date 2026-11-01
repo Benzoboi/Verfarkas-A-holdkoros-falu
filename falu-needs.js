@@ -432,8 +432,8 @@ function stateFor(lobby, ctx, a) {
 
 /** Az égő kandallójú házak (kéményfüsthöz). */
 function fires(lobby) {
-  if (!enabled(lobby) || !fullNeeds(lobby)) return [];
   const game = lobby.g.game;
+  if (!enabled(lobby) || !fullNeeds(lobby) || !game || !game.fuel) return [];   // a Vadászat módban nincs kandalló
   return Object.keys(game.fuel).filter(id => game.fuel[id] > 0).map(Number);
 }
 

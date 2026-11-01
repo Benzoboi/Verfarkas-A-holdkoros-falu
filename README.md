@@ -93,6 +93,14 @@ felmentik. A főtéri **hirdetőtáblán** (E) ott áll, ki mikor halt meg, mily
 meg (vizsgálós módban csak akkor, ha valaki megvizsgálta a holttestet), és a **végrendelete**, amit a
 naplóban (J) bármikor megírhatsz. A halottak szellemként egymással beszélgethetnek.
 
+**🎯 Vadászat mód** (az előszobában a „Játék” résznél választható). Gyors, pörgős kör: mindenki látja
+mindenki nevét, nincs éjszaka és szavazás. Egy **vérfarkas** emberként jár a többiek között, és a
+közelben állókat [E]-vel megtámadhatja (4 mp-enként). Egy **vadásznál** puska van: nézz a célpont felé,
+[E]: lövés — ha a farkast találod, nyer a falu, de ha ártatlant lősz le, te is meghalsz, és a puska
+a földre esik, ahonnan bármelyik falusi felveheti. A falusiak közben **aranyat 🪙** gyűjtenek (csak rá
+kell lépni); a gyűjtött arany névhez kötve megmarad, később boltban költhető lesz. Ha lejár az idő
+(alapból 4 perc), a falu nyer.
+
 **Telefonon** érintős vezérlés van (joystick, akciógombok); fektetve kényelmesebb: a felület ilyenkor
 kompakt, a szavazás középre kerül, a ⛶ gombbal teljes képernyőre válthatsz (Androidon fekvő helyzetbe
 is rögzíti).

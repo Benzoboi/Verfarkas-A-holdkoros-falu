@@ -100,12 +100,29 @@
            'mindenki tudja, ki vagy, és a szavazásnál meg az ítéletnél a szavazatod kettőt ér. ' +
            'Csak vigyázz: a farkasok is tudni fogják…'
     },
+    // A Vadászat mód szerepe (a vérfarkas falu szereplistájában nem szerepel).
+    gunner: {
+      name: 'Vadász', emoji: '🔫', team: 'village', color: '#7fbf8e', hunt: true,
+      short: 'Nálad a puska — lődd le a vérfarkast!',
+      how: 'Nézz a gyanús alak felé, és [E]: lövés (kb. 8 mezőig, fal nem lehet köztetek). Ha a farkast találod, ' +
+           'a falu nyer. De ha ártatlant lősz le, a lelkifurdalás téged is elvisz — és a puska a földre esik.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',
       how: 'Az első napon érints meg valakit [E]-vel: attól kezdve az ő szerepe a tiéd, csapatostul. ' +
            'Ha az első éjszakáig nem másolsz, falusi maradsz.'
     }
+  };
+
+  /** Vadászat módban a farkas és a falusi mást csinál, mint a falu-játékban. */
+  const HUNT_HOW = {
+    werewolf: { short: 'Emberként jársz köztük — és senki sem tudja, ki vagy.',
+      how: 'Menj oda valakihez, és [E]: támadás (4 mp-enként egyszer). Mindenkit el kell kapnod, mielőtt felvirrad — ' +
+           'de vigyázz, a vadásznál puska van. Az aranyat te is felszedheted, hogy ne lógj ki a sorból.' },
+    villager: { short: 'Gyűjtsd az aranyat, és maradj életben!',
+      how: 'Járd be a falut, és szedd fel a csillogó aranyakat 🪙 (csak rájuk kell lépni). Figyeld, ki viselkedik gyanúsan. ' +
+           'Ha a vadász meghal, a puskája a földre esik — [E]-vel felveheted, és te lehetsz az új vadász.' }
   };
 
   /** A különleges szerepek az ajánlás sorrendjében. */
@@ -168,6 +185,6 @@
     return [sel.wolves + ' farkas', sp.join(', '), v > 0 ? v + ' falusi' : ''].filter(Boolean).join(' · ');
   }
 
-  return { ROLES, SPECIALS, SIMPLE_SPECIALS, MIN_PLAYERS, MAX_PLAYERS, teamOf, wolvesFor, maxWolves, recommend, validate,
+  return { ROLES, SPECIALS, SIMPLE_SPECIALS, HUNT_HOW, MIN_PLAYERS, MAX_PLAYERS, teamOf, wolvesFor, maxWolves, recommend, validate,
            buildDeck, describe, specialSlots };
 });

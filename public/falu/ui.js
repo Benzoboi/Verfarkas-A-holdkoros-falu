@@ -148,6 +148,12 @@
       $('optNeedsAll').checked = st.needsAll !== false; $('optNeedsAll').disabled = !host || !st.needs;
       $('optNightTasks').checked = st.nightTasks !== false; $('optNightTasks').disabled = !host;
       $('optTrial').checked = st.trial !== false; $('optTrial').disabled = !host;
+      // Játék: vérfarkas falu vagy Vadászat — a Vadászatnál a falu-beállítások eltűnnek.
+      const hunt = st.variant === 'hunt';
+      $('lobbyPanel').classList.toggle('hunt', hunt);
+      for (const b of document.querySelectorAll('#lpVariants [data-variant]')) { b.classList.toggle('on', (st.variant || 'village') === b.dataset.variant); b.disabled = !host; }
+      if (document.activeElement !== $('optHunt')) $('optHunt').value = st.huntSec || 240;
+      $('optHunt').disabled = !host;
       for (const b of document.querySelectorAll('#lpPresets [data-preset]')) {
         b.classList.toggle('on', st.preset === b.dataset.preset);
         b.disabled = !host;
@@ -503,8 +509,9 @@
       $('rcEmoji').textContent = def.emoji;
       $('rcName').textContent = def.name;
       $('rcTeam').textContent = def.team === 'wolf' ? 'A farkasok oldalán állsz' : def.team === 'tanner' ? 'Egyedül játszol' : 'A falu oldalán állsz';
-      $('rcShort').textContent = def.short;
-      $('rcHow').textContent = def.how;
+      const alt = S.settings && S.settings.variant === 'hunt' && FR.HUNT_HOW[r.role];
+      $('rcShort').textContent = alt ? alt.short : def.short;
+      $('rcHow').textContent = alt ? alt.how : def.how;
       const extra = [];
       if (r.mates && r.mates.length) {
         const who = r.role === 'mason' ? 'A másik szabadkőműves' : 'A farkasok';
@@ -513,7 +520,7 @@
       if (r.lover) extra.push('💘 Szerelmed: <b>' + esc(r.lover.name) + '</b>');
       if (r.witch) extra.push('Életmentő ital: ' + (r.witch.heal ? 'megvan' : 'elfogyott') + ' · Méreg: ' + (r.witch.poison ? 'megvan' : 'elfogyott'));
       $('rcExtra').innerHTML = extra.join('<br>');
-      const intro = !localStorage.getItem(INTRO_KEY);
+      const intro = !localStorage.getItem(INTRO_KEY) && !(S.settings && S.settings.variant === 'hunt');
       $('rcIntro').hidden = !intro;
       if (intro) $('rcIntro').innerHTML = introHtml();
       c.hidden = false;
@@ -523,6 +530,8 @@
       if (!$('rcIntro').hidden) localStorage.setItem(INTRO_KEY, '1');
     };
     for (const b of document.querySelectorAll('#lpPresets [data-preset]')) b.onclick = () => ctx.send({ t: 'opts', preset: b.dataset.preset });
+    for (const b of document.querySelectorAll('#lpVariants [data-variant]')) b.onclick = () => ctx.send({ t: 'opts', variant: b.dataset.variant });
+    $('optHunt').addEventListener('change', () => ctx.send({ t: 'opts', huntSec: $('optHunt').value }));
 
     /** Első játéknál pár sor arról, hogyan kell játszani (a beállítások szerint). */
     const INTRO_KEY = 'falu-intro-v1';
@@ -614,6 +623,7 @@
       if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik') + ev;
       if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
       if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
+      if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
       if (c.phase === 'judge') return '⚖️ Ítélet: bűnös vagy ártatlan? · ' + mmss;
       return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik' + ev;
     }

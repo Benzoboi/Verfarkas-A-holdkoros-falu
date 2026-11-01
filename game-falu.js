@@ -98,6 +98,8 @@ function defaultSettings() {
     // corpses: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni); nightTasks: éjjeli ✦ feladatok
     map: FALU.DEFAULT_MAP,
     // events: véletlen események (telihold, vihar, vásárnap, köd)
+    variant: 'village',  // 'village' (vérfarkas falu) | 'hunt' (Vadászat: 1 farkas, 1 puskás vadász, aranygyűjtés)
+    huntSec: 240
   };
 }
 
@@ -286,7 +288,7 @@ function lobbyState(lobby) {
     t: 'lobby', phase: lobby.phase, host: lobby.hostId, n,
     settings: lobby.settings,
     rec: recFor(lobby, n),
-    err: FR.validate(n, lobby.settings.selected)
+    err: isHunt(lobby) ? (n < 3 ? 'A vadászathoz legalább 3 játékos kell.' : null) : FR.validate(n, lobby.settings.selected)
   };
 }
 
@@ -435,6 +437,7 @@ function connect(lobby, p, ws) {
     if (roleOf(lobby, p.id) === 'hunter') send(ws, { t: 'traps', list: game.traps });
     sendBoard(lobby, ws);
     sendTrial(lobby, ws);
+    if (game.hunt) { sendGun(lobby, ws); sendCoins(lobby); }
   }
   send(ws, { t: 'will', text: a.will || '' });
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
@@ -550,6 +553,8 @@ function onOpts(lobby, msg) {
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
   if (msg.trial != null) s.trial = !!msg.trial;
+  if (['village', 'hunt'].includes(msg.variant)) s.variant = msg.variant;
+  if (msg.huntSec != null) s.huntSec = num(msg.huntSec, 60, 900, s.huntSec || 240);
   if (PRESETS[msg.preset]) {
     Object.assign(s, PRESETS[msg.preset]);
     s.custom = false;
@@ -584,6 +589,7 @@ function onKick(lobby, msg) {
 function startGame(lobby, ws) {
   if (lobby.phase !== 'lobby') return;
   syncHouses(lobby);
+  if (isHunt(lobby)) return startHunt(lobby, ws);
   const n = lobby.players.length;
   const sel = lobby.settings.selected;
   const err = FR.validate(n, sel);
@@ -707,6 +713,11 @@ function advance(lobby) {
   const game = GAME(lobby);
   const s = lobby.settings;
   const phase = phaseOf(lobby);
+  if (phase === 'hunt') {
+    endGame(lobby, { headline: '🌅 Felvirradt — a falu győzött!', explain: 'A farkas nem bírt el mindenkivel, mielőtt feljött a nap.',
+      winners: lobby.players.filter(p => roleOf(lobby, p.id) && !isWolf(lobby, p.id)).map(p => p.id) });
+    return;
+  }
   if (phase === 'day') {
     if (lobby.g.clock.next === 'vote') {
       setClock(lobby, 'vote', s.voteSec * 1000, 'night');
@@ -877,6 +888,7 @@ const DEATH_TEXT = {
   hunter: n => 'Eldördült a vadász puskája: ' + n + ' holtan esett össze.',
   grief: n => n + ' belehalt a bánatba.',
   starve: n => n + ' éhen-szomjan halt. Senki sem segített rajta.',
+  shame: n => n + ' ártatlant lőtt le — a lelkifurdalás végzett vele.',
   cold: n => n + ' megfagyott a hideg éjszakában.'
 };
 
@@ -893,6 +905,7 @@ function die(lobby, pid, cause) {
     game.corpses.push({ id: pid, x: Math.round(a.x), y: Math.round(a.y), area: a.area, cause, look: CORPSE_LOOK[cause] || 'plain' });
   }
   sendTo(lobby, pid, { t: 'dead', cause });
+  if (isHunt(lobby) && game.hunt && game.hunt.gunOwner === pid) dropGun(lobby, a);
   note(lobby, '☠️ ' + DEATH_TEXT[cause](who(lobby, pid)));
   const news = { id: pid, cause, place: a.area > 0 ? 'egy házban' : WD(lobby).placeName(a.x, a.y) };
   // Az éjszakai halálesetekről csak hajnalban tud a falu.
@@ -941,7 +954,7 @@ function announceDeath(lobby, n) {
 /* ================================================================ győzelem */
 
 function checkWin(lobby, when) {
-  const r = evaluate(lobby, when);
+  const r = isHunt(lobby) ? evaluateHunt(lobby) : evaluate(lobby, when);
   if (r) endGame(lobby, r);
   return !!r;
 }
@@ -1055,6 +1068,220 @@ function hang(lobby, victim) {
     return;
   }
   checkWin(lobby, 'vote');
+}
+
+/* ============================================================ Vadászat mód */
+
+// Gyors kör: mindenki látja mindenki nevét. Egy vérfarkas (emberként jár, a közelieket megtámadhatja),
+// egy puskás vadász (lelőheti; ha ártatlant lő, ő is meghal), a többiek aranyat gyűjtenek.
+const isHunt = lobby => lobby.settings.variant === 'hunt';
+const HUNT_KILL_REACH = 20;
+const HUNT_KILL_CD = 4000;
+const SHOT_RANGE = 8 * T;
+const SHOT_CONE = 0.7;          // ~40°: ennyire kell a célpont felé nézni
+const SHOT_CD = 1500;
+const COIN_REACH = 11;
+const FACING = { 0: [0, 1], 1: [-1, 0], 2: [1, 0], 3: [0, -1] };
+
+function startHunt(lobby, ws) {
+  const n = lobby.players.length;
+  if (n < 3) { send(ws, { t: 'toast', text: 'A vadászathoz legalább 3 játékos kell.' }); return; }
+  const order = shuffle(lobby.players.map(p => p.id));
+  const game = lobby.g.game = {
+    day: 1, roles: {}, shown: {}, drunk: new Set(), publicDead: new Set(), lovers: null, cupidPicks: [],
+    killUsed: false, poisoned: new Set(), elderHit: new Set(), guardLast: {}, guardTonight: {}, repelUsed: new Set(),
+    seerUsed: new Set(), trapUsed: new Set(), minionUsed: new Set(), tannerUsed: new Set(), visitors: {}, mayor: null,
+    broken: new Set(), planks: {}, lampsOut: new Set(), traps: [], prints: [], pendingPrints: [], board: [], trial: null,
+    tasksDone: {}, journal: {}, corpses: [], nightNews: [], votes: {}, pendingShot: null, wolfOrder: [], result: null,
+    hunt: { gunOwner: order[1], gunDrop: null, coins: [], coinSeq: 0, nextCoin: 0, cd: {}, got: {} }
+  };
+  const residences = WD(lobby).RESIDENCES;
+  lobby.players.forEach((p, i) => {
+    const role = p.id === order[0] ? 'werewolf' : p.id === order[1] ? 'gunner' : 'villager';
+    game.roles[p.id] = role; game.shown[p.id] = role;
+    const a = avatarOf(lobby, p);
+    a.baseHome = residences[i % residences.length];
+    a.will = '';
+    resetAvatar(a);
+    delete a.need;
+  });
+  game.wolfOrder = [order[0]];
+  placeAtHomes(lobby);
+  lobby.phase = 'play';
+  sendLobby(lobby);
+  sendRoster(lobby);
+  for (const p of lobby.players) sendRole(lobby, p.id);
+  broadcast(lobby, { t: 'started' });
+  sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
+  setClock(lobby, 'hunt', (lobby.settings.huntSec || 240) * 1000, 'end');
+  for (let i = 0; i < 8; i++) spawnCoin(lobby);
+  sendGun(lobby);
+  sendCoins(lobby);
+}
+
+function evaluateHunt(lobby) {
+  const living = lobby.players.filter(p => lobby.g.avatars[p.id].alive && roleOf(lobby, p.id));
+  const wolves = living.filter(p => isWolf(lobby, p.id));
+  const team = wolf => lobby.players.filter(p => roleOf(lobby, p.id) && isWolf(lobby, p.id) === wolf).map(p => p.id);
+  if (!wolves.length) return { headline: '🎯 A vérfarkast lelőtték — a falu győzött!', explain: 'Egyetlen jól irányzott lövés, és vége a rémálomnak.', winners: team(false) };
+  if (wolves.length === living.length) return { headline: '🐺 A vérfarkas győzött!', explain: 'Senki sem maradt, aki megállíthatta volna.', winners: team(true) };
+  return null;
+}
+
+/** Hova eshet arany: a főtérről gyalog elérhető kinti csempék (világonként egyszer számolva). */
+function coinSpots(lobby) {
+  const W = WD(lobby);
+  if (W._coinSpots) return W._coinSpots;
+  const seen = new Set(), out = [];
+  const q = [[W.WELL[0], W.WELL[1] + 1]];
+  seen.add(q[0].join(','));
+  while (q.length) {
+    const [x, y] = q.pop();
+    out.push([x, y]);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+      if (nx < 1 || ny < 1 || nx >= FALU.MAIN_W - 1 || ny >= FALU.H - 1 || seen.has(k) || W.solidTile(nx, ny)) continue;
+      seen.add(k); q.push([nx, ny]);
+    }
+  }
+  return (W._coinSpots = out);
+}
+
+function spawnCoin(lobby) {
+  const h = GAME(lobby).hunt;
+  const spots = coinSpots(lobby);
+  for (let tries = 0; tries < 20; tries++) {
+    const [x, y] = spots[Math.floor(Math.random() * spots.length)];
+    const px = x * T + 8, py = y * T + 9;
+    if (h.coins.some(c => Math.hypot(c.x - px, c.y - py) < 3 * T)) continue;
+    h.coins.push({ id: ++h.coinSeq, x: px, y: py });
+    return;
+  }
+}
+
+function sendCoins(lobby) {
+  const h = GAME(lobby).hunt;
+  const list = h.coins.map(c => [c.id, c.x, c.y]);
+  for (const s of lobby.g.sockets) {
+    const wallet = (lobby.g.wallet || {})[nameOf(lobby, s.pid)] || 0;
+    send(s.ws, { t: 'coins', list, mine: h.got[s.pid] || 0, total: wallet });
+  }
+}
+
+function sendGun(lobby, ws) {
+  const game = GAME(lobby), h = game && game.hunt;
+  if (!h) return;
+  for (const s of lobby.g.sockets) {
+    if (ws && s.ws !== ws) continue;
+    send(s.ws, { t: 'gun', drop: h.gunDrop, mine: h.gunOwner === s.pid });
+  }
+}
+
+function dropGun(lobby, a) {
+  const h = GAME(lobby).hunt;
+  h.gunOwner = null;
+  h.gunDrop = { x: Math.round(a.x), y: Math.round(a.y), area: a.area };
+  broadcast(lobby, { t: 'toast', text: '🔫 A puska a földre esett — bárki felveheti!' });
+  sendGun(lobby);
+}
+
+function tickHunt(lobby, t) {
+  const game = GAME(lobby), h = game.hunt, g = lobby.g;
+  let changed = false;
+  for (const a of Object.values(g.avatars)) {
+    if (!a.alive || a.area !== 0 || !roleOf(lobby, a.pid)) continue;
+    for (let i = h.coins.length - 1; i >= 0; i--) {
+      const c = h.coins[i];
+      if (Math.hypot(a.x - c.x, a.y - c.y) > COIN_REACH) continue;
+      h.coins.splice(i, 1);
+      h.got[a.pid] = (h.got[a.pid] || 0) + 1;
+      const name = nameOf(lobby, a.pid);
+      g.wallet = g.wallet || {};
+      g.wallet[name] = (g.wallet[name] || 0) + 1;
+      sendTo(lobby, a.pid, { t: 'fx', kind: 'coin', x: c.x, y: c.y, area: 0 });
+      changed = true;
+    }
+  }
+  const max = 6 + 2 * lobby.players.length;
+  if (t >= h.nextCoin && h.coins.length < max) { spawnCoin(lobby); h.nextCoin = t + 1800; changed = true; }
+  if (changed) sendCoins(lobby);
+}
+
+/** Merre lő a puska: a legközelebbi élő, akire nagyjából nézel, és nincs fal köztetek. */
+function aimTarget(lobby, a) {
+  const W = WD(lobby);
+  const [fx, fy] = FACING[a.dir] || FACING[0];
+  let best = null, bd = SHOT_RANGE;
+  for (const b of Object.values(lobby.g.avatars)) {
+    if (b === a || !b.alive || b.area !== a.area || !roleOf(lobby, b.pid)) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d > bd || d < 1) continue;
+    if ((dx * fx + dy * fy) / d < Math.cos(SHOT_CONE)) continue;
+    let clear = true;
+    for (let s = 6; s < d - 4 && clear; s += 4) {
+      const x = a.x + dx / d * s, y = a.y - 6 + (dy / d) * s;
+      if (W.solidTile(Math.floor(x / T), Math.floor(y / T))) clear = false;
+    }
+    if (clear) { best = b; bd = d; }
+  }
+  return best;
+}
+
+function huntAction(lobby, a) {
+  const h = GAME(lobby).hunt, t = now();
+  if (isWolf(lobby, a.pid)) {
+    const prey = livingNear(lobby, a, HUNT_KILL_REACH, b => !isWolf(lobby, b.pid) && !!roleOf(lobby, b.pid));
+    if (!prey) return null;
+    if ((h.cd[a.pid] || 0) > t) return { label: '🐺 Még liheg… (' + Math.ceil((h.cd[a.pid] - t) / 1000) + ' mp)' };
+    return { id: 'hkill', label: '🐺 Támadás: ' + nameOf(lobby, prey.pid), target: prey.pid };
+  }
+  if (h.gunOwner === a.pid) {
+    if ((h.cd[a.pid] || 0) > t) return { label: '🔫 Újratöltés…' };
+    const b = aimTarget(lobby, a);
+    return b ? { id: 'hshoot', label: '🔫 Lövés: ' + nameOf(lobby, b.pid), target: b.pid } : { label: '🔫 Nézz arra, akire lőnél' };
+  }
+  const d = h.gunDrop;
+  if (d && d.area === a.area && Math.hypot(a.x - d.x, a.y - d.y) <= 16) return { id: 'hpick', label: '🔫 Puska felvétele' };
+  return null;
+}
+
+function huntPerform(lobby, a, act) {
+  const game = GAME(lobby), h = game.hunt, g = lobby.g, t = now();
+  const me = a.pid;
+  if (act.id === 'hkill') {
+    const b = g.avatars[act.target];
+    if (!isWolf(lobby, me) || !b || !b.alive || b.area !== a.area || dist(a, b) > HUNT_KILL_REACH + 4 || (h.cd[me] || 0) > t) return;
+    h.cd[me] = t + HUNT_KILL_CD;
+    fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid });
+    noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
+    note(lobby, '🐺 ' + nameOf(lobby, me) + ' (vérfarkas) megölte ' + nameOf(lobby, b.pid) + ' (' + roleLabel(roleOf(lobby, b.pid)) + ')' + ' ' + WD(lobby).placeName(b.x, b.y) + '.');
+    die(lobby, b.pid, 'wolf');
+  } else if (act.id === 'hshoot') {
+    if (h.gunOwner !== me || (h.cd[me] || 0) > t) return;
+    const b = aimTarget(lobby, a);
+    if (!b) return;
+    h.cd[me] = t + SHOT_CD;
+    broadcast(lobby, { t: 'fx', kind: 'shot', x: Math.round(a.x), y: Math.round(a.y) - 7, tx: Math.round(b.x), ty: Math.round(b.y) - 7, area: a.area });
+    noise(lobby, a.x, a.y, '💥 Lövés dördült', me);
+    if (isWolf(lobby, b.pid)) {
+      note(lobby, '🎯 ' + nameOf(lobby, me) + ' lelőtte a vérfarkast, ' + nameOf(lobby, b.pid) + '-t!');
+      die(lobby, b.pid, 'hunter');
+    } else {
+      note(lobby, '💥 ' + nameOf(lobby, me) + ' ártatlant lőtt le: ' + nameOf(lobby, b.pid) + '.');
+      die(lobby, b.pid, 'hunter');
+      if (a.alive) die(lobby, me, 'shame');
+    }
+  } else if (act.id === 'hpick') {
+    const d = h.gunDrop;
+    if (!d || isWolf(lobby, me) || h.gunOwner || d.area !== a.area || Math.hypot(a.x - d.x, a.y - d.y) > 20) return;
+    h.gunDrop = null;
+    h.gunOwner = me;
+    toast(lobby, me, '🔫 Felvetted a puskát! Nézz a farkas felé, és [E]: lövés. De vigyázz — ha ártatlant lősz, te is meghalsz.');
+    broadcast(lobby, { t: 'toast', text: '🔫 Valaki felvette a puskát…' });
+    note(lobby, '🔫 ' + nameOf(lobby, me) + ' felvette a puskát.');
+    sendGun(lobby);
+  }
+  if (!game.result) checkWin(lobby, 'hunt');
 }
 
 /* ============================================================ visszajátszás */
@@ -1271,6 +1498,7 @@ function onDoor(lobby, a, ws, msg) {
   if (Math.hypot(a.x - h.front[0], a.y - h.front[1]) > DOOR_REACH) return;
   const game = GAME(lobby);
   if (game && (a.dyingUntil || a.stunUntil > now())) return;
+  if (isHunt(lobby)) return enterHome(lobby, a, h);   // vadászatkor minden ajtó nyitva: van hova elbújni
 
   if (h.id === a.home || (game && game.broken.has(h.id)) || masonPartnerHome(lobby, a, h) || !a.alive) {
     return enterHome(lobby, a, h);
@@ -1581,6 +1809,7 @@ function actionsFor(lobby, a) {
   const t = now();
   const out = { E: null, R: null };
   if (!game || game.result || !a.alive || a.dyingUntil || a.stunUntil > t) return out;
+  if (isHunt(lobby)) { out.E = huntAction(lobby, a); return out; }
   const role = abilityOf(lobby, a.pid);
   const realRole = roleOf(lobby, a.pid);
   const night = isNight(lobby);
@@ -1723,6 +1952,7 @@ function perform(lobby, a, act) {
   if (act.id.startsWith('n:')) { NEEDS.perform(lobby, needsCtx(lobby), a, act); return; }
 
   switch (act.id) {
+    case 'hkill': case 'hshoot': case 'hpick': return huntPerform(lobby, a, act);
     case 'attack': return wolfAttack(lobby, a, target);
 
     case 'break': {
@@ -1995,6 +2225,7 @@ function tickPlay(lobby, t) {
   const g = lobby.g;
   if (!game || game.result) return;
   if (g.clock && t >= g.clock.end) { advance(lobby); if (game.result) return; }
+  if (isHunt(lobby)) return tickHunt(lobby, t);
 
   for (const a of Object.values(g.avatars)) {
     if (a.alive && a.dyingUntil && t >= a.dyingUntil) die(lobby, a.pid, 'wolf');

@@ -236,6 +236,8 @@
       burst(t, 0.08, out, { type: 'bandpass', freq: 900, peak: 0.9 });
       tone('triangle', 180, t, 0.12, out, 0.5, 0.002, 90);
     },
+    // felszedett arany
+    coin({ t, out }) { tone('square', 988, t, 0.05, out, 0.06, 0.002); tone('square', 1319, t + 0.06, 0.12, out, 0.06, 0.002); },
     // a kandallóban pattogó fa
     crackle({ t, out }) {
       const n = 2 + Math.floor(Math.random() * 3);

@@ -1270,6 +1270,16 @@
       plank: make(12, 3, p => { p.rect(0, 0, 12, 3, '#8a5f35'); p.rect(0, 2, 12, 1, '#5e4127'); p.px(1, 1, '#2b2a2e'); p.px(10, 1, '#2b2a2e'); }),
       hole: make(8, 13, p => { p.rect(0, 0, 8, 13, '#120c08'); p.rect(0, 0, 2, 4, '#7a4f2a'); p.rect(6, 6, 2, 5, '#7a4f2a'); }),
       px: make(1, 1, p => p.rect(0, 0, 1, 1, '#ffffff')),
+      // Vadászat: arany és a földre esett puska
+      coin: make(8, 8, p => {
+        p.rect(2, 0, 4, 8, '#c8901c'); p.rect(1, 1, 6, 6, '#c8901c'); p.rect(0, 2, 8, 4, '#c8901c');
+        p.rect(2, 1, 4, 6, '#f2c94c'); p.rect(1, 2, 6, 4, '#f2c94c');
+        p.rect(3, 2, 2, 4, '#ffe9a0'); p.px(2, 2, '#fff6d0'); p.rect(3, 3, 2, 2, '#d9a62e');
+      }),
+      rifle: make(18, 6, p => {
+        p.rect(0, 2, 6, 3, '#6b4a2b'); p.rect(0, 4, 3, 2, '#5e4127'); p.rect(5, 2, 12, 2, '#3a3a40'); p.rect(16, 1, 2, 2, '#3a3a40');
+        p.rect(7, 4, 2, 2, '#2b2a2e'); p.rect(5, 2, 12, 1, '#6a6a72');
+      }),
       dot: make(2, 2, p => p.rect(0, 0, 2, 2, '#ffffff')),
       // Szerszámok: a forgáspont (fogás) az alsó közép.
       axe: make(7, 11, p => {

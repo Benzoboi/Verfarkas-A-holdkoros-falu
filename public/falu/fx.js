@@ -100,6 +100,19 @@
         spray(6, m.x, m.y - 8, { color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [4, 12], gravity: 6, life: 600 });
         return ['rustle'];
       },
+      // Vadászat: lövés nyomvonala torkolattűzzel
+      shot(m) {
+        const g = scene.add.graphics().setDepth(DARK_DEPTH + 3);
+        g.lineStyle(1.2, 0xfff1a0, 1).lineBetween(m.x, m.y, m.tx, m.ty);
+        scene.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+        spray(8, m.x, m.y, { color: [0xfff1a0, 0xf2a03a], speed: [10, 26], life: 220, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        spray(5, m.x, m.y, { key: 'puff', color: 0xb0aaa0, speed: [3, 8], grow: 1.6, scale: 0.3, life: 700, alpha: 0.6 });
+        return ['shot'];
+      },
+      coin(m) {
+        spray(8, m.x, m.y - 4, { color: [0xffe9a0, 0xf2c94c], angle: -Math.PI / 2, spread: 1.6, speed: [8, 18], life: 450, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        return ['coin'];
+      },
       chop(m) {
         spray(8, m.x, m.y - 10, { color: [0xc9a36a, 0x8a5f35], speed: [6, 16], gravity: 10, life: 600 });
         return ['chop'];

@@ -675,3 +675,15 @@ body.touch .banner.trial { top: 100px; }
 #ovTimeline { max-height: 38vh; overflow-y: auto; padding-right: 4px; }
 #ovTimeline h4 { margin: 10px 0 4px; color: var(--gold); font-size: .85rem; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
 .tl-item { font-size: .84rem; padding: 2px 0 2px 6px; border-left: 2px solid rgba(216, 178, 107, .25); margin: 2px 0; }
+
+/* ======================================================== Vadászat mód */
+.hunt-only { display: none; }
+#lobbyPanel.hunt .hunt-only { display: block; }
+#lobbyPanel.hunt .village-only { display: none; }
+.lp-variants { grid-template-columns: 1fr 1fr; margin-bottom: 6px; }
+#huntHud { position: absolute; top: 56px; left: 12px; background: rgba(10, 9, 18, .74); border: 1px solid var(--line); border-radius: 12px;
+  padding: 6px 12px; font-weight: 700; pointer-events: none; }
+#huntHud .hh-gun { color: #ffd84a; font-size: .85rem; margin-top: 2px; }
+#huntHud .hh-total { color: var(--muted); font-weight: 400; font-size: .8rem; }
+body.touch #huntHud { top: 100px; font-size: .85rem; padding: 4px 10px; }
+@media (orientation: landscape) and (max-height: 560px) { body.touch #huntHud { top: 48px; } }
