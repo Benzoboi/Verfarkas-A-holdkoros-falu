@@ -148,6 +148,13 @@
       $('optEvents').checked = st.events !== false; $('optEvents').disabled = !host;
       $('optJobs').checked = st.jobs !== false; $('optJobs').disabled = !host;
       $('optTaskWin').checked = st.taskWin !== false; $('optTaskWin').disabled = !host || st.jobs === false;
+      $('optNeedsAll').checked = st.needsAll !== false; $('optNeedsAll').disabled = !host || !st.needs;
+      $('optNightTasks').checked = st.nightTasks !== false; $('optNightTasks').disabled = !host;
+      for (const b of document.querySelectorAll('#lpPresets [data-preset]')) {
+        b.classList.toggle('on', st.preset === b.dataset.preset);
+        b.disabled = !host;
+      }
+      $('lpPresetNote').textContent = st.preset === 'custom' ? '✏️ Egyéni beállítás (a részleteknél átállítva)' : host ? '' : 'A játékmódot a szobagazda választja.';
       for (const id of ['optWolfName', 'optCorpses', 'optSleep', 'optCollide']) $(id).disabled = !host;
 
       $('startBtn').hidden = !host;
@@ -180,12 +187,13 @@
     $('lpRecBtn').onclick = () => ctx.send({ t: 'recommend' });
     $('startBtn').onclick = () => ctx.send({ t: 'start' });
     $('lpRecToggle').onclick = () => { $('lpRecTable').hidden = !$('lpRecTable').hidden; };
-    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optJobs', 'optTaskWin']) {
+    for (const id of ['optDay', 'optVote', 'optNight', 'optWobble', 'optFirstVote', 'optNeeds', 'optWolfName', 'optCorpses', 'optSleep', 'optCollide', 'optEvents', 'optJobs', 'optTaskWin', 'optNeedsAll', 'optNightTasks']) {
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
         drunkWobble: $('optWobble').checked, firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
         wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
-        events: $('optEvents').checked, jobs: $('optJobs').checked, taskWin: $('optTaskWin').checked
+        events: $('optEvents').checked, jobs: $('optJobs').checked, taskWin: $('optTaskWin').checked,
+        needsAll: $('optNeedsAll').checked, nightTasks: $('optNightTasks').checked
       }));
     }
 
@@ -206,7 +214,12 @@
       $('sleepBox').hidden = !(show && m.sleeping);
       if (m.sleeping) $('sleepBox').innerHTML = m.dozing ? '😴 Elbóbiskoltál…' : '😴 Alszol… <kbd>E</kbd> felébredni';
       if (!show) return;
-      for (const id of ['ndFood', 'ndWater', 'ndWarm', 'ndOil']) $(id).hidden = !m.on;
+      const all = m.all !== false;
+      $('ndFood').hidden = !m.on;
+      for (const id of ['ndWater', 'ndWarm', 'ndOil']) $(id).hidden = !m.on || !all;
+      // Egyszerűsített módban egyetlen sáv: az erő (evéssel töltöd).
+      $('ndFood').querySelector('span').textContent = all ? '🍖' : '💪';
+      $('ndFood').title = all ? 'Jóllakottság — horgássz, szedj bogyót, kérj kenyeret. [Q]: enni' : 'Erő — egyél, hogy bírd: horgássz, szedj bogyót, kérj kenyeret. [Q]: enni';
       $('ndRest').hidden = !m.sleepOn;
       if (m.sleepOn) bar('ndRest', m.r, 20);
       if (m.on) {
@@ -217,9 +230,9 @@
       renderInv(m);
       const warn = [];
       if (m.on && m.wolf) warn.push('🐺 Farkasként nem éhezel');
-      if (m.on && m.weak) warn.push('😵 Gyenge vagy — egyél, igyál!');
-      if (m.on && m.cold) warn.push('🥶 Fázol — keress meleg házat!');
-      if (m.on && !m.lantern) warn.push('🏮 A lámpásod nem ég');
+      if (m.on && m.weak) warn.push(m.all !== false ? '😵 Gyenge vagy — egyél, igyál!' : '😵 Elfogyott az erőd — egyél!');
+      if (m.on && m.cold && m.all !== false) warn.push('🥶 Fázol — keress meleg házat!');
+      if (m.on && !m.lantern && m.all !== false) warn.push('🏮 A lámpásod nem ég');
       if (m.on && m.bad) warn.push('⚠️ Még egy ilyen éjszaka végzetes lehet');
       if (m.sleepOn && m.r <= 25 && !m.sleeping) warn.push(m.r <= 0 ? '🌀 Kimerültél — bármikor elbóbiskolhatsz!' : '🌀 Fáradt vagy — furcsa dolgokat láthatsz');
       $('ndWarn').innerHTML = warn.map(esc).join('<br>');
@@ -268,8 +281,9 @@
         if (now > before) animate(slotEl('b' + (now - 1)), 'pop', '+' + FOOD_EMOJI[basket[now - 1]]);
       }
       // Kulacs: három korty
+      const all = m.all !== false;
       const fl = slotEl('flask');
-      fl.hidden = !m.on;
+      fl.hidden = !m.on || !all;
       if (m.on) {
         fl.classList.toggle('empty', !m.flask);
         fl.querySelector('.pips').innerHTML = [0, 1, 2].map(i => '<i class="' + (i < m.flask ? 'on' : '') + '"></i>').join('');
@@ -282,6 +296,7 @@
       if (m.on) {
         ln.classList.toggle('lit', !!m.lantern && m.o > 0);
         ln.classList.toggle('off', !m.lantern || m.o <= 0);
+        ln.querySelector('.meter').hidden = !all;
         ln.querySelector('.meter b').style.width = Math.max(0, m.o) + '%';
         ln.querySelector('.meter').classList.toggle('low', m.o <= 20);
         if (p && p.on && m.o > p.o + 5) animate(ln, 'pop', '+🛢️');
@@ -494,9 +509,31 @@
       if (r.lover) extra.push('💘 Szerelmed: <b>' + esc(r.lover.name) + '</b>');
       if (r.witch) extra.push('Életmentő ital: ' + (r.witch.heal ? 'megvan' : 'elfogyott') + ' · Méreg: ' + (r.witch.poison ? 'megvan' : 'elfogyott'));
       $('rcExtra').innerHTML = extra.join('<br>');
+      const intro = !localStorage.getItem(INTRO_KEY);
+      $('rcIntro').hidden = !intro;
+      if (intro) $('rcIntro').innerHTML = introHtml();
       c.hidden = false;
     }
-    $('rcClose').onclick = () => { $('roleCard').hidden = true; };
+    $('rcClose').onclick = () => {
+      $('roleCard').hidden = true;
+      if (!$('rcIntro').hidden) localStorage.setItem(INTRO_KEY, '1');
+    };
+    for (const b of document.querySelectorAll('#lpPresets [data-preset]')) b.onclick = () => ctx.send({ t: 'opts', preset: b.dataset.preset });
+
+    /** Első játéknál pár sor arról, hogyan kell játszani (a beállítások szerint). */
+    const INTRO_KEY = 'falu-intro-v1';
+    function introHtml() {
+      const st = S.settings || {};
+      const touch = document.body.classList.contains('touch');
+      const lines = [
+        (touch ? '🕹️ Mozogj a joystickkal' : '🕹️ Mozogj a WASD-vel') + ', és beszélgess — csak a közelben állók hallanak.',
+        st.jobs !== false ? '🌾 Nappal végezd el a munkáidat: a sárga <b>!</b> mutatja, hova menj. Ha mindenki kész, a falu jutalmat kap.' : null,
+        '🌙 Estére menj haza! Éjjel a farkasok vadásznak — ' + (touch ? 'az <b>E</b> gombbal' : 'az <b>E</b>-vel') + ' deszkázhatod el az ajtód (fa kell hozzá).',
+        '🔔 Ha megszólal a harang, a főtéren szavaztok: kit akasszon fel a falu?',
+        st.needs ? '🍖 Figyelj az erődre: horgássz, szedj bogyót, kérj kenyeret a péktől.' : null
+      ].filter(Boolean);
+      return '<h3>Első játékod? Így megy:</h3><ul>' + lines.map(l => '<li>' + l + '</li>').join('') + '</ul>';
+    }
     $('roleChip').onclick = showRoleCard;
 
     function renderChip() {

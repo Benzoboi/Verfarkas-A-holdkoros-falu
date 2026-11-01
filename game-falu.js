@@ -72,28 +72,38 @@ const live = new Set();
 
 /* ================================================================ mód-felület */
 
+/* Előbeállítások: az egyszerű az első játékhoz, a teljes mindent tartalmaz. */
+const PRESETS = {
+  simple: { needs: 0, needsAll: false, sleep: false, events: false, jobs: true, taskWin: true, nightTasks: false, corpses: 'icon' },
+  normal: { needs: 2, needsAll: false, sleep: false, events: true, jobs: true, taskWin: true, nightTasks: false, corpses: 'inspect' },
+  full:   { needs: 2, needsAll: true, sleep: true, events: true, jobs: true, taskWin: true, nightTasks: true, corpses: 'inspect' }
+};
+/** Melyik előbeállításnak felel meg a mostani (vagy 'custom'). */
+const presetOf = s => Object.keys(PRESETS).find(k => Object.entries(PRESETS[k]).every(([o, v]) => s[o] === v)) || 'custom';
+/** Ajánlott szereposztás: egyszerű módban csak a könnyű szerepekkel. */
+const recFor = (lobby, n) => FR.recommend(n == null ? lobby.players.length : n, lobby.settings.preset === 'simple');
+
 function defaultSettings() {
   return {
     custom: false,
-    selected: FR.recommend(FR.MIN_PLAYERS),
+    preset: 'simple',
+    ...PRESETS.simple,
+    selected: FR.recommend(FR.MIN_PLAYERS, true),
     daySec: Number(process.env.FALU_DAY_SEC) || 150,
     voteSec: Number(process.env.FALU_VOTE_SEC) || 45,
     nightSec: Number(process.env.FALU_NIGHT_SEC) || 90,
     drunkWobble: true,
     firstDayVote: false,
-    needs: 2,           // éhség/víz/meleg/olaj: 0 ki, 1 laza, 2 normál, 3 kemény
-    sleep: true,        // alvás és kialvatlanság
+    // needs: éhség (+víz/meleg/olaj, ha needsAll): 0 ki, 1 laza, 2 normál, 3 kemény; sleep: alvás
     wolfName: 'hidden', // farkasalak neve: hidden | close | always
     collide: true,      // a játékosok nem léphetnek egymásba
-    corpses: 'inspect', // holttest: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni)
+    // corpses: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni); nightTasks: éjjeli ✦ feladatok
     map: FALU.DEFAULT_MAP,
-    events: true,       // véletlen események (telihold, vihar, vásárnap, köd)
-    jobs: true,         // nappali munkák (karám, bánya, kovács…) közös haladásjelzővel
-    taskWin: true       // ha 3 napon át minden munka kész, a falu nyer
+    // events: telihold, vihar…; jobs: nappali munkák; taskWin: 3 teli nap = a falu nyer
   };
 }
 
-function suggest(lobby) { return FR.recommend(lobby.players.length); }
+function suggest(lobby) { return recFor(lobby); }
 
 function reset(lobby) {
   lobby.phase = 'lobby';
@@ -241,7 +251,7 @@ function sendRoster(lobby) {
 
 /** Változott a névsor: új ajánlott szereposztás, új házszám — mindenki megkapja. */
 function rosterChanged(lobby) {
-  if (lobby.phase === 'lobby' && !lobby.settings.custom) lobby.settings.selected = FR.recommend(lobby.players.length);
+  if (lobby.phase === 'lobby' && !lobby.settings.custom) lobby.settings.selected = recFor(lobby);
   sendRoster(lobby);
   sendLobby(lobby);
 }
@@ -276,7 +286,7 @@ function lobbyState(lobby) {
   return {
     t: 'lobby', phase: lobby.phase, host: lobby.hostId, n,
     settings: lobby.settings,
-    rec: FR.recommend(n),
+    rec: recFor(lobby, n),
     err: FR.validate(n, lobby.settings.selected)
   };
 }
@@ -482,7 +492,7 @@ function handle(lobby, p, a, ws, msg) {
     case 'recommend':
       if (isHost && lobby.phase === 'lobby') {
         lobby.settings.custom = false;
-        lobby.settings.selected = FR.recommend(lobby.players.length);
+        lobby.settings.selected = recFor(lobby);
         sendLobby(lobby);
       }
       return;
@@ -537,6 +547,14 @@ function onOpts(lobby, msg) {
   if (msg.collide != null) s.collide = !!msg.collide;
   if (msg.events != null) s.events = !!msg.events;
   if (msg.jobs != null) s.jobs = !!msg.jobs;
+  if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
+  if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
+  if (PRESETS[msg.preset]) {
+    Object.assign(s, PRESETS[msg.preset]);
+    s.custom = false;
+  }
+  s.preset = presetOf(s);
+  if (!s.custom) s.selected = recFor(lobby);
   if (msg.taskWin != null) s.taskWin = !!msg.taskWin;
   if (['icon', 'inspect'].includes(msg.corpses)) s.corpses = msg.corpses;
   if (FALU.MAPS[msg.map] && msg.map !== s.map) {
@@ -556,7 +574,7 @@ function onKick(lobby, msg) {
   for (const s of lobby.g.sockets.filter(s => s.pid === victim.id)) s.ws.close(4001);
   delete lobby.g.avatars[victim.id];
   broadcast(lobby, { t: 'toast', text: victim.name + ' kikerült a szobából.' });
-  if (!lobby.settings.custom) lobby.settings.selected = FR.recommend(lobby.players.length);
+  if (!lobby.settings.custom) lobby.settings.selected = recFor(lobby);
   sendRoster(lobby);
   sendLobby(lobby);
 }
@@ -1690,7 +1708,7 @@ function actionsFor(lobby, a) {
       if (job && job.id) return job;
       jobHint = job;
     }
-    if (night && outside) {
+    if (night && outside && lobby.settings.nightTasks !== false) {
       const task = WD(lobby).TASKS.find(tk => Math.hypot(a.x - tk.x, a.y - tk.y) <= 16);
       if (task && !(game.tasksDone[a.pid] && game.tasksDone[a.pid].has(task.id))) {
         return { id: 'task', label: task.label, ms: task.ms, task: task.id };
@@ -2157,6 +2175,7 @@ setInterval(() => {
 }, TICK_MS).unref();
 
 module.exports = {
+  PRESETS,
   meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect,
   _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent }
 };

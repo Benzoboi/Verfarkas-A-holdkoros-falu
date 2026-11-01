@@ -1136,7 +1136,7 @@
       fx.planks.forEach((p, j) => p.setVisible(!broken && j < n));
     });
     this.inPlanks.forEach((list, i) => list.forEach((p, j) => p.setVisible(!S.broken.has(i) && j < (S.planks[i] || 0))));
-    const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0;
+    const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0 && S.settings.nightTasks !== false;
     this.taskMarks.forEach(m => m.setVisible(showTasks));
     const showJobs = S.clock && S.clock.phase === 'day' && S.alive && S.phase === 'play';
     this.jobMarks.forEach(m => m.setVisible(showJobs && m.area === vp.area).setY(m.baseY + Math.sin(time / 260) * 1.5));

@@ -137,12 +137,15 @@
   const maxWolves = n => Math.max(1, Math.min(4, Math.floor((n - 1) / 2)));
 
   /** Ajánlott összeállítás n játékosra: { wolves, roles: {kulcs: true} }. */
-  function recommend(n) {
+  /** Egyszerű módhoz csak a legkönnyebben érthető szerepek. */
+  const SIMPLE_SPECIALS = ['seer', 'bodyguard', 'witch'];
+
+  function recommend(n, simple) {
     n = Math.max(MIN_PLAYERS, n);
     const wolves = wolvesFor(n);
     let slots = n - wolves - villagersFor(n);
     const roles = {};
-    for (const k of AUTO_SPECIALS) {
+    for (const k of simple ? SIMPLE_SPECIALS : AUTO_SPECIALS) {
       if (cost(k) <= slots) { roles[k] = true; slots -= cost(k); }
     }
     return { wolves, roles };
@@ -178,6 +181,6 @@
     return [sel.wolves + ' farkas', sp.join(', '), v > 0 ? v + ' falusi' : ''].filter(Boolean).join(' · ');
   }
 
-  return { ROLES, SPECIALS, MIN_PLAYERS, MAX_PLAYERS, teamOf, wolvesFor, maxWolves, recommend, validate,
+  return { ROLES, SPECIALS, SIMPLE_SPECIALS, MIN_PLAYERS, MAX_PLAYERS, teamOf, wolvesFor, maxWolves, recommend, validate,
            buildDeck, describe, specialSlots };
 });

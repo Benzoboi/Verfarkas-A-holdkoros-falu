@@ -68,6 +68,9 @@ const immuneToHunger = (ctx, a) => ctx.isWolf(a.pid);
 
 /* ------------------------------------------------------------- hatások */
 
+/** Részletes szükségletek (víz, meleg, olaj is) — vagy csak az erő (éhség). */
+const fullNeeds = lobby => lobby.settings.needsAll !== false;
+
 function weak(a) { return !!a.need && (a.need.hunger <= 0 || a.need.thirst <= 0); }
 function cold(ctx, a) { return !!a.need && a.need.warm < 20 && !a.wolfForm; }
 
@@ -155,6 +158,8 @@ function tick(lobby, ctx, dt) {
     const slow = a.sleeping ? 0.5 : 1;
     if (!immuneToHunger(ctx, a)) n.hunger = clamp(n.hunger - 55 / cycle * r * dt * slow, 0, 100);
     else n.hunger = 100;
+    if (!fullNeeds(lobby)) { n.thirst = 100; n.warm = 100; n.oil = 100; }
+    else {
     n.thirst = clamp(n.thirst - 70 / cycle * r * dt * slow, 0, 100);
 
     const home = a.area > 0 ? ctx.world.HOMES[a.area - 1] : null;
@@ -166,6 +171,7 @@ function tick(lobby, ctx, dt) {
     n.warm = clamp(n.warm + dw * dt, 0, 100);
 
     if (lanternOn(lobby, ctx, a)) n.oil = Math.max(0, n.oil - 100 / (s.nightSec * 0.7) * r * dt);
+    }
 
     // Korgó gyomor: a közelben állók hallják.
     if (n.hunger < 15 && !immuneToHunger(ctx, a) && t >= n.growlAt) {
@@ -230,7 +236,7 @@ function actionE(lobby, ctx, a) {
       return { id: 'n:bread', label: 'Kenyeret kérni (' + game.breadLeft + ' maradt)' };
     }
     const well = ctx.world.nearTile(a.x, a.y, ['W'], 22);
-    if (well && n.flask < FLASK) return { id: 'n:water', label: 'Kulacsot megtölteni', ms: WATER_MS };
+    if (well && n.flask < FLASK && fullNeeds(lobby)) return { id: 'n:water', label: 'Kulacsot megtölteni', ms: WATER_MS };
     const bush = ctx.world.nearTile(a.x, a.y, ['B'], 20);
     if (bush) {
       const key = bush.x + ',' + bush.y;
@@ -248,7 +254,7 @@ function actionE(lobby, ctx, a) {
   }
   if (h.kind === 'church') {
     if (ctx.world.nearTile(a.x, a.y, ['a'], 24)) {
-      if (!day) return null;
+      if (!day || !fullNeeds(lobby)) return null;
       if (game.oilTaken.has(a.pid)) return { label: 'Ma már kaptál olajat' };
       return { id: 'n:oil', label: 'Olajat kérni a lámpásodba', ms: OIL_MS };
     }
@@ -256,9 +262,9 @@ function actionE(lobby, ctx, a) {
   }
   const hearth = ctx.world.nearTile(a.x, a.y, ['f', 'u'], 24);
   if (hearth) {
-    if (n.logs > 0) return { id: 'n:wood', label: 'Fát rakni a tűzre (+' + n.logs + ')' };
+    if (n.logs > 0 && fullNeeds(lobby)) return { id: 'n:wood', label: 'Fát rakni a tűzre (+' + n.logs + ')' };
     if (n.basket.includes('fish')) {
-      if (game.fuel[h.id] > 0) return { id: 'n:cook', label: 'Halat sütni', ms: COOK_MS };
+      if (game.fuel[h.id] > 0 || !fullNeeds(lobby)) return { id: 'n:cook', label: 'Halat sütni', ms: COOK_MS };
       return { label: 'Nem ég a tűz — előbb fát kell rakni rá' };
     }
   }
@@ -413,7 +419,7 @@ function stateFor(lobby, ctx, a) {
   const n = a.need;
   const inside = a.area > 0 ? a.area - 1 : -1;
   return {
-    t: 'needs', on: true,
+    t: 'needs', on: true, all: fullNeeds(lobby),
     h: Math.round(n.hunger), w: Math.round(n.thirst), c: Math.round(n.warm), o: Math.round(n.oil),
     basket: n.basket, flask: n.flask, logs: n.logs, lantern: n.lantern,
     fuel: inside >= 0 && game.fuel[inside] != null ? Math.round(game.fuel[inside]) : null,
@@ -426,7 +432,7 @@ function stateFor(lobby, ctx, a) {
 
 /** Az égő kandallójú házak (kéményfüsthöz). */
 function fires(lobby) {
-  if (!enabled(lobby)) return [];
+  if (!enabled(lobby) || !fullNeeds(lobby)) return [];
   const game = lobby.g.game;
   return Object.keys(game.fuel).filter(id => game.fuel[id] > 0).map(Number);
 }

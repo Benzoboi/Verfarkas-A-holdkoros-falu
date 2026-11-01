@@ -661,3 +661,21 @@ body.touch #jbList li:not(.carry) small { font-size: .68rem; }
   body.touch #jobsPanel { top: 38px; width: 220px; }
   body.touch #jbDays { display: none; }
 }
+
+/* ======================================================== játékmód (előbeállítás) */
+.lp-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lp-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 7px 8px;
+  border-color: var(--line); background: rgba(255, 255, 255, .03); }
+.lp-preset small { color: var(--muted); font-size: .7rem; line-height: 1.2; }
+.lp-preset.on { border-color: var(--gold); background: rgba(216, 178, 107, .18); box-shadow: 0 0 0 1px var(--gold) inset; }
+.lp-preset:disabled { opacity: .45; }
+.lp-preset.on:disabled { opacity: 1; }
+.lp-more { margin-top: 10px; }
+.lp-more summary { cursor: pointer; color: var(--gold); font-weight: 700; margin-bottom: 8px; }
+.small { font-size: .8rem; }
+/* első játék: rövid bevezető a szerepkártyán */
+.rc-intro { text-align: left; background: rgba(216, 178, 107, .08); border: 1px solid var(--gold-dim); border-radius: 10px; padding: 8px 12px; margin: 10px 0; font-size: .86rem; }
+.rc-intro h3 { margin: 0 0 4px; font-size: .95rem; color: var(--gold); }
+.rc-intro ul { margin: 0; padding-left: 18px; }
+.rc-intro li { margin: 3px 0; }
+@media (max-width: 520px) { .lp-presets { grid-template-columns: 1fr; } }

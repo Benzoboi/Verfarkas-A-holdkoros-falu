@@ -26,6 +26,8 @@ class FakeWS extends EventEmitter {
 function setup(names) {
   const lobby = srv.makeLobby('falu');
   srv.lobbies.set(lobby.code, lobby);
+  // A régi tesztek minden funkciót néznek: a „Teljes” előbeállítással futnak.
+  Object.assign(lobby.settings, MODE.PRESETS.full, { preset: 'full' });
   const P = {};
   for (const n of names) {
     const p = srv.addPlayer(lobby, n);
@@ -929,6 +931,35 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(J.Jani, { t: 'opts', jobs: false });
     say(J.Jani, { t: 'start' });
     ok(LJ.phase === 'play' && !Object.keys(LJ.g.game.jobs || {}).length, 'ha a gazda kikapcsolja, nincsenek nappali munkák');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------------------- előbeállítások */
+  {
+    const fresh = srv.makeLobby('falu');
+    ok(fresh.settings.preset === 'simple' && fresh.settings.needs === 0 && !fresh.settings.sleep && fresh.settings.jobs,
+      'új szoba: egyszerű mód (nincs éhség és alvás, vannak munkák)');
+    const { lobby: LP, P: Q } = setup(['Olga', 'Peti', 'Rozi', 'Sanyi', 'Tibi', 'Ubul', 'Vali', 'Zoli']);
+    say(Q.Olga, { t: 'opts', preset: 'simple' });
+    const simpleRoles = Object.keys(LP.settings.selected.roles).filter(k => LP.settings.selected.roles[k]);
+    ok(LP.settings.preset === 'simple' && simpleRoles.every(k => ['seer', 'bodyguard', 'witch'].includes(k)), 'egyszerű módban csak könnyű szerepek: ' + simpleRoles.join(', '));
+    say(Q.Olga, { t: 'opts', preset: 'normal' });
+    ok(LP.settings.preset === 'normal' && LP.settings.needs === 2 && LP.settings.needsAll === false, 'normál mód: csak az erő (éhség)');
+    say(Q.Olga, { t: 'opts', sleep: true });
+    ok(LP.settings.preset === 'custom', 'ha a gazda egyenként átállít valamit, „egyéni” lesz');
+    say(Q.Olga, { t: 'opts', preset: 'normal' });
+    say(Q.Olga, { t: 'start' });
+    const n = Q.Peti.a.need;
+    n.thirst = 30; n.warm = 30; n.oil = 30;
+    await sleep(500);
+    ok(n.thirst === 100 && n.warm === 100 && n.oil === 100, 'normál módban nincs szomjúság, fagyás, olajfogyás');
+    const st = Q.Peti.ws.last('needs');
+    ok(st && st.on && st.all === false, 'a kliens tudja, hogy csak az erő sáv kell');
+    LP.g.clock.end = Date.now(); await sleep(120);   // éjszaka
+    const tk = FALU.get(LP.settings.map, LP.settings.houses).TASKS[0];
+    place(Q.Peti, tk.x, tk.y);
+    const E = MODE._internal.actionsFor(LP, Q.Peti.a).E;
+    ok(!E || E.id !== 'task', 'normál módban nincsenek éjjeli ✦ feladatok');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 

@@ -73,12 +73,20 @@
       <table id="lpRecTable" hidden></table>
     </div>
 
-    <h3>Beállítások</h3>
+    <h3>Játékmód</h3>
+    <div class="lp-presets" id="lpPresets">
+      <button data-preset="simple" class="lp-preset"><b>🌱 Egyszerű</b><small>Első játékhoz: mozgás, munkák, szavazás. Könnyű szerepek.</small></button>
+      <button data-preset="normal" class="lp-preset"><b>🌾 Normál</b><small>+ éhség (erő), horgászás, események, több szerep.</small></button>
+      <button data-preset="full" class="lp-preset"><b>🔥 Teljes</b><small>Minden: víz, hideg, lámpásolaj, alvás, éjjeli feladatok.</small></button>
+    </div>
+    <p id="lpPresetNote" class="muted small"></p>
+    <details class="lp-more">
+    <summary>Részletes beállítások</summary>
     <div class="opts">
       <label>Nappal (mp) <input id="optDay" type="number" min="30" max="600"></label>
       <label>Szavazás (mp) <input id="optVote" type="number" min="15" max="180"></label>
       <label>Éjszaka (mp) <input id="optNight" type="number" min="30" max="600"></label>
-      <label class="wide-opt">Éhség, víz, hideg, lámpásolaj
+      <label class="wide-opt">Éhség (erő)
         <select id="optNeeds">
           <option value="0">Ki</option>
           <option value="1">Laza</option>
@@ -106,7 +114,10 @@
       <label class="cb"><input id="optCollide" type="checkbox"> A játékosok nem léphetnek egymásba</label>
       <label class="cb"><input id="optWobble" type="checkbox"> A részeges éjjel dülöngél</label>
       <label class="cb"><input id="optFirstVote" type="checkbox"> Az első napon is legyen szavazás</label>
+      <label class="cb"><input id="optNeedsAll" type="checkbox"> Víz, hideg és lámpásolaj is (az éhség mellett)</label>
+      <label class="cb"><input id="optNightTasks" type="checkbox"> Éjjeli ✦ feladatok (nyomokért ki kell menni éjjel)</label>
     </div>
+    </details>
 
     <button id="startBtn" class="primary wide">▶ Játék indítása</button>
     <p id="startWait" class="muted center">A szobagazda indítja a játékot. Addig sétálj nyugodtan!</p>
@@ -250,6 +261,7 @@
     <p id="rcShort" class="rc-short"></p>
     <p id="rcHow"></p>
     <p id="rcExtra" class="rc-extra"></p>
+    <div id="rcIntro" class="rc-intro" hidden></div>
     <button id="rcClose" class="primary wide">Értem</button>
   </div>
 </div>
