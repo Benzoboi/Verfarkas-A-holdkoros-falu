@@ -100,10 +100,6 @@
         spray(6, m.x, m.y - 8, { color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [4, 12], gravity: 6, life: 600 });
         return ['rustle'];
       },
-      jobdone(m) {
-        spray(14, m.x, m.y - 10, { color: [0xffd84a, 0x9fe59a, 0xffffff], angle: -Math.PI / 2, spread: 1.4, speed: [10, 22], life: 900, blend: 'ADD', depth: DARK_DEPTH + 2 });
-        return [];
-      },
       chop(m) {
         spray(8, m.x, m.y - 10, { color: [0xc9a36a, 0x8a5f35], speed: [6, 16], gravity: 10, life: 600 });
         return ['chop'];
@@ -154,7 +150,7 @@
     }
 
     // Kémények: a tető jobb felső részén
-    const chimneys = F.HOMES.filter(h => !F.PUBLIC_KINDS.has(h.kind)).map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
+    const chimneys = F.HOMES.filter(h => h.kind !== 'church').map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
 
     const voteGfx = scene.add.graphics().setDepth(100002);
 
@@ -193,7 +189,7 @@
     if (theme.lights) {
       const cols = [0xff4a4a, 0x4aff6a, 0x4a8aff, 0xffd84a, 0xff7ae0];
       for (const h of F.HOMES) {
-        if (F.PUBLIC_KINDS.has(h.kind)) continue;
+        if (h.kind === 'church') continue;
         const left = (h.door.x - 2) * T, y = h.door.y * T - 1;
         for (let x = 2, i = 0; x < 5 * T - 1; x += 4, i++) {
           const img = scene.add.image(left + x, y + (i % 2), 'dot').setTint(cols[i % cols.length]).setBlendMode('ADD').setDepth(DARK_DEPTH + 2);

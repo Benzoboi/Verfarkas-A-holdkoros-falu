@@ -633,35 +633,6 @@ body.touch #holdBar { bottom: 272px; }
 #hints { bottom: 96px; }
 #holdBar { bottom: 138px; }
 
-/* ===================================================== nappali munkák panel */
-#jobsPanel {
-  position: absolute; top: 60px; right: 12px; width: 236px;
-  background: rgba(10, 9, 18, .76); border: 1px solid var(--line); border-radius: 12px;
-  padding: 8px 10px; font-size: .84rem; pointer-events: auto; z-index: 3;
-}
-.jb-head { display: flex; justify-content: space-between; font-weight: 800; color: var(--gold); margin-bottom: 4px; }
-.jb-bar { height: 9px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; border: 1px solid rgba(216, 178, 107, .3); }
-.jb-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8fd16a, #d8e86a); transition: width .5s; }
-#jobsPanel.full .jb-bar i { background: linear-gradient(90deg, #f3d36b, #ffe9a0); box-shadow: 0 0 8px #f3d36b; }
-#jobsPanel.flash { animation: jbFlash 1.2s ease; }
-@keyframes jbFlash { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 24px rgba(243, 211, 107, .9); border-color: var(--gold); } }
-#jbDays { font-size: .74rem; color: var(--muted); margin: 4px 0 2px; }
-#jbDays small { opacity: .8; }
-#jbList { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-#jbList li { display: flex; gap: 6px; align-items: flex-start; line-height: 1.2; }
-#jbList li > span { width: 1.3em; text-align: center; }
-#jbList li small { display: block; color: #ffd84a; font-size: .74rem; }
-#jbList li em { color: var(--muted); font-style: normal; font-size: .72rem; }
-#jbList li.done { opacity: .5; text-decoration: line-through; }
-#jbList li.carry { color: #9fe59a; font-size: .78rem; }
-/* telefonon: tömör, felül középen */
-body.touch #jobsPanel { top: 100px; right: auto; left: 50%; transform: translateX(-50%); width: min(230px, 52vw); font-size: .74rem; padding: 5px 8px; }
-body.touch #jbList li:not(.carry) small { font-size: .68rem; }
-@media (orientation: landscape) and (max-height: 560px) {
-  body.touch #jobsPanel { top: 38px; width: 220px; }
-  body.touch #jbDays { display: none; }
-}
-
 /* ======================================================== játékmód (előbeállítás) */
 .lp-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .lp-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 7px 8px;

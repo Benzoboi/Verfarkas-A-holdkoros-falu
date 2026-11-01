@@ -49,7 +49,7 @@ function init(lobby, world) {
   const n = lobby.players.length;
   game.fuel = {};
   game.pantry = {};
-  for (const h of world.HOMES) if (!world.PUBLIC_KINDS.has(h.kind)) { game.fuel[h.id] = 40; game.pantry[h.id] = []; }
+  for (const h of world.HOMES) if (h.kind !== 'church') { game.fuel[h.id] = 40; game.pantry[h.id] = []; }
   game.picked = new Set();
   game.breadLeft = Math.ceil(n * 0.6);
   game.breadTaken = {};

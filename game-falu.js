@@ -20,9 +20,6 @@ const T = FALU.TILE;
 /** A szoba térképe (a gazda választja az előszobában). */
 // A falu világa: a térkép, annyi lakóházzal, ahányan játszanak (4–12).
 const WD = lobby => FALU.get(lobby.settings.map, lobby.settings.houses);
-// Középületek: templom, istálló, bánya — nincs gazdájuk, nem zárhatók, éjjel zárva.
-const PUBLIC_NAMES = { church: 'A templom', stable: 'Az istálló', mine: 'A bánya' };
-const isPublic = h => !!PUBLIC_NAMES[h.kind];
 const TICK_MS = 50;
 const MAX_MSG_PER_SEC = 40;
 const SAY_COOLDOWN_MS = 700;
@@ -72,11 +69,12 @@ const live = new Set();
 
 /* ================================================================ mód-felület */
 
-/* Előbeállítások: az egyszerű az első játékhoz, a teljes mindent tartalmaz. */
+/* Előbeállítások. Normál (alap): evés, ivás, favágás, lámpásolaj és éjjeli feladatok.
+   Egyszerű: csak mozgás, beszélgetés, szavazás. Teljes: + alvás és kialvatlanság. */
 const PRESETS = {
-  simple: { needs: 0, needsAll: false, sleep: false, events: false, jobs: true, taskWin: true, nightTasks: false, corpses: 'icon' },
-  normal: { needs: 2, needsAll: false, sleep: false, events: true, jobs: true, taskWin: true, nightTasks: false, corpses: 'inspect' },
-  full:   { needs: 2, needsAll: true, sleep: true, events: true, jobs: true, taskWin: true, nightTasks: true, corpses: 'inspect' }
+  simple: { needs: 0, needsAll: false, sleep: false, events: false, nightTasks: false, corpses: 'icon' },
+  normal: { needs: 2, needsAll: true, sleep: false, events: true, nightTasks: true, corpses: 'inspect' },
+  full:   { needs: 2, needsAll: true, sleep: true, events: true, nightTasks: true, corpses: 'inspect' }
 };
 /** Melyik előbeállításnak felel meg a mostani (vagy 'custom'). */
 const presetOf = s => Object.keys(PRESETS).find(k => Object.entries(PRESETS[k]).every(([o, v]) => s[o] === v)) || 'custom';
@@ -86,9 +84,9 @@ const recFor = (lobby, n) => FR.recommend(n == null ? lobby.players.length : n, 
 function defaultSettings() {
   return {
     custom: false,
-    preset: 'simple',
-    ...PRESETS.simple,
-    selected: FR.recommend(FR.MIN_PLAYERS, true),
+    preset: 'normal',
+    ...PRESETS.normal,
+    selected: FR.recommend(FR.MIN_PLAYERS),
     daySec: Number(process.env.FALU_DAY_SEC) || 150,
     voteSec: Number(process.env.FALU_VOTE_SEC) || 45,
     nightSec: Number(process.env.FALU_NIGHT_SEC) || 90,
@@ -99,7 +97,7 @@ function defaultSettings() {
     collide: true,      // a játékosok nem léphetnek egymásba
     // corpses: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni); nightTasks: éjjeli ✦ feladatok
     map: FALU.DEFAULT_MAP,
-    // events: telihold, vihar…; jobs: nappali munkák; taskWin: 3 teli nap = a falu nyer
+    // events: véletlen események (telihold, vihar, vásárnap, köd)
   };
 }
 
@@ -434,8 +432,6 @@ function connect(lobby, p, ws) {
     if (!a.alive) send(ws, { t: 'dead' });
     if (game.result) send(ws, overMsg(lobby));
     if (roleOf(lobby, p.id) === 'hunter') send(ws, { t: 'traps', list: game.traps });
-    sendJobs(lobby, p.id);
-    sendJobBar(lobby);
   }
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
   else sendRoster(lobby);
@@ -546,7 +542,6 @@ function onOpts(lobby, msg) {
   if (['hidden', 'close', 'always'].includes(msg.wolfName)) s.wolfName = msg.wolfName;
   if (msg.collide != null) s.collide = !!msg.collide;
   if (msg.events != null) s.events = !!msg.events;
-  if (msg.jobs != null) s.jobs = !!msg.jobs;
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
   if (PRESETS[msg.preset]) {
@@ -555,7 +550,6 @@ function onOpts(lobby, msg) {
   }
   s.preset = presetOf(s);
   if (!s.custom) s.selected = recFor(lobby);
-  if (msg.taskWin != null) s.taskWin = !!msg.taskWin;
   if (['icon', 'inspect'].includes(msg.corpses)) s.corpses = msg.corpses;
   if (FALU.MAPS[msg.map] && msg.map !== s.map) {
     s.map = msg.map;
@@ -636,7 +630,6 @@ function startGame(lobby, ws) {
   sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
   const first = Math.min(lobby.settings.daySec * 1000, FIRST_DAY_MAX_MS);
   setClock(lobby, 'day', first, lobby.settings.firstDayVote ? 'vote' : 'night');
-  assignJobs(lobby);
 }
 
 /** A játék elején mindenki a saját háza ajtaja előtt áll (ha ketten laknak egy házban, egymás mellett). */
@@ -656,170 +649,6 @@ function placeAtHomes(lobby) {
     sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
   }
   lobby.g.dirty = true;
-}
-
-/* ============================================================ nappali munkák */
-
-// Mint az Among Usban: mindenki kap néhány munkát; a farkasok csak színlelik (nekik nem számít).
-const JOBS = {
-  feed:  { label: 'Megetetni az állatokat', emoji: '🐄', steps: [
-    { at: 'hay', ms: 2500, take: 'hay', label: 'Szénát fogni', anim: 'berry' },
-    { at: 'pen', ms: 2500, need: 'hay', label: 'Megetetni a tehenet', anim: 'berry' }] },
-  ore:   { label: 'Ércet vinni a kovácsnak', emoji: '⛏️', steps: [
-    { at: 'mine', ms: 4000, take: 'ore', label: 'Ércet bányászni', anim: 'chop' },
-    { at: 'forge', ms: 2500, need: 'ore', label: 'Odaadni az ércet a kovácsnak', anim: 'hammer' }] },
-  water: { label: 'Megöntözni a veteményest', emoji: '🥕', steps: [
-    { at: 'barrel', ms: 1800, take: 'bucket', label: 'Vödör vizet meríteni', anim: 'water' },
-    { at: 'garden', ms: 3000, need: 'bucket', label: 'Megöntözni az ágyásokat', anim: 'water' }] },
-  eggs:  { label: 'Tojást vinni a péknek', emoji: '🥚', steps: [
-    { at: 'coop', ms: 2200, take: 'egg', label: 'Tojást szedni', anim: 'berry' },
-    { at: 'bakery', ms: 1500, need: 'egg', label: 'Odaadni a tojást a péknek', anim: 'work' }] },
-  fence: { label: 'Megjavítani a kerítést', emoji: '🔨', steps: [
-    { at: 'fence', ms: 4500, label: 'Kerítést javítani', anim: 'hammer' }] }
-};
-const CARRY = { hay: '🌾', ore: '🪨', bucket: '🪣', egg: '🥚' };
-const JOBS_PER_DAY = 3;
-const TASK_WIN_DAYS = 3;
-const JOB_REACH = 22;
-
-function stationPos(lobby, id) {
-  const W = WD(lobby);
-  if (id === 'bakery') return Object.assign({ area: 0 }, W.BAKERY);
-  return W.STATIONS.find(st => st.id === id) || null;
-}
-/** A munkahely mellett állsz-e (ugyanabban a térben: kint, istállóban, bányában)? */
-const atStation = (a, pos, reach) => !!pos && (pos.area || 0) === a.area && Math.hypot(a.x - pos.x, a.y - pos.y) <= reach;
-const jobsOn = lobby => lobby.settings.jobs !== false;
-/** Akinek a munkája beszámít a falu haladásába (a farkas-csapat csak színleli). */
-const jobCounts = (lobby, pid) => FR.teamOf(roleOf(lobby, pid)) !== 'wolf';
-
-/** Új nap: mindenki kap 3 munkát (a meglévő munkahelyekből), a kézben lévő holmik eltűnnek. */
-function assignJobs(lobby) {
-  const game = GAME(lobby);
-  if (!game) return;
-  game.jobs = {};
-  game.jobsFull = false;
-  game.jobDays = game.jobDays || 0;
-  dropCarried(lobby);
-  if (!jobsOn(lobby)) { sendJobBar(lobby); return; }
-  const avail = Object.keys(JOBS).filter(k => JOBS[k].steps.every(st => stationPos(lobby, st.at)));
-  for (const p of lobby.players) {
-    const a = lobby.g.avatars[p.id];
-    if (!a || !a.alive || p.spectator) continue;
-    game.jobs[p.id] = shuffle(avail.slice()).slice(0, JOBS_PER_DAY).map(key => ({ key, step: 0, done: false }));
-  }
-  for (const p of lobby.players) sendJobs(lobby, p.id);
-  sendJobBar(lobby);
-}
-
-function dropCarried(lobby) {
-  for (const a of Object.values(lobby.g.avatars)) a.carry = null;
-}
-
-function jobProgress(lobby) {
-  const game = GAME(lobby);
-  let done = 0, total = 0;
-  for (const [pid, list] of Object.entries(game.jobs || {})) {
-    const a = lobby.g.avatars[pid];
-    if (!a || !a.alive || !jobCounts(lobby, pid)) continue;
-    total += list.length;
-    done += list.filter(j => j.done).length;
-  }
-  return { done, total };
-}
-
-function sendJobs(lobby, pid) {
-  const game = GAME(lobby);
-  const list = (game && game.jobs && game.jobs[pid]) || [];
-  const a = lobby.g.avatars[pid];
-  sendTo(lobby, pid, {
-    t: 'jobs', carry: a && a.carry ? CARRY[a.carry] : null,
-    list: list.map(j => {
-      const d = JOBS[j.key];
-      return { key: j.key, label: d.label, emoji: d.emoji, done: j.done, step: j.step,
-        steps: d.steps.map(st => ({ at: st.at, label: st.label, take: st.take ? CARRY[st.take] : null })) };
-    })
-  });
-}
-
-function sendJobBar(lobby) {
-  const game = GAME(lobby);
-  if (!game) return;
-  const { done, total } = jobProgress(lobby);
-  broadcast(lobby, { t: 'jobbar', on: jobsOn(lobby), done, total, days: game.jobDays || 0, need: TASK_WIN_DAYS,
-    win: !!lobby.settings.taskWin, full: !!game.jobsFull });
-}
-
-/** Van-e itt (a munkahely mellett) teendőd? */
-function jobAction(lobby, a) {
-  const game = GAME(lobby);
-  if (!jobsOn(lobby) || !game.jobs) return null;
-  const list = game.jobs[a.pid] || [];
-  let blocked = null;
-  for (let i = 0; i < list.length; i++) {
-    const j = list[i];
-    if (j.done) continue;
-    const st = JOBS[j.key].steps[j.step];
-    const pos = stationPos(lobby, st.at);
-    if (!atStation(a, pos, JOB_REACH)) {
-      // A munka egy későbbi lépése van itt: megmondjuk, mi kell előbb.
-      const later = JOBS[j.key].steps.slice(j.step + 1).some(ls => atStation(a, stationPos(lobby, ls.at), JOB_REACH));
-      if (later && !blocked) blocked = { label: 'Előbb: ' + st.label.toLowerCase() + (st.take ? ' ' + CARRY[st.take] : '') };
-      continue;
-    }
-    if (st.need && a.carry !== st.need) { blocked = blocked || { label: 'Előbb hozz ide ' + CARRY[st.need] + '-t' }; continue; }
-    if (st.take && a.carry) { blocked = blocked || { label: 'Tele a kezed (' + CARRY[a.carry] + ') — előbb vidd el' }; continue; }
-    return { id: 'job', label: JOBS[j.key].emoji + ' ' + st.label, ms: st.ms, job: i, step: j.step, anim: st.anim };
-  }
-  return blocked;
-}
-
-function doJob(lobby, a, act) {
-  const game = GAME(lobby);
-  const j = game.jobs && game.jobs[a.pid] && game.jobs[a.pid][act.job];
-  if (!j || j.done || j.step !== act.step) return;
-  const def = JOBS[j.key], st = def.steps[j.step];
-  const pos = stationPos(lobby, st.at);
-  if (!atStation(a, pos, JOB_REACH + 4)) return;
-  if (st.need) { if (a.carry !== st.need) return; a.carry = null; }
-  if (st.take) a.carry = st.take;
-  j.step++;
-  if (j.step >= def.steps.length) {
-    j.done = true;
-    toast(lobby, a.pid, '✔ ' + def.label + ' — kész!');
-    fx(lobby, 'jobdone', a.x, a.y, a.area, { range: 6 * T });
-  }
-  sendJobs(lobby, a.pid);
-  if (jobCounts(lobby, a.pid)) checkJobs(lobby);
-  lobby.g.dirty = true;
-}
-
-/** Megtelt a sáv? Akkor jutalom — és ha így megvan a 3. teli nap, a falu nyer. */
-function checkJobs(lobby) {
-  const game = GAME(lobby);
-  const { done, total } = jobProgress(lobby);
-  if (!game.jobsFull && total > 0 && done >= total) {
-    game.jobsFull = true;
-    game.jobDays = (game.jobDays || 0) + 1;
-    for (const p of lobby.players) {
-      const a = lobby.g.avatars[p.id];
-      if (!a || !a.alive || !jobCounts(lobby, p.id)) continue;
-      addJournal(lobby, p.id, '🌾 A közös munka jutalma: ' + makeClue(lobby, p.id, 2));
-      if (a.need) a.need.oil = 100;
-    }
-    broadcast(lobby, { t: 'toast', text: '🎉 A falu elvégezte a napi munkát! Mindenki kapott egy nyomot, és megtelt a lámpása.' });
-    broadcast(lobby, { t: 'jobsfull', days: game.jobDays, need: TASK_WIN_DAYS, win: !!lobby.settings.taskWin });
-    if (lobby.settings.taskWin && game.jobDays >= TASK_WIN_DAYS) {
-      sendJobBar(lobby);
-      endGame(lobby, {
-        headline: '🌾 A falu győzött — szorgalommal!',
-        explain: TASK_WIN_DAYS + ' napon át minden munka elkészült: a falu olyan erős lett, hogy a farkasok odébbálltak.',
-        winners: lobby.players.filter(p => roleOf(lobby, p.id) && FR.teamOf(roleOf(lobby, p.id)) === 'village').map(p => p.id)
-      });
-      return;
-    }
-  }
-  sendJobBar(lobby);
 }
 
 /* ============================================================ véletlen események */
@@ -887,7 +716,6 @@ function advance(lobby) {
       game.breadPer = 1;
       rollEvent(lobby, 'day');
       setClock(lobby, 'day', s.daySec * 1000, 'vote');
-      assignJobs(lobby);
     }
   }
 }
@@ -895,7 +723,6 @@ function advance(lobby) {
 function startNight(lobby) {
   const game = GAME(lobby);
   const first = game.day === 1;
-  dropCarried(lobby);
 
   // Az első nap képességei: ami addig nem történt meg, az már nem fog.
   if (first) {
@@ -1355,8 +1182,8 @@ function onDoor(lobby, a, ws, msg) {
   if (h.id === a.home || (game && game.broken.has(h.id)) || masonPartnerHome(lobby, a, h) || !a.alive) {
     return enterHome(lobby, a, h);
   }
-  if (isPublic(h)) {
-    if (isNight(lobby)) toast(lobby, a.pid, PUBLIC_NAMES[h.kind] + ' éjszakára zárva.');
+  if (h.kind === 'church') {
+    if (isNight(lobby)) toast(lobby, a.pid, 'A templom éjszakára zárva.');
     else enterHome(lobby, a, h);
     return;
   }
@@ -1521,7 +1348,7 @@ const ACT_CODES = {
 };
 function actCode(a) {
   if (a.fishing) return 'fish';
-  if (a.hold) return a.hold.act.anim || ACT_CODES[a.hold.act.id] || 'work';
+  if (a.hold) return ACT_CODES[a.hold.act.id] || 'work';
   return 0;
 }
 
@@ -1574,7 +1401,7 @@ function snapshotFor(lobby, pid) {
       if (vis === 2) id = 's:' + (scentN++);
       else if (a.wolfForm && !knowsWolves && !girl && !nameShown(lobby, me, a)) id = 'w:' + Math.max(0, game.wolfOrder.indexOf(p.id));
     }
-    out.p.push([id, Math.round(a.x * 10) / 10, Math.round(a.y * 10) / 10, a.dir, a.moving ? 1 : 0, flags, actCode(a), a.carry && !a.wolfForm ? CARRY[a.carry] : 0]);
+    out.p.push([id, Math.round(a.x * 10) / 10, Math.round(a.y * 10) / 10, a.dir, a.moving ? 1 : 0, flags, actCode(a)]);
   }
   if (game && knowsWolves) {
     out.eyes = Object.values(g.avatars).filter(a => a.peek && a.alive && abilityOf(lobby, a.pid) === 'littlegirl').map(a => a.area - 1);
@@ -1612,7 +1439,7 @@ function homeAtFront(lobby, a) {
 function windowAtFront(lobby, a) {
   if (a.area !== 0) return null;
   for (const h of WD(lobby).HOMES) {
-    if (isPublic(h)) continue;
+    if (h.kind === 'church') continue;
     for (const w of h.windows) {
       if (Math.hypot(a.x - (w.x * T + 8), a.y - ((w.y + 1) * T + 7)) <= 12) return h;
     }
@@ -1667,7 +1494,7 @@ function actionsFor(lobby, a) {
       const prey = livingNear(lobby, a, 22, b => !isWolf(lobby, b.pid) && !b.dyingUntil);
       if (prey) return game.killUsed ? { label: 'Ma éjjel már ejtettetek áldozatot' } : { id: 'attack', label: 'Támadás!', target: prey.pid };
       const h = homeAtFront(lobby, a);
-      if (h && !isPublic(h) && !game.broken.has(h.id)) {
+      if (h && h.kind !== 'church' && !game.broken.has(h.id)) {
         if (guardOf(lobby, h.id)) return { label: 'A testőr őrzi ezt az ajtót' };
         return { id: 'break', label: 'Ajtót betörni', ms: breakTime(lobby, h.id), home: h.id };
       }
@@ -1683,7 +1510,7 @@ function actionsFor(lobby, a) {
     }
     if (night && outside && role === 'robber' && !game.robberUsed.has(a.pid)) {
       const h = homeAtFront(lobby, a);
-      if (h && h.id !== a.home && !isPublic(h) && !game.broken.has(h.id)) return { id: 'pick', label: 'Zárat feszíteni', ms: LOCKPICK_MS, home: h.id };
+      if (h && h.id !== a.home && h.kind !== 'church' && !game.broken.has(h.id)) return { id: 'pick', label: 'Zárat feszíteni', ms: LOCKPICK_MS, home: h.id };
     }
     if (night && !outside && role === 'robber' && !game.robberUsed.has(a.pid) && a.area - 1 !== a.home && roomSpot(lobby, a, ['c'], 22, 0)) {
       const owner = Object.values(lobby.g.avatars).find(b => b.alive && b.home === a.area - 1 && b !== a);
@@ -1701,13 +1528,6 @@ function actionsFor(lobby, a) {
       const b = livingNear(lobby, a, TOUCH);
       if (b) return { id: 'copy', label: 'Lemásolni: ' + name(b), target: b.pid };
     }
-    // Munka: ha itt van teendőd, az elsőbbséget kap; a puszta „előbb ezt hozd” tipp csak a végén.
-    let jobHint = null;
-    if (phaseOf(lobby) === 'day') {
-      const job = jobAction(lobby, a);
-      if (job && job.id) return job;
-      jobHint = job;
-    }
     if (night && outside && lobby.settings.nightTasks !== false) {
       const task = WD(lobby).TASKS.find(tk => Math.hypot(a.x - tk.x, a.y - tk.y) <= 16);
       if (task && !(game.tasksDone[a.pid] && game.tasksDone[a.pid].has(task.id))) {
@@ -1723,12 +1543,11 @@ function actionsFor(lobby, a) {
     if (!outside && roomSpot(lobby, a, ['n'], 14, 1)) return { id: 'peek', label: a.peek ? 'Abbahagyni a leselkedést' : 'Kilesni az ablakon' };
     const need = NEEDS.actionE(lobby, needsCtx(lobby), a);
     if (need) return need;
-    if (jobHint) return jobHint;
     if (!outside) {
       const h = WD(lobby).HOMES[a.area - 1];
       const mx = h.mat.x * T + 8, my = h.mat.y * T + 8;
       const onMat = Math.floor(a.x / T) === h.mat.x && Math.floor(a.y / T) === h.mat.y;
-      if (!onMat && Math.hypot(a.x - mx, a.y - my) <= 24 && !isPublic(h)) {
+      if (!onMat && Math.hypot(a.x - mx, a.y - my) <= 24 && h.kind !== 'church') {
         const n = game.planks[h.id] || 0;
         // Deszkát csak az szegezhet, akinek van vágott fája.
         if (n < 3 && !(a.need && a.need.logs > 0)) return { label: 'Barikádhoz fa kell — vágj egyet egy fáról!' };
@@ -1910,8 +1729,6 @@ function perform(lobby, a, act) {
       if (copied === 'witch') a.home = WD(lobby).HOMES.find(h => h.kind === 'hut').id;
       return;
     }
-
-    case 'job': return doJob(lobby, a, act);
 
     case 'task':
       (game.tasksDone[me] = game.tasksDone[me] || new Set()).add(act.task);

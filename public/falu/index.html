@@ -75,9 +75,9 @@
 
     <h3>Játékmód</h3>
     <div class="lp-presets" id="lpPresets">
-      <button data-preset="simple" class="lp-preset"><b>🌱 Egyszerű</b><small>Első játékhoz: mozgás, munkák, szavazás. Könnyű szerepek.</small></button>
-      <button data-preset="normal" class="lp-preset"><b>🌾 Normál</b><small>+ éhség (erő), horgászás, események, több szerep.</small></button>
-      <button data-preset="full" class="lp-preset"><b>🔥 Teljes</b><small>Minden: víz, hideg, lámpásolaj, alvás, éjjeli feladatok.</small></button>
+      <button data-preset="simple" class="lp-preset"><b>🌱 Egyszerű</b><small>Csak mozgás, beszélgetés, szavazás. Könnyű szerepek.</small></button>
+      <button data-preset="normal" class="lp-preset"><b>🌾 Normál</b><small>Evés (horgászat), ivás (kút), favágás, lámpásolaj, éjjeli feladatok.</small></button>
+      <button data-preset="full" class="lp-preset"><b>🔥 Teljes</b><small>+ alvás és kialvatlanság (furcsa látomások).</small></button>
     </div>
     <p id="lpPresetNote" class="muted small"></p>
     <details class="lp-more">
@@ -108,8 +108,6 @@
         </select>
       </label>
       <label class="cb"><input id="optEvents" type="checkbox"> Véletlen események (telihold, vihar, vásárnap, köd)</label>
-      <label class="cb"><input id="optJobs" type="checkbox"> Nappali munkák (karám, bánya, kovács… — a farkasok csak színlelik)</label>
-      <label class="cb"><input id="optTaskWin" type="checkbox"> 3 nap minden munka kész = a falu nyer</label>
       <label class="cb"><input id="optSleep" type="checkbox"> Alvás és kialvatlanság (furcsa látomások)</label>
       <label class="cb"><input id="optCollide" type="checkbox"> A játékosok nem léphetnek egymásba</label>
       <label class="cb"><input id="optWobble" type="checkbox"> A részeges éjjel dülöngél</label>
@@ -153,13 +151,6 @@
     <button class="inv-slot ctx" data-slot="pantry"><span class="ic">🥫</span><span class="cnt"></span></button>
   </div>
   <div id="invTip" hidden></div>
-  <!-- nappali munkák: a falu közös haladása és a saját teendőid -->
-  <div id="jobsPanel" hidden>
-    <div class="jb-head"><span>🌾 A falu munkája</span><span id="jbCount"></span></div>
-    <div class="jb-bar"><i></i></div>
-    <div id="jbDays"></div>
-    <ul id="jbList"></ul>
-  </div>
   <div id="fishBox" hidden></div>
   <div id="sleepBox" hidden></div>
   <div id="hints">

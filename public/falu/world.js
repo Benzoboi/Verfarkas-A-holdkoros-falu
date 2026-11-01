@@ -38,9 +38,7 @@
    *   u  üst           h  polc            a  oltár             p  templompad
    */
   const SOLID = new Set(['~', 'T', 'B', 'W', 'L', 'R', 'K', 'H', 'O', 'D', '^', 'Q', '+', '*', 'F', 'Z',
-                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'r']);
-  /** Középületek: nincs gazdájuk, nem zárhatók be, nincs bennük kandalló/ágy/kamra. */
-  const PUBLIC_KINDS = new Set(['church', 'stable', 'mine']);
+                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S']);
 
   /**
    * A térképek. theme: hogyan néz ki; coldMul: éjjel mennyire gyorsan fázol;
@@ -323,8 +321,8 @@
         const dx = x + Math.floor(w / 2);
         set(dx, wy, 'D');
         const windows = [];
-        if (!o.noWindows) for (const wx of [x + 1, x + w - 2]) { set(wx, wy, 'O'); windows.push({ x: wx, y: wy }); }
-        doors.push({ x: dx, y: wy, windows, kind, district: o.district || null, seq: mySeq, w, rr });
+        for (const wx of [x + 1, x + w - 2]) { set(wx, wy, 'O'); windows.push({ x: wx, y: wy }); }
+        doors.push({ x: dx, y: wy, windows, kind, district: o.district || null, seq: mySeq });
         if (o.road != null) vline(dx, wy + 1, o.road, ':');
         if (o.yard) {
           // Templomudvar: egy sor kőburkolat a kapu előtt, körben kerítés, középen kapu.
@@ -336,7 +334,6 @@
       },
       /** Ellipszis alakú tó a megadott dobozban (csak üres talajra). */
       lake(cx, cy, rx, ry, y0, y1, x0, x1) {
-        info.lakeBox = [x0, y0, x1, y1];
         info.lake = () => {
           for (let y = y0; y <= y1; y++) {
             for (let x = x0; x <= x1; x++) {
@@ -349,49 +346,6 @@
     };
 
     const L = LAYOUTS[mapKey](B);
-
-    /* ---------------- istálló és bánya: önálló épületek egy szabad telken, ösvénnyel az útig */
-    const placeExtra = (kind, w, prefer, loose) => {
-      const rr = 2, p = info.plaza, pcx = (p.x0 + p.x1) / 2, pcy = (p.y0 + p.y1) / 2;
-      const lb = info.lakeBox;
-      const m = loose ? 0 : 1, reach = loose ? 20 : 9;
-      let best = null, bs = -1e9;
-      for (let y = 3; y < H - 7; y++) {
-        for (let x = 3; x + w < MAIN_W - 2; x++) {
-          let ok = true;
-          for (let yy = y - m; yy <= y + rr + 1 && ok; yy++) for (let xx = x - m; xx < x + w + m; xx++) {
-            const c = get(xx, yy);
-            // A bánya a sziklafalba is vájható (csak az ajtó előtti sor legyen járható).
-            const rock = kind === 'mine' && loose && c === '^' && yy <= y + rr;
-            if (c !== '.' && c !== ',' && !rock) { ok = false; break; }
-          }
-          if (!ok) continue;
-          if (lb && x + w >= lb[0] - 1 && x - 1 <= lb[2] + 1 && y + rr + 1 >= lb[1] - 1 && y - 1 <= lb[3] + 1) continue;
-          if (mapKey === 'halloween' && x + w >= 15 && x <= 32 && y + rr >= 16 && y <= 27) continue;
-          const dx = x + Math.floor(w / 2), wy = y + rr;
-          let road = null;
-          for (let k = wy + 2; k <= wy + reach && k < H - 2; k++) {
-            const c = get(dx, k);
-            if (c === ':' || c === '=') { road = k; break; }
-            if (c !== '.' && c !== ',') break;
-          }
-          if (road == null) continue;
-          const d = Math.hypot(dx - pcx, wy - pcy);
-          const sc = prefer(d) - (road - wy) * 0.4;
-          if (sc > bs) { bs = sc; best = [x, y, road]; }
-        }
-      }
-      if (!best) {
-        if (!loose) return placeExtra(kind, w, prefer, true);
-        return w > 5 ? placeExtra(kind, 5, prefer, true) : false;   // szűk térképen kisebb istálló
-      }
-      const [x, y, road] = best;
-      B.house(x, y, kind === 'mine'
-        ? { w, roofRows: rr, roof: '^', kind, road, noWindows: true }
-        : { w, roofRows: rr, kind, road });
-    };
-    placeExtra('stable', 7, d => -Math.abs(d - 12));
-    placeExtra('mine', 5, d => d);
     // A nyári falu sorrendje: tér-díszek, tó, szél, szórt növényzet (a régi térkép csempére pontosan).
     info.pending();
     if (info.lake) info.lake();
@@ -467,8 +421,7 @@
     const seed = [...mapKey].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
     let prevStyle = null;
     const styleOf = (d, i) => {
-      if (d.kind === 'church' || d.kind === 'mine') return null;
-      if (d.kind === 'stable') return { roof: 0, wall: 1, door: 1, shut: 0, pastel: 0, chim: 0, barn: true };
+      if (d.kind === 'church') return null;
       if (d.kind === 'hut') return { roof: 3, wall: 6, door: 5, shut: 5, pastel: 0, chim: -1 };
       const r = prng(seed ^ Math.imul(i + 1, 2654435761));
       const st = { roof: Math.floor(r() * 6), wall: Math.floor(r() * 6), door: Math.floor(r() * 5), shut: Math.floor(r() * 5), pastel: Math.floor(r() * 3), chim: r() < 0.5 ? -1 : 1 };
@@ -495,14 +448,6 @@
         put(4, 1, 'a');
         for (const lx of [1, 2, 3, 5, 6, 7]) put(lx, 3, 'p');
         for (const lx of [1, 2, 6, 7]) put(lx, 5, 'p');
-      } else if (d.kind === 'stable') {
-        put(2, 0, 'n'); put(6, 0, 'n');
-      } else if (d.kind === 'mine') {
-        for (let ly = 0; ly < 7; ly++) for (let lx = 0; lx < 9; lx++) {
-          const c = g[ry + ly][rx + lx];
-          if (c === 'I') set(rx + lx, ry + ly, 'r');
-          else if (c === 'P') set(rx + lx, ry + ly, 'y');
-        }
       } else if (d.kind === 'hut') {
         put(2, 0, 'h'); put(6, 0, 'h');
         put(4, 2, 'u');
@@ -520,7 +465,6 @@
         kind: d.kind,
         district: d.district,
         door: { x: d.x, y: d.y },
-        w: d.w, rr: d.rr,
         windows: d.windows,
         front: [d.x * TILE + TILE / 2, (d.y + 1) * TILE + 7],
         room: { x0: rx, y0: ry, x1: rx + 8, y1: ry + 6 },
@@ -528,7 +472,7 @@
         mat: { x: rx + 4, y: ry + 5 },
         style,
         // A kémény (és a füst) helye a tetőn: a ház stílusa szerint jobbra vagy balra.
-        chimney: style && !PUBLIC_KINDS.has(d.kind) ? [(d.x + style.chim) * TILE + 6, (d.y - 2) * TILE + 2] : null
+        chimney: style ? [(d.x + style.chim) * TILE + 6, (d.y - 2) * TILE + 2] : null
       };
     });
 
@@ -591,9 +535,7 @@
       return GRID[ty][tx];
     }
 
-    // A munkahelyek (karám, bánya…) csempéje is szilárd; ezeket lent, a feladatoknál rakjuk le.
-    const STATION_SOLID = new Set();
-    function solidTile(tx, ty) { return SOLID.has(tileAt(tx, ty)) || STATION_SOLID.has(tx + ',' + ty); }
+    function solidTile(tx, ty) { return SOLID.has(tileAt(tx, ty)); }
 
     const FOOT_W = 10;
     const FOOT_H = 6;
@@ -652,10 +594,7 @@
     /** Emberi nyelven, hol van egy pont — riasztásokhoz és zajokhoz. */
     function placeName(x, y) {
       const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-      if (tx >= MAIN_W) {
-        const h = HOMES.find(h => tx >= h.room.x0 && tx <= h.room.x1 && ty >= h.room.y0 && ty <= h.room.y1);
-        return h ? ({ church: 'a templomban', stable: 'az istállóban', mine: 'a bányában' }[h.kind] || 'egy házban') : 'egy házban';
-      }
+      if (tx >= MAIN_W) return 'egy házban';
       if (Math.abs(tx - WELL[0]) <= 2 && Math.abs(ty - WELL[1]) <= 2) return 'a kútnál';
       if (inPlaza(x, y)) return 'a főtéren';
       for (const p of LAYOUT.places) {
@@ -713,82 +652,12 @@
 
     const BAKERY = { x: BAKERY_TILE[0] * TILE + 8, y: (BAKERY_TILE[1] - 1) * TILE + 10 };
 
-
     const FISH_SPOTS = [];
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < MAIN_W; x++) {
         if (SOLID.has(GRID[y][x]) || !REACH.has(x + ',' + y)) continue;
         const wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(x + dx, y + dy) === '~');
         if (wet) FISH_SPOTS.push([x * TILE + 8, y * TILE + 8]);
-      }
-    }
-
-    /* ---------------- nappali munkahelyek: szabad, elérhető helyekre szórva, egymástól távol */
-    const STATIONS = (function () {
-      const rnd = prng([...mapKey].reduce((h, ch) => (h * 33 + ch.charCodeAt(0)) >>> 0, 5381) ^ HOMES.length);
-      const pcx = (PLAZA.x0 + PLAZA.x1) / 2, pcy = (PLAZA.y0 + PLAZA.y1) / 2;
-      const ground = c => c === '.' || c === ',';
-      const avoid = [];
-      for (const t of TASKS) avoid.push([Math.floor(t.x / TILE), Math.floor(t.y / TILE), 2]);
-      for (const [x, y] of SPAWNS) avoid.push([Math.floor(x / TILE), Math.floor(y / TILE), 1]);
-      for (const h of HOMES) avoid.push([h.door.x, h.door.y + 1, 2]);
-      for (const [x, y] of FISH_SPOTS) avoid.push([Math.floor(x / TILE), Math.floor(y / TILE), 1]);
-      avoid.push([BAKERY_TILE[0], BAKERY_TILE[1], 2], [WELL[0], WELL[1], 2]);
-      const cands = [];
-      for (let y = 3; y < H - 3; y++) {
-        for (let x = 3; x < MAIN_W - 3; x++) {
-          if (!ground(GRID[y][x]) || !REACH.has(x + ',' + y)) continue;
-          if (x >= PLAZA.x0 - 1 && x <= PLAZA.x1 + 1 && y >= PLAZA.y0 - 1 && y <= PLAZA.y1 + 1) continue;
-          if (mapKey === 'halloween' && x >= 15 && x <= 32 && y >= 16 && y <= 27) continue;   // a temetőbe nem
-          let ok = true;
-          for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const c = GRID[y + dy][x + dx];
-            if (!(ground(c) || c === ':') || !REACH.has((x + dx) + ',' + (y + dy))) { ok = false; break; }
-          }
-          if (!ok || !REACH.has(x + ',' + (y + 2))) continue;
-          if (avoid.some(([ax, ay, r]) => Math.abs(ax - x) <= r && Math.abs(ay - y) <= r)) continue;
-          const dp = Math.hypot(x - pcx, y - pcy);
-          if (dp < 6 || dp > 24) continue;
-          cands.push([x, y, dp]);
-        }
-      }
-      const KINDS = ['pen', 'hay', 'mine', 'forge', 'coop', 'garden', 'barrel', 'fence'];
-      const out = [];
-      // Az istállóban a karám és a széna, a bányában az érc — ha van ilyen épület ezen a térképen.
-      const stable = HOMES.find(h => h.kind === 'stable'), mine = HOMES.find(h => h.kind === 'mine');
-      const inside = {};
-      if (stable) { inside.pen = [stable, 2, 2]; inside.hay = [stable, 6, 2]; }
-      if (mine) inside.mine = [mine, 4, 1];
-      for (const kind of KINDS) {
-        if (inside[kind]) {
-          const [h, lx, ly] = inside[kind];
-          const tx = h.room.x0 + lx, ty = h.room.y0 + ly;
-          STATION_SOLID.add(tx + ',' + ty);
-          out.push({ id: kind, kind, tx, ty, x: tx * TILE + 8, y: ty * TILE + 8, area: h.id + 1 });
-          continue;
-        }
-        let best = null, bs = -1e9;
-        for (const [x, y, dp] of cands) {
-          if (out.some(o => Math.abs(o.tx - x) <= 2 && Math.abs(o.ty - y) <= 2)) continue;
-          const md = out.length ? Math.min(...out.map(o => Math.hypot(o.tx - x, o.ty - y))) : 12;
-          const sc = Math.min(md, 12) - dp * 0.12 + (kind === 'mine' ? dp * 0.25 : 0) + rnd() * 1.5;
-          if (sc > bs) { bs = sc; best = [x, y]; }
-        }
-        if (!best) continue;
-        const [tx, ty] = best;
-        STATION_SOLID.add(tx + ',' + ty);
-        out.push({ id: kind, kind, tx, ty, x: tx * TILE + 8, y: ty * TILE + 8, area: 0 });
-      }
-      return out;
-    })();
-
-    const PROPS = [];
-    for (const h of HOMES) {
-      const list = h.kind === 'stable' ? [['st_cow', 2, 4], ['st_cow', 6, 4]] : h.kind === 'mine' ? [['st_cart', 2, 3], ['st_rocks', 6, 3]] : [];
-      for (const [key, lx, ly] of list) {
-        const tx = h.room.x0 + lx, ty = h.room.y0 + ly;
-        STATION_SOLID.add(tx + ',' + ty);
-        PROPS.push({ key, tx, ty, x: tx * TILE + 8, y: ty * TILE + 8 });
       }
     }
 
@@ -807,7 +676,7 @@
     }
 
     return {
-      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, FISH_SPOTS, STATIONS, PROPS, PUBLIC_KINDS,
+      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, FISH_SPOTS,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked
     };

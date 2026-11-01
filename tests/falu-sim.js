@@ -865,101 +865,33 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
-  /* ------------------------------------------------ nappali munkák (Among Us) */
-  {
-    const { lobby: LJ, P: J } = setup(['Jani', 'Kati', 'Laci', 'Mari', 'Nóri']);
-    const W = FALU.get(LJ.settings.map, LJ.settings.houses);
-    ok(W.STATIONS.length === 8, 'a térképen mind a 8 munkahely megvan');
-    const stableH = W.HOMES.find(h => h.kind === 'stable'), mineH = W.HOMES.find(h => h.kind === 'mine');
-    ok(stableH && mineH, 'van istálló és bánya is (önálló épület)');
-    ok(W.STATIONS.find(st => st.id === 'pen').area === stableH.id + 1 && W.STATIONS.find(st => st.id === 'mine').area === mineH.id + 1, 'a karám az istállóban, az ér a bányában van');
-    ok(W.placeName(W.STATIONS.find(st => st.id === 'hay').x, W.STATIONS.find(st => st.id === 'hay').y) === 'az istállóban', 'a hely neve: „az istállóban”');
-    say(J.Jani, { t: 'recommend' });
-    say(J.Jani, { t: 'start' });
-    setRoles(LJ, J, { Jani: 'werewolf', Kati: 'villager', Laci: 'villager', Mari: 'villager', Nóri: 'villager' });
-    const G = LJ.g.game;
-    ok(Object.values(J).every(pl => G.jobs[pl.id] && G.jobs[pl.id].length === 3), 'mindenki 3 munkát kapott (a farkas is, színlelni)');
-    ok(J.Kati.ws.last('jobs').list.length === 3, 'a kliens megkapta a munkalistát');
-    const MI = MODE._internal;
-    const bar0 = J.Kati.ws.last('jobbar');
-    ok(bar0 && bar0.total === 12 && bar0.done === 0, 'a közös sáv: 4 falusi × 3 munka = 12');
-    const at = (pl, id) => { const st = id === 'bakery' ? W.BAKERY : W.STATIONS.find(x => x.id === id); place(pl, st.x, st.y + 14); };
-    // Kati első munkája lépésenként
-    const kj = G.jobs[J.Kati.id][0];
-    Object.assign(kj, { key: 'feed', step: 0, done: false });   // kétlépéses munka: széna → karám
-    const steps = { feed: ['hay', 'pen'], ore: ['mine', 'forge'], water: ['barrel', 'garden'], eggs: ['coop', 'bakery'], fence: ['fence'] }[kj.key];
-    if (steps.length === 2) {
-      at(J.Kati, steps[1]);
-      const blocked = MI.actionsFor(LJ, J.Kati.a).E;
-      ok(blocked && !blocked.id && /Előbb/.test(blocked.label), 'üres kézzel nem lehet leadni: „' + (blocked && blocked.label) + '”');
-      at(J.Kati, steps[0]);
-      await hold(J.Kati, 'E');
-      ok(!!J.Kati.a.carry, 'felvette a holmit (' + J.Kati.a.carry + ')');
-      at(J.Laci, steps[0]); J.Laci.a.x += 6;   // Laci is ott áll (az istállóban)
-      ok(LJ.g.avatars[J.Kati.id].carry && MI.snapshotFor(LJ, J.Laci.id).p.some(e => e[0] === J.Kati.id && e[7]), 'a többiek látják, mit visz a kezében');
-      scatter({ Laci: J.Laci });
-    }
-    at(J.Kati, steps[steps.length - 1]);
-    await hold(J.Kati, 'E');
-    ok(kj.done && !J.Kati.a.carry, 'Kati elvégezte az első munkáját');
-    ok(J.Mari.ws.last('jobbar').done === 1, 'a közös sáv lépett egyet');
-    // A farkas színleli: neki is halad a listája, de a sáv nem mozdul
-    const wj = G.jobs[J.Jani.id].find(j => j.key === 'fence') || G.jobs[J.Jani.id][0];
-    const wsteps = { feed: ['hay', 'pen'], ore: ['mine', 'forge'], water: ['barrel', 'garden'], eggs: ['coop', 'bakery'], fence: ['fence'] }[wj.key];
-    for (const st of wsteps) { at(J.Jani, st); await hold(J.Jani, 'E'); }
-    ok(wj.done && J.Mari.ws.last('jobbar').done === 1, 'a farkas „elvégzett” munkája nem számít a falunak');
-    // Mindent kész, csak egy marad: annak befejezése megtölti a sávot
-    for (const pl of [J.Kati, J.Laci, J.Mari, J.Nóri]) for (const j of G.jobs[pl.id]) { j.done = true; j.step = 9; }
-    const last = G.jobs[J.Nóri.id][2];
-    Object.assign(last, { key: 'fence', step: 0, done: false });
-    J.Nóri.a.need && (J.Nóri.a.need.oil = 10);
-    const before = (G.journal[J.Mari.id] || []).length;
-    at(J.Nóri, 'fence');
-    await hold(J.Nóri, 'E');
-    ok(G.jobsFull && G.jobDays === 1, 'megtelt a sáv: 1 teli nap');
-    ok((G.journal[J.Mari.id] || []).length === before + 1, 'jutalom: mindenki kapott egy nyomot a naplójába');
-    ok(!J.Nóri.a.need || J.Nóri.a.need.oil === 100, 'jutalom: megtelt a lámpás');
-    ok(J.Kati.ws.last('jobsfull'), 'mindenki értesült a teli napról');
-    // Harmadik teli nap: a falu nyer
-    G.jobDays = 2; G.jobsFull = false;
-    Object.assign(last, { step: 0, done: false });
-    await hold(J.Nóri, 'E');
-    ok(G.result && /szorgalommal/.test(G.result.headline), 'három teli nap után a falu nyert');
-    ok(!G.result.winners.includes(J.Jani.id) && G.result.winners.includes(J.Kati.id), 'a győztesek a falusiak');
-    // Kikapcsolva nincs munka
-    say(J.Jani, { t: 'toLobby' });
-    say(J.Jani, { t: 'opts', jobs: false });
-    say(J.Jani, { t: 'start' });
-    ok(LJ.phase === 'play' && !Object.keys(LJ.g.game.jobs || {}).length, 'ha a gazda kikapcsolja, nincsenek nappali munkák');
-    FALU.select(lobby.settings.map, lobby.settings.houses);
-  }
-
   /* ----------------------------------------------------------- előbeállítások */
   {
     const fresh = srv.makeLobby('falu');
-    ok(fresh.settings.preset === 'simple' && fresh.settings.needs === 0 && !fresh.settings.sleep && fresh.settings.jobs,
-      'új szoba: egyszerű mód (nincs éhség és alvás, vannak munkák)');
+    ok(fresh.settings.preset === 'normal' && fresh.settings.needs === 2 && fresh.settings.needsAll && !fresh.settings.sleep && fresh.settings.nightTasks,
+      'új szoba: normál mód (evés, ivás, favágás, olaj, éjjeli feladatok; nincs alvás)');
     const { lobby: LP, P: Q } = setup(['Olga', 'Peti', 'Rozi', 'Sanyi', 'Tibi', 'Ubul', 'Vali', 'Zoli']);
     say(Q.Olga, { t: 'opts', preset: 'simple' });
     const simpleRoles = Object.keys(LP.settings.selected.roles).filter(k => LP.settings.selected.roles[k]);
     ok(LP.settings.preset === 'simple' && simpleRoles.every(k => ['seer', 'bodyguard', 'witch'].includes(k)), 'egyszerű módban csak könnyű szerepek: ' + simpleRoles.join(', '));
+    ok(LP.settings.needs === 0 && LP.settings.nightTasks === false, 'egyszerű mód: nincs szükséglet, nincs éjjeli feladat');
+    say(Q.Olga, { t: 'opts', preset: 'full' });
+    ok(LP.settings.preset === 'full' && LP.settings.sleep === true, 'teljes mód: alvás is');
     say(Q.Olga, { t: 'opts', preset: 'normal' });
-    ok(LP.settings.preset === 'normal' && LP.settings.needs === 2 && LP.settings.needsAll === false, 'normál mód: csak az erő (éhség)');
-    say(Q.Olga, { t: 'opts', sleep: true });
+    say(Q.Olga, { t: 'opts', needsAll: false, nightTasks: false });
     ok(LP.settings.preset === 'custom', 'ha a gazda egyenként átállít valamit, „egyéni” lesz');
-    say(Q.Olga, { t: 'opts', preset: 'normal' });
     say(Q.Olga, { t: 'start' });
     const n = Q.Peti.a.need;
     n.thirst = 30; n.warm = 30; n.oil = 30;
     await sleep(500);
-    ok(n.thirst === 100 && n.warm === 100 && n.oil === 100, 'normál módban nincs szomjúság, fagyás, olajfogyás');
+    ok(n.thirst === 100 && n.warm === 100 && n.oil === 100, 'csak-erő módban nincs szomjúság, fagyás, olajfogyás');
     const st = Q.Peti.ws.last('needs');
     ok(st && st.on && st.all === false, 'a kliens tudja, hogy csak az erő sáv kell');
     LP.g.clock.end = Date.now(); await sleep(120);   // éjszaka
     const tk = FALU.get(LP.settings.map, LP.settings.houses).TASKS[0];
     place(Q.Peti, tk.x, tk.y);
     const E = MODE._internal.actionsFor(LP, Q.Peti.a).E;
-    ok(!E || E.id !== 'task', 'normál módban nincsenek éjjeli ✦ feladatok');
+    ok(!E || E.id !== 'task', 'kikapcsolva nincsenek éjjeli ✦ feladatok');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
