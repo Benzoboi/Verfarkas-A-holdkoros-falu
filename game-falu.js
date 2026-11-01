@@ -898,6 +898,8 @@ function die(lobby, pid, cause) {
   if (!a || !a.alive) return;
   a.alive = false;
   a.dyingUntil = 0; a.wolfForm = false; a.transformUntil = 0; a.peek = false; a.hold = null;
+  // A szellem szabadon jár: ha alvás vagy kábulat közben halt meg, az se fogja vissza.
+  a.sleeping = false; a.sleepUntil = 0; a.stunUntil = 0; a.fishing = null;
   if (cause === 'vote') {
     game.corpses.push({ id: pid, x: WD(lobby).GALLOWS.x, y: WD(lobby).GALLOWS.y, area: 0, hanged: true, cause, look: 'plain' });
     broadcast(lobby, { t: 'fx', kind: 'hang', x: WD(lobby).GALLOWS.x, y: WD(lobby).GALLOWS.y, area: 0, id: pid });
@@ -1402,6 +1404,7 @@ function speedOf(lobby, a) {
 }
 
 function frozen(lobby, a, t) {
+  if (GAME(lobby) && !a.alive) return false;   // szellemként semmi sem tart vissza
   const tr = GAME(lobby) && GAME(lobby).trial;
   return a.dyingUntil > 0 || a.stunUntil > t || a.peek || a.sleeping || !!(tr && tr.pid === a.pid);
 }

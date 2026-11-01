@@ -1045,6 +1045,27 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ----------------------------------------------- szellem: alvás közben halt meg */
+  {
+    const { lobby: LG, P: Q } = setup(['Rita', 'Sára', 'Tamás', 'Ubul']);
+    say(Q.Rita, { t: 'start' });
+    setRoles(LG, Q, { Rita: 'werewolf', Sára: 'villager', Tamás: 'villager', Ubul: 'villager' });
+    const a = Q.Sára.a;
+    place(Q.Sára, ...plaza(0, 0));
+    a.sleeping = true; a.stunUntil = Date.now() + 99999;
+    MODE._internal.advance && 0;
+    // halál alvás közben
+    const die = MODE._internal.die;
+    if (die) die(LG, Q.Sára.id, 'wolf'); else { a.dyingUntil = Date.now(); await sleep(450); }
+    ok(!a.alive && !a.sleeping, 'a halott már nem alszik');
+    Q.Sára.ws.clear();
+    const x0 = a.x;
+    a.lastMove = Date.now() - 1000; a.budget = 0;
+    say(Q.Sára, { t: 'mv', x: x0 + 4, y: a.y, d: 2, m: 1 });
+    ok(a.x === x0 + 4 && !Q.Sára.ws.last('fix'), 'a szellem szabadon mozog, nem rántja vissza a szerver');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);
