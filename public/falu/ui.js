@@ -151,6 +151,7 @@
       // Játék: vérfarkas falu vagy Vadászat — a Vadászatnál a falu-beállítások eltűnnek.
       const hunt = st.variant === 'hunt';
       $('lobbyPanel').classList.toggle('hunt', hunt);
+      document.body.classList.toggle('hunt-mode', hunt);   // vadászatkor nincs végrendelet, más a billentyű-súgó
       for (const b of document.querySelectorAll('#lpVariants [data-variant]')) { b.classList.toggle('on', (st.variant || 'village') === b.dataset.variant); b.disabled = !host; }
       if (document.activeElement !== $('optHunt')) $('optHunt').value = st.huntSec || 240;
       $('optHunt').disabled = !host;

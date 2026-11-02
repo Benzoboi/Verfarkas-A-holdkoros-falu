@@ -702,3 +702,7 @@ body.touch #huntInv .hh-cap { font-size: .7rem; max-width: 150px; }
 #huntInv .meter.reload { left: 5px; right: 5px; bottom: 4px; height: 4px; }
 #huntInv .meter.reload b { background: #ffd84a; animation: reloadFill linear forwards; }
 @keyframes reloadFill { to { width: 100%; } }
+/* Vadászat: nincs végrendelet, evés-ivás; a súgó a puskáról és a lámpásról szól */
+.hunt-help { display: none; }
+body.hunt-mode .hunt-help { display: inline; }
+body.hunt-mode .village-help, body.hunt-mode .jr-will { display: none; }

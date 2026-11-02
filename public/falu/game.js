@@ -1511,7 +1511,7 @@
     const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0 && S.settings.nightTasks !== false;
     this.taskMarks.forEach(m => m.setVisible(showTasks));
     this.eyeMarks.forEach((m, i) => m.setVisible(S.eyes.includes(i) && vp.area === 0));
-    if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0);
+    if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0 && S.settings.variant !== 'hunt');   // vadászatkor nincs saját ház
 
     // Szerelmes: egy szív mutatja, merre a párod
     if (S.love && S.love[2] === area && S.alive) {

@@ -957,10 +957,13 @@ function announceDeath(lobby, n) {
                       : DEATH_TEXT[n.cause](name);
   broadcast(lobby, { t: 'death', id: n.id, name, cause: secret ? null : n.cause, role, text });
   // A főtéri hirdetőtáblára: ki, mikor, hogyan (ha tudni), milyen szerep, és a végrendelete.
+  // (Vadászatkor nincs hirdetőtábla és végrendelet.)
   const dead = lobby.g.avatars[n.id];
-  (game.board = game.board || []).push({ id: n.id, name, day: game.day, cause: secret ? null : n.cause,
-    place: n.place || null, role, will: (dead && dead.will) || '' });
-  sendBoard(lobby);
+  if (!isHunt(lobby)) {
+    (game.board = game.board || []).push({ id: n.id, name, day: game.day, cause: secret ? null : n.cause,
+      place: n.place || null, role, will: (dead && dead.will) || '' });
+    sendBoard(lobby);
+  }
   sendCorpses(lobby);
   sendRoster(lobby);
 }
