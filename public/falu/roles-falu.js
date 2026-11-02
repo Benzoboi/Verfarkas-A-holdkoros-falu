@@ -104,8 +104,9 @@
     gunner: {
       name: 'Vadász', emoji: '🔫', team: 'village', color: '#7fbf8e', hunt: true,
       short: 'Nálad a puska — lődd le a vérfarkast!',
-      how: 'Nézz a gyanús alak felé, és [E]: lövés (kb. 8 mezőig, fal nem lehet köztetek). Ha a farkast találod, ' +
-           'a falu nyer. De ha ártatlant lősz le, a lelkifurdalás téged is elvisz — és a puska a földre esik.'
+      how: 'A puska a tarisznyádban van — [Q]: elővenni / eltenni (elővéve mindenki látja a kezedben). ' +
+           'Célozz az egérrel, és kattints (vagy [E]); telefonon koppints oda, ahova lősz. Egylövetű: minden lövés után 2,5 mp az újratöltés. ' +
+           'Ha a farkast találod, a falu nyer. De ha ártatlant lősz le, a lelkifurdalás téged is elvisz — és a puska a földre esik. Éjjel [F]: lámpás.'
     },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
@@ -120,10 +121,12 @@
     werewolf: { short: 'Emberként jársz köztük — és senki sem tudja, ki vagy.',
       how: 'Emberként nem tudsz ölni: tartsd nyomva az [R]-t 2 mp-ig, és átváltozol farkassá (ezt a közelben látják!). ' +
            'Farkasként gyorsabb vagy, és [E]-vel támadsz (4 mp-enként). [R]-rel bármikor visszaváltozhatsz, hogy elvegyülj. ' +
-           'Mindenkit el kell kapnod, mielőtt felvirrad — de a vadásznál puska van. Emberként az aranyat is felszedheted.' },
+           'A piros kör mutatja, meddig ér el a karmod. Mindenkit el kell kapnod, mielőtt felvirrad — de a vadásznál puska van. ' +
+           'Emberként az aranyat is felszedheted. Éjjel a lámpások fénye messziről elárulja, ki merre jár.' },
     villager: { short: 'Gyűjtsd az aranyat, és maradj életben!',
       how: 'Járd be a falut, és szedd fel a csillogó aranyakat 🪙 (csak rájuk kell lépni). Figyeld, ki viselkedik gyanúsan. ' +
-           'Ha a vadász meghal, a puskája a földre esik — [E]-vel felveheted, és te lehetsz az új vadász.' }
+           'Ha a vadász meghal, a puskája a földre esik — [E]-vel felveheted, és te lehetsz az új vadász. ' +
+           'Este besötétedik: [F]: lámpás — vele messzebbre látsz, de messziről látnak téged is. A falak mögé nem látni be.' }
   };
 
   /** A különleges szerepek az ajánlás sorrendjében. */

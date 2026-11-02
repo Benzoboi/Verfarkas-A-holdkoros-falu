@@ -33,6 +33,7 @@ const SCENT = 10 * T;
 const GIRL_SEE = 9 * T;
 const LAMP_LIGHT = 3 * T;
 const LAMP_SEE = 14 * T;
+const HUNT_DARK_SEE = 2.5 * T;   // vadászatkor lámpás nélkül
 
 // Hatótávok
 const DOOR_REACH = 18;
@@ -94,7 +95,7 @@ function defaultSettings() {
     firstDayVote: false,
     // needs: éhség (+víz/meleg/olaj, ha needsAll): 0 ki, 1 laza, 2 normál, 3 kemény; sleep: alvás
     wolfName: 'hidden', // farkasalak neve: hidden | close | always
-    collide: true,      // a játékosok nem léphetnek egymásba
+    bump: false,        // a játékosok nem léphetnek egymásba (alapból átmennek egymáson)
     // corpses: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni); nightTasks: éjjeli ✦ feladatok
     map: FALU.DEFAULT_MAP,
     // events: véletlen események (telihold, vihar, vásárnap, köd)
@@ -161,7 +162,14 @@ const GAME = lobby => lobby.g.game;
 const nameOf = (lobby, pid) => { const p = lobby.players.find(x => x.id === pid); return p ? p.name : '???'; };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const phaseOf = lobby => (lobby.g.clock ? lobby.g.clock.phase : null);
-const isNight = lobby => phaseOf(lobby) === 'night';
+// Vadászatkor a kör egyetlen hosszú délután: a 20%-ánál kezd sötétedni, a 30%-ánál már éjszaka van.
+const HUNT_NIGHT_AT = 0.3;
+const isNight = lobby => {
+  const c = lobby.g.clock;
+  if (!c) return false;
+  if (c.phase === 'night') return true;
+  return c.phase === 'hunt' && now() - c.start >= (c.end - c.start) * HUNT_NIGHT_AT;
+};
 const isDaytime = lobby => ['day', 'vote', 'trial', 'judge'].includes(phaseOf(lobby));
 const roleOf = (lobby, pid) => (GAME(lobby) ? GAME(lobby).roles[pid] : null);
 /** Amit a játékos a képességeihez használ: a részeges nem tudja, mi lett, ezért falusiként játszik. */
@@ -485,12 +493,15 @@ function handle(lobby, p, a, ws, msg) {
       if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
       return;
     case 'key':
+      if (lobby.phase === 'play' && msg.k === 'Q' && isHunt(lobby) && GAME(lobby)) { toggleGun(lobby, a); return; }
+      if (lobby.phase === 'play' && msg.k === 'F' && isHunt(lobby) && GAME(lobby)) { toggleLamp(lobby, a); return; }
       if (lobby.phase === 'play' && ['Q', 'T', 'F', 'G'].includes(msg.k)) { NEEDS.key(lobby, needsCtx(lobby), a, msg.k, msg.i); lobby.g.dirty = true; }
       return;
     case 'vote': return onVote(lobby, a, msg);
     case 'judge': return onJudge(lobby, a, msg);
     case 'will': return onWill(lobby, a, msg);
     case 'shoot': return onShoot(lobby, a, msg);
+    case 'fire': if (lobby.phase === 'play' && isHunt(lobby)) fireGun(lobby, a, Number(msg.a)); return;
     case 'look': return onLook(lobby, p, a, msg);
     case 'roles': if (isHost) onRoles(lobby, msg); return;
     case 'opts': if (isHost) onOpts(lobby, msg); return;
@@ -548,7 +559,7 @@ function onOpts(lobby, msg) {
   if (msg.needs != null) s.needs = num(msg.needs, 0, 3, s.needs);
   if (msg.sleep != null) s.sleep = !!msg.sleep;
   if (['hidden', 'close', 'always'].includes(msg.wolfName)) s.wolfName = msg.wolfName;
-  if (msg.collide != null) s.collide = !!msg.collide;
+  if (msg.bump != null) s.bump = !!msg.bump;
   if (msg.events != null) s.events = !!msg.events;
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
@@ -674,6 +685,7 @@ const EVENTS = {
   fog:    { emoji: '🌫️', name: 'Sűrű köd',  text: 'Sűrű köd ereszkedett a falura — csak a közelben látni.' }
 };
 // Esélyek napszakonként (az első napon nincs esemény).
+const HUNT_EVENT_ODDS = [['moon', 0.3], ['fog', 0.25], ['storm', 0.15]];
 const EVENT_ODDS = { night: [['moon', 0.2], ['storm', 0.18], ['fog', 0.1]], day: [['market', 0.22], ['fog', 0.12]] };
 
 const eventOf = lobby => (GAME(lobby) && GAME(lobby).event) || null;
@@ -1080,11 +1092,12 @@ const isHunt = lobby => lobby.settings.variant === 'hunt';
 const HUNT_KILL_REACH = 20;
 const HUNT_KILL_CD = 4000;
 const HUNT_TRANSFORM_MS = 2000;   // ennyi ideig tart az átváltozás (ezalatt látszik, hogy valami történik)
-const SHOT_RANGE = 8 * T;
-const SHOT_CONE = 0.7;          // ~40°: ennyire kell a célpont felé nézni
-const SHOT_CD = 1500;
+const SHOT_RANGE = 15 * T;      // ennyire repül a golyó, ha semmibe sem csapódik
+const BODY_R = 6;               // ilyen közel kell elmennie a golyónak valaki mellkasához
+const RELOAD_MS = 2500;         // egylövetű puska: minden lövés után ennyi az újratöltés (magától)
+// A golyó átrepül a víz, a kerítés, a sírkő és az alacsony bútorok fölött.
+const SHOT_PASS = new Set(['~', 'F', '+', 'Q', 'm', 'b', 'v', 't', 'c', 'p', 'u', 'a', 'Z']);
 const COIN_REACH = 11;
-const FACING = { 0: [0, 1], 1: [-1, 0], 2: [1, 0], 3: [0, -1] };
 
 function startHunt(lobby, ws) {
   const n = lobby.players.length;
@@ -1096,7 +1109,7 @@ function startHunt(lobby, ws) {
     seerUsed: new Set(), trapUsed: new Set(), minionUsed: new Set(), tannerUsed: new Set(), visitors: {}, mayor: null,
     broken: new Set(), planks: {}, lampsOut: new Set(), traps: [], prints: [], pendingPrints: [], board: [], trial: null,
     tasksDone: {}, journal: {}, corpses: [], nightNews: [], votes: {}, pendingShot: null, wolfOrder: [], result: null,
-    hunt: { gunOwner: order[1], gunDrop: null, coins: [], coinSeq: 0, nextCoin: 0, cd: {}, got: {} }
+    hunt: { gunOwner: order[1], gunDrop: null, readyAt: 0, shots: 0, drawn: false, coins: [], coinSeq: 0, nextCoin: 0, cd: {}, got: {} }
   };
   const residences = WD(lobby).RESIDENCES;
   lobby.players.forEach((p, i) => {
@@ -1109,6 +1122,14 @@ function startHunt(lobby, ws) {
     delete a.need;
   });
   game.wolfOrder = [order[0]];
+  // Ma éjjel: telihold, köd, vihar — vagy csak egy csendes éjszaka.
+  const forced = process.env.FALU_EVENT;
+  let r = Math.random();
+  for (const [key, p] of HUNT_EVENT_ODDS) {
+    if (forced ? key === forced : r < p) { game.event = Object.assign({ key, phase: 'night' }, EVENTS[key]); break; }
+    r -= p;
+  }
+  for (const p of lobby.players) lobby.g.avatars[p.id].lamp = true;
   placeAtHomes(lobby);
   lobby.phase = 'play';
   sendLobby(lobby);
@@ -1120,6 +1141,21 @@ function startHunt(lobby, ws) {
   for (let i = 0; i < 8; i++) spawnCoin(lobby);
   sendGun(lobby);
   sendCoins(lobby);
+  broadcast(lobby, { t: 'lamp', on: true });
+}
+
+/** Vadászatkor mindenkinél van lámpás (F: be / ki). Ég: messzebbre látsz, de messziről látnak téged is. */
+function lanternLit(lobby, a) {
+  if (!isHunt(lobby)) return NEEDS.lanternOn(lobby, needsCtx(lobby), a);
+  return !!GAME(lobby) && isNight(lobby) && a.lamp !== false && !a.wolfForm && a.alive && a.area === 0;
+}
+
+function toggleLamp(lobby, a) {
+  if (!a.alive || a.wolfForm) return;
+  a.lamp = a.lamp === false;
+  sendTo(lobby, a.pid, { t: 'lamp', on: a.lamp });
+  fx(lobby, 'click', a.x, a.y, a.area, { range: 4 * T });
+  lobby.g.dirty = true;
 }
 
 function evaluateHunt(lobby) {
@@ -1176,13 +1212,15 @@ function sendGun(lobby, ws) {
   if (!h) return;
   for (const s of lobby.g.sockets) {
     if (ws && s.ws !== ws) continue;
-    send(s.ws, { t: 'gun', drop: h.gunDrop, mine: h.gunOwner === s.pid });
+    const mine = h.gunOwner === s.pid;
+    send(s.ws, { t: 'gun', drop: h.gunDrop, mine, drawn: mine && h.drawn, readyAt: h.readyAt, reloadMs: RELOAD_MS, now: now() });
   }
 }
 
 function dropGun(lobby, a) {
   const h = GAME(lobby).hunt;
   h.gunOwner = null;
+  h.drawn = false;
   h.gunDrop = { x: Math.round(a.x), y: Math.round(a.y), area: a.area };
   broadcast(lobby, { t: 'toast', text: '🔫 A puska a földre esett — bárki felveheti!' });
   sendGun(lobby);
@@ -1193,6 +1231,7 @@ function tickHunt(lobby, t) {
   for (const a of Object.values(g.avatars)) if (a.transformUntil && !a.hold) a.transformUntil = 0;
   tickHolds(lobby, t);
   if (game.result) return;
+  if (h.readyAt && h.readyAt <= t && !h.reloadSent) { h.reloadSent = true; sendGun(lobby); }
   let changed = false;
   for (const a of Object.values(g.avatars)) {
     if (!a.alive || a.area !== 0 || a.wolfForm || !roleOf(lobby, a.pid)) continue;
@@ -1213,24 +1252,66 @@ function tickHunt(lobby, t) {
   if (changed) sendCoins(lobby);
 }
 
-/** Merre lő a puska: a legközelebbi élő, akire nagyjából nézel, és nincs fal köztetek. */
-function aimTarget(lobby, a) {
-  const W = WD(lobby);
-  const [fx, fy] = FACING[a.dir] || FACING[0];
-  let best = null, bd = SHOT_RANGE;
+/** Elő a puskát / el a puskát (Q). Elővéve mindenki látja a kezedben — eltéve senki sem tudja, nálad van. */
+function toggleGun(lobby, a) {
+  const game = GAME(lobby), h = game && game.hunt;
+  if (!h || game.result || h.gunOwner !== a.pid || !a.alive) return;
+  h.drawn = !h.drawn;
+  fx(lobby, h.drawn ? 'gunDraw' : 'gunStow', a.x, a.y, a.area, { by: a.pid });
+  sendGun(lobby);
+  lobby.g.dirty = true;
+}
+
+/**
+ * Lövés bármerre (a kliens az egér / a joystick irányát küldi). A golyó a mellkas magasságából
+ * indul; az első emberbe vagy falba csapódik, különben a lőtáv végén a földbe.
+ */
+function fireGun(lobby, a, ang) {
+  const game = GAME(lobby), h = game && game.hunt, t = now();
+  if (!h || game.result || h.gunOwner !== a.pid || !h.drawn || !a.alive || a.dyingUntil || !Number.isFinite(ang)) return;
+  if (h.readyAt > t) { sendTo(lobby, a.pid, { t: 'fx', kind: 'dryFire', x: Math.round(a.x), y: Math.round(a.y), area: a.area }); return; }
+  h.readyAt = t + RELOAD_MS;
+  h.reloadSent = false;
+  h.shots++;
+  a.aim = ang;
+  const W = WD(lobby), cx = Math.cos(ang), cy = Math.sin(ang);
+  a.dir = Math.abs(cx) > Math.abs(cy) ? (cx < 0 ? 1 : 2) : (cy < 0 ? 3 : 0);
+  // A torkolat a test előtt van; a golyó földi nyoma a lábtól indul (a mellkas 7 képponttal fölötte).
+  const ox = a.x, oy = a.y;
+  const solidAt = d => {
+    const c = W.tileAt(Math.floor((ox + cx * d) / T), Math.floor((oy + cy * d) / T));
+    return FALU.SOLID.has(c) && !SHOT_PASS.has(c);
+  };
+  let wallD = SHOT_RANGE, hitKind = 'air';
+  for (let d = 4; d < SHOT_RANGE; d += 1) if (solidAt(d)) { wallD = d; hitKind = 'wall'; break; }
+  // Az első ember a golyó útjában (a fal előtt)
+  let victim = null, vd = wallD;
   for (const b of Object.values(lobby.g.avatars)) {
-    if (b === a || !b.alive || b.area !== a.area || !roleOf(lobby, b.pid)) continue;
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-    if (d > bd || d < 1) continue;
-    if ((dx * fx + dy * fy) / d < Math.cos(SHOT_CONE)) continue;
-    let clear = true;
-    for (let s = 6; s < d - 4 && clear; s += 4) {
-      const x = a.x + dx / d * s, y = a.y - 6 + (dy / d) * s;
-      if (W.solidTile(Math.floor(x / T), Math.floor(y / T))) clear = false;
-    }
-    if (clear) { best = b; bd = d; }
+    if (b === a || !b.alive || b.dyingUntil || b.area !== a.area || !roleOf(lobby, b.pid)) continue;
+    const bx = b.x - ox, by = b.y - oy;
+    const along = bx * cx + by * cy;
+    if (along < 2 || along > vd) continue;
+    const off = Math.abs(bx * cy - by * cx);
+    if (off <= BODY_R) { victim = b; vd = along; }
   }
-  return best;
+  const endD = victim ? vd : Math.max(4, wallD - 1);
+  if (victim) hitKind = 'body';
+  broadcast(lobby, { t: 'fx', kind: 'shot', by: a.pid, hit: victim ? victim.pid : undefined, hitKind, ang: Math.round(ang * 1000) / 1000,
+    x: Math.round(ox), y: Math.round(oy) - 7, tx: Math.round(ox + cx * endD), ty: Math.round(oy + cy * endD) - 7, area: a.area });
+  noise(lobby, a.x, a.y, '💥 Lövés dördült', a.pid);
+  sendGun(lobby);
+  lobby.g.dirty = true;
+  if (!victim) return;
+  const me = a.pid;
+  if (isWolf(lobby, victim.pid)) {
+    note(lobby, '🎯 ' + nameOf(lobby, me) + ' lelőtte a vérfarkast, ' + nameOf(lobby, victim.pid) + '-t!');
+    die(lobby, victim.pid, 'hunter');
+  } else {
+    note(lobby, '💥 ' + nameOf(lobby, me) + ' ártatlant lőtt le: ' + nameOf(lobby, victim.pid) + '.');
+    die(lobby, victim.pid, 'hunter');
+    if (a.alive) die(lobby, me, 'shame');
+  }
+  if (!game.result) checkWin(lobby, 'hunt');
 }
 
 function huntActions(lobby, a) {
@@ -1251,9 +1332,9 @@ function huntActions(lobby, a) {
 function huntAction(lobby, a) {
   const h = GAME(lobby).hunt, t = now();
   if (h.gunOwner === a.pid) {
-    if ((h.cd[a.pid] || 0) > t) return { label: '🔫 Újratöltés…' };
-    const b = aimTarget(lobby, a);
-    return b ? { id: 'hshoot', label: '🔫 Lövés: ' + nameOf(lobby, b.pid), target: b.pid } : { label: '🔫 Nézz arra, akire lőnél' };
+    if (!h.drawn) return { label: '🔫 [Q]: puska elővétele' };
+    if (h.readyAt > t) return { label: '🔫 Újratöltés… (' + Math.ceil((h.readyAt - t) / 1000) + ' mp)' };
+    return { label: '🔫 Célozz és kattints (vagy [E]) — lövés' };
   }
   const d = h.gunDrop;
   if (d && d.area === a.area && Math.hypot(a.x - d.x, a.y - d.y) <= 16) return { id: 'hpick', label: '🔫 Puska felvétele' };
@@ -1271,27 +1352,13 @@ function huntPerform(lobby, a, act) {
     noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
     note(lobby, '🐺 ' + nameOf(lobby, me) + ' (vérfarkas) megölte ' + nameOf(lobby, b.pid) + ' (' + roleLabel(roleOf(lobby, b.pid)) + ')' + ' ' + WD(lobby).placeName(b.x, b.y) + '.');
     die(lobby, b.pid, 'wolf');
-  } else if (act.id === 'hshoot') {
-    if (h.gunOwner !== me || (h.cd[me] || 0) > t) return;
-    const b = aimTarget(lobby, a);
-    if (!b) return;
-    h.cd[me] = t + SHOT_CD;
-    broadcast(lobby, { t: 'fx', kind: 'shot', x: Math.round(a.x), y: Math.round(a.y) - 7, tx: Math.round(b.x), ty: Math.round(b.y) - 7, area: a.area });
-    noise(lobby, a.x, a.y, '💥 Lövés dördült', me);
-    if (isWolf(lobby, b.pid)) {
-      note(lobby, '🎯 ' + nameOf(lobby, me) + ' lelőtte a vérfarkast, ' + nameOf(lobby, b.pid) + '-t!');
-      die(lobby, b.pid, 'hunter');
-    } else {
-      note(lobby, '💥 ' + nameOf(lobby, me) + ' ártatlant lőtt le: ' + nameOf(lobby, b.pid) + '.');
-      die(lobby, b.pid, 'hunter');
-      if (a.alive) die(lobby, me, 'shame');
-    }
   } else if (act.id === 'hpick') {
     const d = h.gunDrop;
     if (!d || isWolf(lobby, me) || h.gunOwner || d.area !== a.area || Math.hypot(a.x - d.x, a.y - d.y) > 20) return;
     h.gunDrop = null;
     h.gunOwner = me;
-    toast(lobby, me, '🔫 Felvetted a puskát! Nézz a farkas felé, és [E]: lövés. De vigyázz — ha ártatlant lősz, te is meghalsz.');
+    h.drawn = false;
+    toast(lobby, me, '🔫 Felvetted a puskát! [Q]: elővenni / eltenni, célozz és kattints a lövéshez. De vigyázz — ha ártatlant lősz, te is meghalsz.');
     broadcast(lobby, { t: 'toast', text: '🔫 Valaki felvette a puskát…' });
     note(lobby, '🔫 ' + nameOf(lobby, me) + ' felvette a puskát.');
     sendGun(lobby);
@@ -1428,6 +1495,7 @@ function onMove(lobby, a, ws, msg) {
   if (d > 0) { a.x = x; a.y = y; }
   if (msg.d != null) { const dir = msg.d | 0; if (dir >= 0 && dir <= 3) a.dir = dir; }
   if (msg.m != null) a.moving = !!msg.m;
+  if (msg.a != null && Number.isFinite(Number(msg.a))) a.aim = Number(msg.a);
   if (a.hold && Math.hypot(a.x - a.hold.x, a.y - a.hold.y) > 3) cancelHold(lobby, a);
   if (d > 0) afterMove(lobby, a, t);
   lobby.g.dirty = true;
@@ -1439,7 +1507,7 @@ function onMove(lobby, a, ws, msg) {
  * közelebb lépne, mint 6 képpont — a kliens 9-nél már megáll, így a késés nem okoz rángást.
  */
 function bumps(lobby, a, x, y) {
-  if (!lobby.settings.collide || !GAME(lobby) || !a.alive) return false;
+  if (!lobby.settings.bump || isHunt(lobby) || !GAME(lobby) || !a.alive) return false;
   for (const b of Object.values(lobby.g.avatars)) {
     if (b === a || !b.alive || b.area !== a.area || b.dyingUntil || b.sleeping) continue;
     const before = Math.hypot(a.x - b.x, a.y - b.y), after = Math.hypot(x - b.x, y - b.y);
@@ -1654,12 +1722,15 @@ function canSee(lobby, v, t) {
   // A hegyen a sziklák eltakarják a kilátást — nappal is.
   if (vp.area === 0 && WD(lobby).sightBlocked(vp.x, vp.y, t.x, t.y)) return 0;
   const d = Math.hypot(vp.x - t.x, vp.y - t.y);
+  // Házfal, szikla, várfal mögé nem látni be (aki karnyújtásnyira van, azt azért észreveszed).
+  if (vp.area === 0 && game && !over && d > T && WD(lobby).wallBetween(vp.x, vp.y - 6, t.x, t.y - 6)) return 0;
   // Ködben nappal is csak a közelben látni.
   if (vp.area === 0 && !isNight(lobby) && eventIs(lobby, 'fog') && v.alive && GAME(lobby) && !GAME(lobby).result) return d <= 7 * T ? 1 : 0;
   if (vp.area !== 0 || !isNight(lobby)) return 1;
   let r = NIGHT_SEE;
   if (v.peek) r = abilityOf(lobby, v.pid) === 'littlegirl' ? GIRL_SEE : NIGHT_SEE;
   else if (v.wolfForm) r = WOLF_SEE;
+  else if (isHunt(lobby)) r = lanternLit(lobby, v) ? LANTERN_SEE : HUNT_DARK_SEE;
   else r = NEEDS.nightSee(lobby, needsCtx(lobby), v, game && abilityOf(lobby, v.pid) === 'insomniac' ? NIGHT_SEE * 2 : LANTERN_SEE);
   if (!v.wolfForm) r *= WD(lobby).MAP.fogMul || 1;   // Halloweenkor köd
   if (v.wolfForm && eventIs(lobby, 'moon')) r *= 1.3;
@@ -1671,7 +1742,7 @@ function canSee(lobby, v, t) {
   // Viharban a kézi lámpás fénye is csak a közelben látszik.
   const lanternSee = eventIs(lobby, 'storm') ? 3 * T : LAMP_SEE;
   if (d <= LAMP_SEE && inLampLight(lobby, t)) return 1;
-  if (d <= lanternSee && NEEDS.lanternOn(lobby, needsCtx(lobby), t)) return 1;
+  if (d <= lanternSee && lanternLit(lobby, t)) return 1;
   if (v.wolfForm && d <= SCENT) return 2;
   return 0;
 }
@@ -1738,14 +1809,18 @@ function snapshotFor(lobby, pid) {
     if (knowsWolves && isWolf(lobby, p.id)) flags |= 16;
     if (a.stunUntil > t) flags |= 32;
     if (vis === 2) flags |= 128;
-    if (NEEDS.lanternOn(lobby, needsCtx(lobby), a)) flags |= 256;
+    if (lanternLit(lobby, a)) flags |= 256;
     if (a.sleeping) flags |= 2048;
+    const armed = game && game.hunt && game.hunt.gunOwner === p.id && game.hunt.drawn && a.alive;
+    if (armed) flags |= 4096;
     let id = p.id;
     if (p.id !== pid && game && !game.result) {
       if (vis === 2) id = 's:' + (scentN++);
       else if (a.wolfForm && !knowsWolves && !girl && !nameShown(lobby, me, a)) id = 'w:' + Math.max(0, game.wolfOrder.indexOf(p.id));
     }
-    out.p.push([id, Math.round(a.x * 10) / 10, Math.round(a.y * 10) / 10, a.dir, a.moving ? 1 : 0, flags, actCode(a)]);
+    const row = [id, Math.round(a.x * 10) / 10, Math.round(a.y * 10) / 10, a.dir, a.moving ? 1 : 0, flags, actCode(a)];
+    if (armed) row.push(Math.round((a.aim || 0) * 100) / 100);
+    out.p.push(row);
   }
   if (game && knowsWolves) {
     out.eyes = Object.values(g.avatars).filter(a => a.peek && a.alive && abilityOf(lobby, a.pid) === 'littlegirl').map(a => a.area - 1);
@@ -1968,7 +2043,7 @@ function perform(lobby, a, act) {
   if (act.id.startsWith('n:')) { NEEDS.perform(lobby, needsCtx(lobby), a, act); return; }
 
   switch (act.id) {
-    case 'hkill': case 'hshoot': case 'hpick': return huntPerform(lobby, a, act);
+    case 'hkill': case 'hpick': return huntPerform(lobby, a, act);
     case 'attack': return wolfAttack(lobby, a, target);
 
     case 'break': {

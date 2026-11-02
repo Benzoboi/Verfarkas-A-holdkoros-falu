@@ -143,7 +143,7 @@
       if (document.activeElement !== $('optWolfName')) $('optWolfName').value = st.wolfName || 'hidden';
       if (document.activeElement !== $('optCorpses')) $('optCorpses').value = st.corpses || 'inspect';
       $('optSleep').checked = st.sleep !== false;
-      $('optCollide').checked = st.collide !== false;
+      $('optCollide').checked = !!st.bump;
       $('optEvents').checked = st.events !== false; $('optEvents').disabled = !host;
       $('optNeedsAll').checked = st.needsAll !== false; $('optNeedsAll').disabled = !host || !st.needs;
       $('optNightTasks').checked = st.nightTasks !== false; $('optNightTasks').disabled = !host;
@@ -195,7 +195,7 @@
       $(id).addEventListener('change', () => ctx.send({
         t: 'opts', daySec: $('optDay').value, voteSec: $('optVote').value, nightSec: $('optNight').value,
         firstDayVote: $('optFirstVote').checked, needs: Number($('optNeeds').value),
-        wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, collide: $('optCollide').checked,
+        wolfName: $('optWolfName').value, corpses: $('optCorpses').value, sleep: $('optSleep').checked, bump: $('optCollide').checked,
         events: $('optEvents').checked,
         needsAll: $('optNeedsAll').checked, nightTasks: $('optNightTasks').checked, trial: $('optTrial').checked
       }));

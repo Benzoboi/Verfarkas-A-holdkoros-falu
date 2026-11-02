@@ -16,6 +16,8 @@
   const DAWN_MS = 8000;
   const NIGHT_COLOR = 0x070a1c;
   const NAME_RANGE_NIGHT = 2.6 * T;
+  const DARK_DEPTH_UI = 50003;       // a sötétség fölött
+  const WOLF_REACH = 20;             // a szerver HUNT_KILL_REACH-e: ennyire ér el a farkas karma
 
   const $ = id => document.getElementById(id);
   const SND = window.FALU_SOUND;
@@ -135,6 +137,7 @@
     if (e.key === 'Enter' && !typing() && !UI.modalOpen()) { e.preventDefault(); chatInput.focus(); return; }
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (KEYMAP[e.code]) { me.keys[KEYMAP[e.code]] = true; e.preventDefault(); return; }
+    if (e.code === 'KeyE' && !e.repeat && tryFire()) return;
     if ((e.code === 'KeyE' || e.code === 'KeyR') && !e.repeat) {
       const k = e.code === 'KeyE' ? 'E' : 'R';
       sendMsg({ t: 'act', k, on: true });
@@ -208,6 +211,7 @@
       b.addEventListener('pointerdown', e => {
         e.preventDefault();
         b.classList.add('down');
+        if (k === 'E' && tryFire()) return;
         if (hold) sendMsg({ t: 'act', k, on: true });
         else if (S.phase === 'play') sendMsg({ t: 'key', k });
       });
@@ -231,6 +235,51 @@
     // A böngésző ne görgessen / nagyítson a játéktéren
     document.addEventListener('touchmove', e => { if (!e.target.closest('.side, .modal-box, #log')) e.preventDefault(); }, { passive: false });
   }
+  /* -------------------------------------------------- Vadászat: puska a kézben */
+
+  const DIR_ANG = { 0: Math.PI / 2, 1: Math.PI, 2: 0, 3: -Math.PI / 2 };
+  const dirOfAng = a => { const c = Math.cos(a), s = Math.sin(a); return Math.abs(c) > Math.abs(s) ? (c < 0 ? 1 : 2) : (s < 0 ? 3 : 0); };
+  /** Töltve van-e a puska (minden lövés után magától újratölt). */
+  const gunReady = () => !!S.gun && serverNow() >= (S.gun.readyAt || 0) - 120;
+  /** Elővett puska van-e nálam (és élek, játszunk). */
+  function armedMe() {
+    return !!(S.gun && S.gun.mine && S.gun.drawn && S.alive && !S.dying && S.phase === 'play' && !chatFocused && !UI.modalOpen());
+  }
+  /** Telefonon a célzás segít: ha valaki nagyjából abba az irányba áll, rá céloz. */
+  function aimAssist(ang) {
+    let best = null, bd = 0.3;
+    for (const [id, e] of ents) {
+      if (id === S.myId || !e.seen || (e.flags & (2 | 4 | 128))) continue;
+      const dx = e.x - me.x, dy = e.y - me.y, d = Math.hypot(dx, dy);
+      if (d < 4 || d > 15 * T) continue;
+      const a = Math.atan2(dy, dx);
+      const da = Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang)));
+      if (da < bd) { bd = da; best = a; }
+    }
+    return best == null ? ang : best;
+  }
+  /** Lövés a célzás irányába (egér, koppintás vagy joystick). Igazzal tér vissza, ha a gomb a puskáé volt. */
+  function tryFire(worldX, worldY) {
+    if (!armedMe()) return false;
+    const now = performance.now();
+    if (S.hold) return true;
+    let ang = me.aim == null ? DIR_ANG[me.dir] : me.aim;
+    if (worldX != null) ang = Math.atan2(worldY - (me.y - 7), worldX - me.x);
+    else if (touchDevice) ang = aimAssist(ang);
+    me.aim = ang;
+    me.dir = dirOfAng(ang);
+    if (!gunReady() || now - (me.lastFire || 0) < 400) { SND.play('tick'); return true; }   // még tölt
+    me.lastFire = now;
+    S.gun.readyAt = serverNow() + (S.gun.reloadMs || 2500);   // a szerver is ezt küldi majd vissza
+    renderHuntHud();
+    setTimeout(() => SND.play('reload'), 450);
+    sendMsg({ t: 'fire', a: +ang.toFixed(3) });
+    const self = ents.get(S.myId);
+    if (self) { self.recoil = 1; }
+    if (FX) FX.localShot(me.x, me.y - 7, ang, { listener: listener(), area, myId: S.myId, ents });
+    return true;
+  }
+
   function releaseKeys() {
     me.keys = {};
     if (S.hold) { sendMsg({ t: 'act', k: 'E', on: false }); sendMsg({ t: 'act', k: 'R', on: false }); }
@@ -337,7 +386,9 @@
       case 'reset':
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
-        S.coins = null; S.gun = null; drawCoins(); drawGun(); renderHuntHud();
+        S.coins = null; S.gun = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun(); renderHuntHud();
+        { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) qb.textContent = '🍖'; }
+        for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
         break;
       case 's': applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
@@ -385,9 +436,12 @@
       }
       case 'fires': S.fires = new Set(m.h); break;
       case 'coins': S.coins = m; drawCoins(); renderHuntHud(); break;
+      case 'lamp': S.huntLamp = m.on; renderHuntHud(); SND.play('lantern'); break;
       case 'gun': {
         const had = S.gun && S.gun.mine;
+        const wasReady = S.gun && S.gun.mine && gunReady();
         S.gun = m; drawGun(); renderHuntHud();
+        if (m.mine && had && !wasReady && gunReady() && m.drawn) SND.play('tick');
         if (m.mine && !had) SND.play('chime');
         break;
       }
@@ -449,7 +503,7 @@
       case 'death':
         logLine(null, '☠️ ' + m.text + ' Szerepe: ' + m.role, 'death');
         toast('☠️ ' + m.text);
-        if (m.cause === 'hunter') SND.play('shot');
+        if (m.cause === 'hunter') { if (!S.coins) SND.play('shot'); }
         else if (m.cause !== 'vote') SND.play('toll');
         break;
       case 'alert': S.alert = m; UI.onAlert(m); SND.play('witchAlert'); break;
@@ -524,7 +578,7 @@
   /** A szerver csak azokat küldi, akiket látsz; aki kimarad, az eltűnik a szemed elől. */
   function applyPositions(list, initial) {
     const inView = new Set();
-    for (const [id, x, y, dir, moving, flags, act] of list) {
+    for (const [id, x, y, dir, moving, flags, act, ang] of list) {
       let e = ents.get(id);
       if (!e && id.includes(':')) {
         e = newEnt();
@@ -543,6 +597,7 @@
       }
       if (!e.seen) { e.x = x; e.y = y; }
       e.tx = x; e.ty = y; e.dir = dir; e.moving = !!moving;
+      if (ang != null) e.ang = ang;
       e.seen = true;
     }
     for (const [id, e] of ents) {
@@ -570,7 +625,7 @@
     if (key === builtMap) return;
     if (phaserGame) {
       // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
-      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) e[k] = null;
+      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr']) e[k] = null;
       FX = null; scene = null; camKey = ''; lastArea = null;
       phaserGame.destroy(true);
       phaserGame = null;
@@ -740,6 +795,19 @@
     placeHomeMarker();
     drawPrints(); drawCorpses(); drawTraps();
     this.coinSprites = new Map(); drawCoins(); drawGun();
+    // Falak árnyéka: amit a házak, a templom, a sziklák eltakarnak előled
+    this.shadowRT = this.add.renderTexture(0, 0, F.MAIN_W * T, F.H * T).setOrigin(0).setDepth(49999.5);
+    this.shadowG = this.make.graphics({ add: false });
+    this.shadowE = this.make.graphics({ add: false });
+    this.shadowKey = '';
+    // Célzóvonal (csak a sajátunk) és a farkas támadókörei
+    this.aimGfx = this.add.graphics().setDepth(DARK_DEPTH_UI);
+    this.reachGfx = this.add.graphics().setDepth(0.4);
+    this.input.on('pointerdown', p => {
+      if (p.button !== 0 || !armedMe()) return;
+      const w = p.positionToCamera(this.cameras.main);
+      tryFire(w.x, w.y);
+    });
   }
 
   function addSheet(key, canvas) {
@@ -802,9 +870,55 @@
     const box = $('huntHud');
     const on = S.phase === 'play' && !!S.coins;
     box.hidden = !on;
-    if (!on) return;
-    box.innerHTML = '🪙 ' + S.coins.mine + ' <span class="hh-total">· összesen ' + S.coins.total + '</span>' +
-      (S.gun && S.gun.mine ? '<div class="hh-gun">🔫 Nálad a puska — nézz a célpont felé, [E]: lövés</div>' : '');
+    if (!on) { $('huntInv').hidden = true; return; }
+    const g = S.gun || {};
+    const touch = document.body.classList.contains('touch');
+    const dark = nightLevel(serverNow()) > 0.3;
+    const lampOn = S.huntLamp !== false;
+    const self = ents.get(S.myId);
+    let gun = '';
+    if (S.alive && !(self && (self.flags & 1))) {
+      gun += '<button class="inv-slot hh-slot' + (lampOn ? ' on lamp' : ' empty') + '" id="lampSlot" title="Lámpás — F: be / ki">' +
+        '<span class="ic">🏮</span><span class="key">F</span></button>';
+    }
+    if (g.mine) {
+      // Újratöltés: a sáv a hátralévő időből indul, és magától telik meg.
+      let left = Math.max(0, (g.readyAt || 0) - serverNow());
+      if (left < 120) left = 0;
+      const total = g.reloadMs || 2500;
+      clearTimeout(renderHuntHud.timer);
+      if (left > 0) renderHuntHud.timer = setTimeout(renderHuntHud, left + 40);   // töltés végén frissül
+      const meter = left > 0 ? '<i class="meter reload"><b style="width:' + Math.round(100 * (1 - left / total)) + '%;animation-duration:' + left + 'ms"></b></i>' : '';
+      const tip = !g.drawn ? (touch ? 'Koppints a puskára: elővenni' : '[Q]: elővenni') : left > 0 ? 'Újratöltés…' : (touch ? 'Koppints oda, ahova lősz' : 'Célozz az egérrel, kattints');
+      gun = '<button class="inv-slot hh-slot' + (g.drawn ? ' on' : '') + (left > 0 ? ' empty' : '') + '" id="gunSlot" title="Puska — Q: elővenni / eltenni">' +
+        '<img class="ic rifle-ic" src="' + rifleIcon() + '" alt="🔫"><span class="key">Q</span>' + meter + '</button>' + gun +
+        '<div class="hh-gun">' + (g.drawn ? '<b>A kezedben</b>' : '<b>A tarisznyádban</b> — senki sem látja') + '<br>' + tip + '</div>';
+    } else if (gun && dark) {
+      gun += '<div class="hh-gun">' + (lampOn ? '<b>Ég a lámpásod</b> — messzebbre látsz, de messziről látnak' : '<b>Sötétben jársz</b> — alig látsz, de téged sem látnak') + '</div>';
+    }
+    box.innerHTML = '🪙 ' + S.coins.mine + ' <span class="hh-total">· összesen ' + S.coins.total + '</span>';
+    const bar = $('huntInv');
+    bar.hidden = !gun;
+    bar.innerHTML = gun.replace(/class="hh-gun"/g, 'class="hh-cap"');
+    const ls = $('lampSlot');
+    if (ls) ls.onclick = e => { e.preventDefault(); ls.blur(); sendMsg({ t: 'key', k: 'F' }); };
+    const slot = $('gunSlot');
+    if (slot) slot.onclick = e => { e.preventDefault(); slot.blur(); sendMsg({ t: 'key', k: 'Q' }); };
+    // Telefonon a vadászatban az evés gomb helyett a puska van
+    const qb = document.querySelector('#touch [data-k="Q"]');
+    if (qb) qb.textContent = '🔫';
+    for (const k of ['T', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = true; }
+  }
+  let rifleSrc = null;
+  /** A puska pixeles képe az eszköztárba (a 🔫 emoji sok helyen vízipisztoly). */
+  function rifleIcon() {
+    if (rifleSrc) return rifleSrc;
+    const src = ART.propTextures().rifle, c = document.createElement('canvas');
+    c.width = 36; c.height = 36;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.translate(18, 18); g.rotate(-0.6); g.drawImage(src, -18, -6, 36, 12);
+    return (rifleSrc = c.toDataURL());
   }
 
   function ensureSprite(e, id) {
@@ -825,7 +939,7 @@
 
   function destroyEnt(e) {
     if (FX) FX.forget(e);
-    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz']) if (e[k]) e[k].destroy();
+    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr']) if (e[k]) e[k].destroy();
   }
 
   function showBubble(e, text) {
@@ -897,6 +1011,8 @@
     const c = S.clock;
     if (!c || !S.alive || S.phase !== 'play') return 0;
     if (c.phase === 'night') return Math.min(1, (c.end - t) / DAWN_MS);
+    // Vadászat: a kör 20%-ánál kezd sötétedni, a 40%-ára teljes az éj (a szerver 30%-tól számít éjszakának).
+    if (c.phase === 'hunt') return Math.max(0, Math.min(1, ((t - c.start) / Math.max(1, c.end - c.start) - 0.2) / 0.2));
     if (c.next === 'night') return Math.max(0, 1 - (c.end - t) / DUSK_MS);
     return 0;
   }
@@ -928,7 +1044,7 @@
     if (e && (e.flags & 1)) return S.event && (S.event.key === 'storm' || S.event.key === 'fog') ? 'light-me' : 'light-big';
     if (S.peek) return myRole() === 'littlegirl' ? 'light-big' : 'light-me';
     // Lámpás nélkül csak egy kis kört látsz magad körül.
-    const lantern = !S.needs.on || (S.needs.lantern && S.needs.o > 0);
+    const lantern = S.coins ? S.huntLamp !== false : !S.needs.on || (S.needs.lantern && S.needs.o > 0);
     const fog = (F.MAP.fogMul && F.MAP.fogMul < 1) || (S.event && (S.event.key === 'storm' || S.event.key === 'fog'));
     if (myRole() === 'insomniac') return lantern ? (fog ? 'light-me' : 'light-big') : 'light-me';
     if (S.event && S.event.key === 'storm') return 'light-small';   // viharban a lámpás sem segít
@@ -944,6 +1060,7 @@
     if (c === '#' || c === 'P' || c === 'M') return 'step_wood';
     if (c === '=') return 'step_stone';
     if (c === '_') return 'step_sand';
+    if (F.MAP.theme.ground === 'deck') return 'step_wood';
     const g = F.MAP.theme.ground;
     if (g === 'snow') return 'step_snow';
     if (c === ':') return 'step_dirt';
@@ -1027,6 +1144,15 @@
     const now = performance.now();
     const flick = key === 'light-lantern-me' ? 1 + 0.025 * Math.sin(now / 120) + 0.015 * Math.sin(now / 47) : 1;
     rt.erase(sc.lightImgs[key].setScale(flick), vp.x, vp.y - 6);
+    // Torkolattűz: egy pillanatra megvilágítja a környéket.
+    if (FX) {
+      const nowF = performance.now();
+      for (let i = FX.flashes.length - 1; i >= 0; i--) {
+        const f = FX.flashes[i];
+        if (f.until < nowF) { FX.flashes.splice(i, 1); continue; }
+        rt.erase('light-big', f.x - 110, f.y - 110);
+      }
+    }
     // A többiek lámpása is világít.
     for (const e of ents.values()) if (e.seen && (e.flags & 256)) rt.erase('light-lantern', e.x - 58, e.y - 64);
     F.LAMPS.forEach(([lx, ly], i) => { if (!S.lampsOut.has(i)) rt.erase('light-lamp', lx - 52, ly - 46); });
@@ -1063,6 +1189,140 @@
 
   /* ----------------------------------------------------------------- frissítés */
 
+  /** Puska a kézben: a célzás irányába fordul, lövéskor hátrarúg. */
+  function drawHeldGun(e, id, visible, dt) {
+    const armed = visible && (e.flags & 4096) && !(e.flags & (1 | 2 | 4));
+    if (!armed) { if (e.gunSpr) e.gunSpr.setVisible(false); return; }
+    if (!e.gunSpr) e.gunSpr = scene.add.image(0, 0, 'rifle').setOrigin(4 / 18, 0.5);
+    let ang;
+    if (id === S.myId && me.aim != null) ang = me.aim;
+    else {
+      const target = e.ang == null ? DIR_ANG[e.dir] : e.ang;
+      if (e.angS == null) e.angS = target;
+      e.angS += Math.atan2(Math.sin(target - e.angS), Math.cos(target - e.angS)) * Math.min(1, dt * 16);
+      ang = e.angS;
+    }
+    const rc = e.recoil || 0;
+    e.recoil = Math.max(0, rc - dt * 7);
+    const cx = Math.cos(ang), cy = Math.sin(ang), left = cx < 0;
+    const hx = e.sprite.x + cx * 3 - cx * rc * 3, hy = e.sprite.y - 7 + cy * 2 - cy * rc * 3;
+    e.gunSpr.setVisible(true).setPosition(hx, hy).setRotation(ang - (left ? -1 : 1) * rc * 0.35).setFlipY(left)
+      .setDepth(e.y + (cy < -0.4 ? -0.5 : 0.5)).setAlpha(e.sprite.alpha);
+  }
+
+  /** Halvány célzóvonal a saját puskád elé (meddig ér, merre megy a golyó). */
+  function drawAim(sc) {
+    const g = sc.aimGfx;
+    g.clear();
+    if (!armedMe() || me.aim == null) return;
+    const [mx, my] = FX.muzzleOf(me.x, me.y - 7, me.aim);
+    const cx = Math.cos(me.aim), cy = Math.sin(me.aim);
+    const ready = gunReady();
+    const color = ready ? 0xff5a4a : 0x9a9a9a;
+    for (let d = 4; d < 64; d += 6) g.fillStyle(color, 0.55 * (1 - d / 64)).fillRect(mx + cx * d - 0.5, my + cy * d - 0.5, 1, 1);
+    if (touchDevice) return;
+    // Célkereszt az egér helyén: piros, ha töltve; erősebb, ha valakin áll; töltés közben szürke körív.
+    const w = sc.input.activePointer.positionToCamera(sc.cameras.main);
+    const onSomeone = [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4)) && Math.abs(w.x - e.x) < 6 && w.y > e.y - 17 && w.y < e.y + 1);
+    const a = ready ? (onSomeone ? 1 : 0.8) : 0.6;
+    const c = ready ? (onSomeone ? 0xff2a1a : 0xff6a5a) : 0xb0b0b0;
+    g.lineStyle(1, 0x000000, 0.5).strokeCircle(w.x, w.y, 5.5);
+    g.lineStyle(1, c, a).strokeCircle(w.x, w.y, 5);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.lineBetween(w.x + dx * 3, w.y + dy * 3, w.x + dx * 8, w.y + dy * 8);
+    g.fillStyle(c, a).fillRect(w.x - 0.5, w.y - 0.5, 1, 1);
+    if (!ready && S.gun) {
+      const total = S.gun.reloadMs || 2500, k = 1 - Math.max(0, (S.gun.readyAt - serverNow()) / total);
+      g.lineStyle(1.5, 0xffd84a, 0.9).beginPath().arc(w.x, w.y, 7.5, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2).strokePath();
+    }
+  }
+
+  /**
+   * A farkas támadóköre: átváltozva a farkas látja, kit ér el (piros, ha valaki benne van);
+   * a többiek egy halvány kört látnak körülötte — ennél közelebb veszélyes menni.
+   */
+  function drawReach(sc, time, vp) {
+    const g = sc.reachGfx;
+    g.clear();
+    if (S.phase !== 'play') return;
+    const hunt = !!S.coins;
+    for (const [id, e] of ents) {
+      if (!(e.flags & 1) || (e.flags & (2 | 4)) || !(id === S.myId ? me.ready : e.seen)) continue;
+      if (F.areaAt(e.x, e.y) !== vp.area) continue;
+      const mine = id === S.myId;
+      if (!mine && !hunt) continue;
+      const prey = mine && [...ents].some(([oid, o]) => oid !== S.myId && o.seen && !(o.flags & (1 | 2 | 4 | 128)) && Math.hypot(o.x - e.x, o.y - e.y) <= (hunt ? WOLF_REACH : 22));
+      const pulse = 0.5 + 0.5 * Math.sin(time / 180);
+      const r = hunt ? WOLF_REACH : 22;
+      if (mine) {
+        g.fillStyle(prey ? 0xff3a2a : 0xff8a6a, prey ? 0.16 + 0.08 * pulse : 0.07);
+        g.fillEllipse(e.x, e.y, r * 2, r * 2 * 0.62);
+        g.lineStyle(1, prey ? 0xff3a2a : 0xffb0a0, prey ? 0.85 : 0.45);
+        g.strokeEllipse(e.x, e.y, r * 2, r * 2 * 0.62);
+      } else {
+        g.lineStyle(1, 0xff3a2a, 0.25 + 0.2 * pulse);
+        g.strokeEllipse(e.x, e.y, r * 2, r * 2 * 0.62);
+      }
+    }
+    // A farkas a saját körén belül állókat is megjelöli.
+    const self = ents.get(S.myId);
+    if (self && (self.flags & 1)) {
+      for (const [oid, o] of ents) {
+        if (oid === S.myId || !o.seen || (o.flags & (1 | 2 | 4 | 128))) continue;
+        if (Math.hypot(o.x - me.x, o.y - me.y) > (S.coins ? WOLF_REACH : 22)) continue;
+        g.lineStyle(1, 0xff3a2a, 0.9).strokeEllipse(o.x, o.y - 1, 12, 5);
+      }
+    }
+  }
+
+  /* ------------------------------------------------ falak árnyéka (látóvonal) */
+
+  const occ = (tx, ty) => tx >= 0 && ty >= 0 && tx < F.MAIN_W && ty < F.H && F.OCCLUDE.has(F.tileAt(tx, ty));
+  const wallBetween = (x0, y0, x1, y1) => F.wallBetween(x0, y0, x1, y1);
+
+  /**
+   * A falak „árnyéka”: minden magas csempe mögé (a szemedből nézve) sötét sávot vet.
+   * Nappal csak halványan takar, éjjel szinte teljesen — aki mögötte áll, azt alig látod.
+   */
+  function drawShadows(sc, vp, level) {
+    const rt = sc.shadowRT;
+    const on = vp.area === 0 && S.alive && !(S.needs.sleeping);
+    rt.setVisible(on);
+    if (!on) { sc.shadowKey = ''; return; }
+    rt.setAlpha(Math.min(0.92, 0.42 + 0.5 * level));
+    const ex = vp.x, ey = vp.y - 6;
+    const view = sc.cameras.main.worldView;
+    const key = Math.round(ex) + ',' + Math.round(ey) + ',' + Math.round(view.x / T) + ',' + Math.round(view.y / T) + ',' + Math.round(view.width / T);
+    if (key === sc.shadowKey) return;
+    sc.shadowKey = key;
+    const g = sc.shadowG, er = sc.shadowE;
+    g.clear(); er.clear();
+    g.fillStyle(0x05060c, 1); er.fillStyle(0xffffff, 1);
+    const x0 = Math.max(0, Math.floor(view.x / T) - 2), x1 = Math.min(F.MAIN_W - 1, Math.ceil((view.x + view.width) / T) + 2);
+    const y0 = Math.max(0, Math.floor(view.y / T) - 2), y1 = Math.min(F.H - 1, Math.ceil((view.y + view.height) / T) + 2);
+    const FAR = 900;
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if (!occ(tx, ty)) continue;
+        er.fillRect(tx * T, ty * T, T, T);   // maga az épület látszik
+        if (occ(tx - 1, ty) && occ(tx + 1, ty) && occ(tx, ty - 1) && occ(tx, ty + 1)) continue;
+        const cx = tx * T + T / 2, cy = ty * T + T / 2;
+        if (Math.abs(cx - ex) < T / 2 + 1 && Math.abs(cy - ey) < T / 2 + 1) continue;
+        const base = Math.atan2(cy - ey, cx - ex);
+        let lo = null, hi = null, loA = 9, hiA = -9;
+        for (const [px, py] of [[tx * T, ty * T], [tx * T + T, ty * T], [tx * T + T, ty * T + T], [tx * T, ty * T + T]]) {
+          const a = Math.atan2(Math.sin(Math.atan2(py - ey, px - ex) - base), Math.cos(Math.atan2(py - ey, px - ex) - base));
+          if (a < loA) { loA = a; lo = [px, py]; }
+          if (a > hiA) { hiA = a; hi = [px, py]; }
+        }
+        const far = ([px, py]) => { const dx = px - ex, dy = py - ey, l = Math.hypot(dx, dy) || 1; return { x: px + dx / l * FAR, y: py + dy / l * FAR }; };
+        g.fillPoints([{ x: lo[0], y: lo[1] }, { x: hi[0], y: hi[1] }, far(hi), far(lo)], true);
+      }
+    }
+    rt.clear();
+    rt.draw(g);
+    rt.erase(er);
+  }
+
   const WALK = [1, 0, 2, 0];
   let lastArea = null;
 
@@ -1094,11 +1354,22 @@
       me.moving = !!len;
       if (vx) me.dir = vx < 0 ? 1 : 2;
       if (Math.abs(vy) > Math.abs(vx)) me.dir = vy < 0 ? 3 : 0;
+      // Elővett puskával arra nézel, amerre célzol (egér, telefonon a joystick iránya).
+      const armed = armedMe();
+      if (armed) {
+        if (touchDevice) { if (me.joy) me.aim = Math.atan2(me.joy.y, me.joy.x); else if (me.aim == null) me.aim = DIR_ANG[me.dir]; }
+        else {
+          const w = this.input.activePointer.positionToCamera(this.cameras.main);
+          me.aim = Math.atan2(w.y - (me.y - 7), w.x - me.x);
+        }
+        me.dir = dirOfAng(me.aim);
+      }
+      this.game.canvas.style.cursor = armed && !touchDevice ? 'none' : '';
       const sp = F.SPEED * (wolf ? 1.35 : 1) * (S.needs.spd || 1);
       const ox = me.x, oy = me.y;
       [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
       // Ha a gazda bekapcsolta, nem léphetsz bele a többiekbe (tengelyenként csúszol mellettük).
-      if (S.settings.collide && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
+      if (S.settings.bump && S.settings.variant !== 'hunt' && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
         const hit = (x, y) => [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4 | 2048 | 128)) &&
           Math.hypot(x - e.x, y - e.y) < 9 && Math.hypot(x - e.x, y - e.y) < Math.hypot(ox - e.x, oy - e.y));
         if (hit(me.x, me.y)) {
@@ -1109,7 +1380,8 @@
       }
 
       const pos = { x: +me.x.toFixed(1), y: +me.y.toFixed(1), d: me.dir, m: me.moving ? 1 : 0 };
-      const state = pos.x + ',' + pos.y + ',' + pos.d + ',' + pos.m;
+      if (armed) pos.a = +me.aim.toFixed(2);
+      const state = pos.x + ',' + pos.y + ',' + pos.d + ',' + pos.m + ',' + (pos.a == null ? '' : pos.a);
       const tx = Math.floor(me.x / T);
       const doorTile = F.tileAt(tx, Math.floor((me.y - 5) / T));
       if (area === 0 && vy < 0 && doorTile === 'D' && time - me.doorAt > 700) {
@@ -1130,6 +1402,14 @@
 
     const level = nightLevel(t);
     const vp = viewPoint();
+    if (S.coins && S.phase === 'play' && (level > 0.5) !== !!S.huntDark) {
+      S.huntDark = level > 0.5;
+      if (S.huntDark) {
+        toast(S.huntLamp !== false ? '🌙 Leszállt az éj — a lámpásod ég ([F]: eloltani, hogy ne lássanak)' : '🌙 Leszállt az éj — [F]: lámpás');
+        SND.play('howl', { dx: -180, dy: -120, range: 400 });
+      }
+      renderHuntHud();
+    }
     const nightOut = level > 0.5 && vp.area === 0;
     const knowsWolves = S.role && S.role.mates && (myRole() === 'werewolf' || myRole() === 'minion');
 
@@ -1172,8 +1452,13 @@
       // Munka-animáció: szerszám, hajladozás, forgács…
       const off = FX.animate(e, visible ? e.act : 0, time, { listener: vp, isMe: id === S.myId, bite: S.fishBite });
       if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
+      drawHeldGun(e, id, visible, dt);
 
-      const near = id === S.myId || !nightOut || Math.hypot(e.x - me.x, e.y - me.y) <= NAME_RANGE_NIGHT;
+      // Fal mögé nem látni: a szerver sem küldi, de amíg az utolsó helye megvan, itt is eltűnik.
+      const hidden = id !== S.myId && vp.area === 0 && S.alive && visible && S.phase === 'play' &&
+        Math.hypot(e.x - vp.x, e.y - vp.y) > T && wallBetween(vp.x, vp.y - 6, e.x, e.y - 6);
+      if (hidden) { e.sprite.setVisible(false); if (e.gunSpr) e.gunSpr.setVisible(false); }
+      const near = !hidden && (id === S.myId || !nightOut || Math.hypot(e.x - me.x, e.y - me.y) <= NAME_RANGE_NIGHT);
       let name = e.name || '';
       if (isWolfForm && !e.anon && id !== S.myId) name = '🐺 ' + name;
       e.label.setText(name).setVisible(visible && near && !scent && !!name).setPosition(e.x, e.y - 19)
@@ -1186,8 +1471,12 @@
         }
         e.zzz.setVisible(true).setPosition(e.x + 6 + Math.sin(time / 500) * 2, e.y - 16 - (time / 60 % 6)).setAlpha(0.5 + 0.5 * Math.sin(time / 300));
       } else if (e.zzz) e.zzz.setVisible(false);
-      if (e.bubble) e.bubble.setVisible(visible).setPosition(e.x, e.y - 29);
+      if (e.bubble) e.bubble.setVisible(visible && !hidden).setPosition(e.x, e.y - 29);
     }
+
+    drawAim(this);
+    drawShadows(this, vp, level);
+    drawReach(this, time, vp);
 
     // Holttestek, nyomok, csapdák csak a saját területeden
     for (const o of this.corpseLayer) o.setVisible(o.area === vp.area);

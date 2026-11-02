@@ -100,15 +100,11 @@
         spray(6, m.x, m.y - 8, { color: [0x3a7a3a, 0x4f9447, 0xc8423f], speed: [4, 12], gravity: 6, life: 600 });
         return ['rustle'];
       },
-      // Vadászat: lövés nyomvonala torkolattűzzel
-      shot(m) {
-        const g = scene.add.graphics().setDepth(DARK_DEPTH + 3);
-        g.lineStyle(1.2, 0xfff1a0, 1).lineBetween(m.x, m.y, m.tx, m.ty);
-        scene.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
-        spray(8, m.x, m.y, { color: [0xfff1a0, 0xf2a03a], speed: [10, 26], life: 220, blend: 'ADD', depth: DARK_DEPTH + 3 });
-        spray(5, m.x, m.y, { key: 'puff', color: 0xb0aaa0, speed: [3, 8], grow: 1.6, scale: 0.3, life: 700, alpha: 0.6 });
-        return ['shot'];
-      },
+      // Vadászat: lövés — torkolattűz, füst, repülő golyó, becsapódás, kiugró hüvely
+      shot(m, mine, c) { gunShot(m, c); return []; },
+      gunDraw() { return ['reload']; },
+      gunStow() { return ['tick']; },
+      dryFire() { return ['tick']; },
       coin(m) {
         spray(8, m.x, m.y - 4, { color: [0xffe9a0, 0xf2c94c], angle: -Math.PI / 2, spread: 1.6, speed: [8, 18], life: 450, blend: 'ADD', depth: DARK_DEPTH + 3 });
         return ['coin'];
@@ -130,12 +126,137 @@
       }
     };
 
+    /* ------------------------------------------------------- puska */
+
+    // Kis textúrák a lövéshez (egyszer jönnek létre a jelenettel).
+    const canvasTex = (key, w, h, draw) => {
+      if (scene.textures.exists(key)) return;
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      draw(cv.getContext('2d')); scene.textures.addCanvas(key, cv);
+    };
+    canvasTex('muzzle', 14, 9, g => {
+      g.fillStyle = 'rgba(255,170,60,0.9)';
+      g.beginPath(); g.moveTo(0, 4.5); g.lineTo(5, 0); g.lineTo(14, 4.5); g.lineTo(5, 9); g.closePath(); g.fill();
+      g.fillStyle = '#fff6c8'; g.beginPath(); g.moveTo(0, 4.5); g.lineTo(4, 2); g.lineTo(9, 4.5); g.lineTo(4, 7); g.closePath(); g.fill();
+    });
+    canvasTex('tracer', 10, 2, g => {
+      const gr = g.createLinearGradient(0, 0, 10, 0);
+      gr.addColorStop(0, 'rgba(255,220,140,0)'); gr.addColorStop(0.7, 'rgba(255,230,160,0.8)'); gr.addColorStop(1, '#ffffff');
+      g.fillStyle = gr; g.fillRect(0, 0, 10, 2);
+    });
+    canvasTex('shell', 3, 2, g => { g.fillStyle = '#d9a62e'; g.fillRect(0, 0, 3, 2); g.fillStyle = '#ffe08a'; g.fillRect(0, 0, 3, 1); });
+    canvasTex('bhole', 3, 3, g => { g.fillStyle = 'rgba(20,14,10,0.85)'; g.fillRect(1, 0, 1, 3); g.fillRect(0, 1, 3, 1); g.fillStyle = '#0a0705'; g.fillRect(1, 1, 1, 1); });
+
+    // Rövid fényvillanások (a torkolattűz éjjel megvilágítja a környéket) — a game.js a sötétbe vágja.
+    const flashes = [];
+    let lastLocal = -1e9;
+    const sndAt = (name, x, y, c, o) => SND.play(name, Object.assign({ dx: x - c.listener.x, dy: y - c.listener.y, muffled: c.area !== c.listener.area }, o || {}));
+    // A torkolat helye: a kézben tartott puska vége (a game.js ugyanígy rajzolja).
+    const muzzleOf = (x, chestY, ang) => [x + Math.cos(ang) * 17, chestY + Math.sin(ang) * 13 + 1];
+
+    /** Ami a lövő kezénél történik: villanás, füst, hüvely, hang, hátrarúgás. */
+    function muzzle(x, chestY, ang, c, self) {
+      const [mx, my] = muzzleOf(x, chestY, ang);
+      const fl = scene.add.image(mx, my, 'muzzle').setOrigin(0, 0.5).setRotation(ang).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(1.3);
+      scene.tweens.add({ targets: fl, alpha: 0, scaleX: 0.5, scaleY: 0.5, duration: 90, onComplete: () => fl.destroy() });
+      const glow = scene.add.image(mx, my, 'glow').setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(1.4).setTint(0xffc060);
+      scene.tweens.add({ targets: glow, alpha: 0, duration: 140, onComplete: () => glow.destroy() });
+      flashes.push({ x: mx, y: my, until: performance.now() + 110 });
+      spray(7, mx, my, { color: [0xfff1a0, 0xf2a03a, 0xffffff], angle: ang, spread: 0.45, speed: [8, 22], life: 160, blend: 'ADD', depth: DARK_DEPTH + 3 });
+      // Lőporfüst: előre lökődik, aztán lassan felszáll és szétterül
+      spray(5, mx, my, { key: 'puff', color: [0xd2cec6, 0xa8a49c], angle: ang, spread: 0.4, speed: [5, 14], grow: 2.6, scale: 0.35, life: 1500, alpha: 0.6 });
+      spray(4, mx, my - 2, { key: 'puff', color: 0xbab6ae, angle: -Math.PI / 2, spread: 0.6, speed: [4, 10], grow: 3.2, scale: 0.3, life: 2200, alpha: 0.4 });
+      // Hüvely: a závárból oldalra-felfelé ugrik ki, pattan, aztán ott marad egy darabig
+      const side = Math.cos(ang) >= 0 ? -1 : 1;
+      const ex = x + Math.cos(ang) * 7, ey = chestY + Math.sin(ang) * 5;
+      const sh = scene.add.image(ex, ey, 'shell').setDepth(chestY + 8);
+      const gx = ex + (-Math.sin(ang) * side * 9) + rnd(-3, 3) - Math.cos(ang) * 4, gy = chestY + 8 + rnd(-2, 3);
+      scene.tweens.add({ targets: sh, x: gx, angle: rnd(400, 900), duration: 420, ease: 'Linear' });
+      scene.tweens.add({ targets: sh, y: ey - 7, duration: 160, ease: 'Quad.easeOut', onComplete: () =>
+        scene.tweens.add({ targets: sh, y: gy, duration: 260, ease: 'Bounce.easeOut', onComplete: () =>
+          scene.tweens.add({ targets: sh, alpha: 0, delay: 5000, duration: 800, onComplete: () => sh.destroy() }) }) });
+      sndAt('gunshot3d', x, chestY, c, { range: 900 });
+      setTimeout(() => sndAt('shell', gx, gy, c, { range: 200, vol: 0.7 }), 420);
+      if (self) scene.cameras.main.shake(110, 0.005);
+    }
+
+    /** Ahová a golyó csapódik: fal, ember, föld vagy víz. */
+    function impact(kind, x, y, ang, c) {
+      const back = ang + Math.PI;
+      if (kind === 'body') {
+        spray(16, x, y, { color: [0x8a0d0d, 0xb01a1a, 0x5e0808], angle: ang, spread: 0.7, speed: [8, 26], gravity: 10, life: 700 });
+        spray(6, x, y, { color: [0x8a0d0d, 0x6a0a0a], angle: back, spread: 0.9, speed: [4, 10], gravity: 8, life: 500 });
+        sndAt('thud', x, y, c, { range: 400 });
+        return;
+      }
+      const ground = F.tileAt(Math.floor(x / T), Math.floor((y + 7) / T));
+      if (kind === 'air') {
+        if (ground === '~') {
+          spray(12, x, y + 7, { color: [0x9cc3e6, 0xffffff, 0x5288bb], angle: -Math.PI / 2, spread: 0.8, speed: [8, 18], gravity: 12, life: 600 });
+          sndAt('splash', x, y, c, { range: 400 });
+          return;
+        }
+        // A golyó a földbe fúródik: por, rögök, kis gödör
+        spray(4, x, y + 7, { key: 'puff', color: [0xb8a888, 0x9a8a6a], angle: -Math.PI / 2, spread: 1.1, speed: [2, 8], grow: 2, scale: 0.35, life: 900, alpha: 0.6 });
+        spray(7, x, y + 7, { color: [0x6b5038, 0x8a6a48, 0x4f3a28], angle: -Math.PI / 2, spread: 0.9, speed: [6, 16], gravity: 14, life: 520 });
+        const mark = scene.add.image(x, y + 7, 'bhole').setDepth(0.3).setTint(0x8a7058);
+        scene.tweens.add({ targets: mark, alpha: 0, delay: 9000, duration: 1500, onComplete: () => mark.destroy() });
+        return;
+      }
+      // Fal: szikra, forgács, porfelhő, golyónyom a falon
+      spray(8, x, y, { color: [0xfff1a0, 0xffc860, 0xffffff], angle: back, spread: 1.2, speed: [8, 24], life: 240, blend: 'ADD', depth: DARK_DEPTH + 3 });
+      spray(7, x, y, { color: [0x8a7a68, 0x5e5248, 0xb0a090, 0x7a4f2a], angle: back, spread: 1, speed: [6, 16], gravity: 12, life: 620 });
+      spray(3, x, y, { key: 'puff', color: 0xb8ab98, angle: back, spread: 0.8, speed: [2, 6], grow: 2.2, scale: 0.35, life: 1000, alpha: 0.55 });
+      const hole = scene.add.image(x, y, 'bhole').setDepth(Math.floor(y / T) * T + T + 0.5);
+      scene.tweens.add({ targets: hole, alpha: 0, delay: 14000, duration: 1500, onComplete: () => hole.destroy() });
+      sndAt(Math.random() < 0.45 ? 'ricochet' : 'thud', x, y, c, { range: 450, vol: 0.7 });
+    }
+
+    /** Egy lövés a szervertől (vagy a saját, előre lejátszott lövésünk visszaigazolása). */
+    function gunShot(m, c) {
+      const ang = m.ang != null ? m.ang : Math.atan2(m.ty - m.y, m.tx - m.x);
+      const self = m.by === c.myId;
+      const shooter = c.ents && c.ents.get(m.by);
+      if (shooter) { shooter.recoil = 1; shooter.ang = ang; shooter.angS = ang; }
+      // A saját lövésünk villanása már lement a kattintáskor — csak a golyó repül.
+      if (!(self && performance.now() - lastLocal < 700)) muzzle(m.x, m.y, ang, c, self);
+      let [sx, sy] = muzzleOf(m.x, m.y, ang);
+      const total = Math.hypot(m.tx - m.x, m.ty - m.y);
+      if (total < 17) { sx = m.x; sy = m.y; }
+      const d = Math.hypot(m.tx - sx, m.ty - sy);
+      const dur = Math.max(30, d / 1100 * 1000);
+      const b = scene.add.image(sx, sy, 'tracer').setOrigin(1, 0.5).setRotation(ang).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(1.4, 1);
+      const trail = scene.add.graphics().setDepth(DARK_DEPTH + 2).setBlendMode('ADD');
+      scene.tweens.add({
+        targets: b, x: m.tx, y: m.ty, duration: dur, ease: 'Linear',
+        onUpdate: () => { trail.clear(); trail.lineStyle(1, 0xffe6a0, 0.35).lineBetween(sx, sy, b.x, b.y); },
+        onComplete: () => {
+          b.destroy();
+          scene.tweens.add({ targets: trail, alpha: 0, duration: 220, onComplete: () => trail.destroy() });
+          impact(m.hitKind, m.tx, m.ty, ang, c);
+        }
+      });
+      // Ha a golyó közel süvít el melletted
+      if (!self && m.hit !== c.myId) {
+        const L = c.listener, vx = m.tx - sx, vy = m.ty - sy, len = Math.max(1, Math.hypot(vx, vy));
+        const k = Math.max(0, Math.min(1, ((L.x - sx) * vx + (L.y - 7 - sy) * vy) / (len * len)));
+        const near = Math.hypot(sx + vx * k - L.x, sy + vy * k - (L.y - 7));
+        if (near < 26 && L.area === m.area) setTimeout(() => SND.play('whizz', { vol: 0.8 }), dur * k);
+      }
+    }
+
+    /** A saját lövésünk azonnal (nem várjuk meg a szervert): villanás, hang, hüvely. */
+    function localShot(x, chestY, ang, c) {
+      lastLocal = performance.now();
+      muzzle(x, chestY, ang, c, true);
+    }
+
     /** Effekt a szervertől. listener: a hallgató helye (vagy a leselkedés nézőpontja). */
     function effect(m, listener, myId, ents) {
       const fn = EFFECTS[m.kind];
       if (!fn) return;
       if (m.emoji && m.id && ents) emote(ents.get(m.id), m.emoji);
-      const sounds = fn(m, m.victim === myId) || [];
+      const sounds = fn(m, m.victim === myId, { myId, ents, listener, area: m.area }) || [];
       const global = m.kind === 'hang' || m.kind === 'trap';
       for (const s of sounds) {
         SND.play(s, global ? {} : { dx: m.x - listener.x, dy: m.y - listener.y, muffled: m.muffled || m.area !== listener.area });
@@ -564,6 +685,6 @@
       scene.tweens.add({ targets: icon, alpha: 0, delay: 3800, duration: 500, onComplete: () => icon.destroy() });
     }
 
-    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping };
+    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping, localShot, flashes, muzzleOf };
   };
 })();

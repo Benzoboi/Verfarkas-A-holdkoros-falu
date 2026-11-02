@@ -306,6 +306,94 @@
       tone('triangle', 420, t, 0.06, out, 0.4, 0.002);
       burst(t, 0.05, out, { type: 'bandpass', freq: 1600, peak: 0.5 });
     },
+    /* ---- Vadászat 3D ---- */
+    // nehéz puskalövés: éles csattanás + mély dörej + zajfarok + visszhang a házfalakról (~180 ms)
+    gunshot3d({ t, out }) {
+      burst(t, 0.025, out, { type: 'highpass', freq: 2800, peak: 1, a: 0.001 });
+      burst(t, 0.1, out, { type: 'bandpass', freq: 1500, q: 0.7, peak: 0.85, a: 0.002 });
+      tone('sine', 130, t, 0.24, out, 0.95, 0.003, 36);
+      tone('triangle', 72, t + 0.005, 0.38, out, 0.6, 0.004, 30);
+      burst(t + 0.004, 0.75, out, { freq: 1100, endFreq: 160, peak: 0.6, a: 0.004 });
+      burst(t + 0.18, 0.07, out, { type: 'bandpass', freq: 1000, q: 0.8, peak: 0.3, a: 0.003 });
+      burst(t + 0.18, 0.55, out, { freq: 520, endFreq: 110, peak: 0.24, a: 0.01 });
+      tone('sine', 95, t + 0.18, 0.2, out, 0.25, 0.006, 40);
+      burst(t + 0.43, 0.45, out, { freq: 340, endFreq: 90, peak: 0.1, a: 0.02 });
+    },
+    // kiugró sárgaréz hüvely csilingel a földön
+    shell({ t, out }) {
+      [[0, 0.16], [0.12, 0.1], [0.2, 0.06]].forEach(([d, v]) => {
+        const f = 3300 + Math.random() * 900;
+        tone('sine', f, t + d, 0.09, out, v, 0.001);
+        tone('sine', f * 1.51, t + d, 0.05, out, v * 0.5, 0.001);
+        burst(t + d, 0.012, out, { type: 'highpass', freq: 5000, peak: v * 0.8 });
+      });
+    },
+    // závár: nyitás és zárás, két mechanikus kattanás
+    reload({ t, out }) {
+      burst(t, 0.022, out, { type: 'bandpass', freq: 2600, q: 2, peak: 0.7, a: 0.001 });
+      tone('square', 1700, t, 0.018, out, 0.06, 0.001);
+      tone('triangle', 320, t, 0.04, out, 0.3, 0.002, 200);
+      burst(t + 0.06, 0.16, out, { type: 'bandpass', freq: 1400, endFreq: 2600, q: 1.5, peak: 0.12, a: 0.02 });
+      burst(t + 0.36, 0.03, out, { type: 'bandpass', freq: 2000, q: 2, peak: 0.9, a: 0.001 });
+      tone('square', 1300, t + 0.36, 0.02, out, 0.07, 0.001);
+      tone('triangle', 260, t + 0.36, 0.06, out, 0.4, 0.002, 150);
+    },
+    // közel elsüvítő golyó
+    whizz({ t, out }) {
+      burst(t, 0.2, out, { type: 'bandpass', freq: 4200, endFreq: 700, q: 3, peak: 0.55, a: 0.03 });
+      tone('sine', 2400, t, 0.16, out, 0.05, 0.03, 900);
+    },
+    // gellert kapott golyó: szikra + „pjúú”
+    ricochet({ t, out }) {
+      burst(t, 0.03, out, { type: 'highpass', freq: 3000, peak: 0.7, a: 0.001 });
+      const o = tone('sine', 3100, t + 0.01, 0.42, out, 0.16, 0.004, 1150);
+      vibrato(o, t, 34, 90, 0.5);
+      tone('triangle', 4600, t + 0.01, 0.2, out, 0.05, 0.003, 2400);
+    },
+    // karomcsapás: suhintás + húsba vágó ütés
+    clawswipe({ t, out }) {
+      burst(t, 0.13, out, { type: 'bandpass', freq: 700, endFreq: 3800, q: 1.2, peak: 0.5, a: 0.04 });
+      burst(t + 0.11, 0.1, out, { freq: 650, peak: 0.9, a: 0.002 });
+      burst(t + 0.11, 0.07, out, { type: 'bandpass', freq: 1300, q: 1.4, peak: 0.45, a: 0.002 });
+      tone('sine', 150, t + 0.11, 0.16, out, 0.7, 0.003, 55);
+      burst(t + 0.15, 0.2, out, { type: 'highpass', freq: 4500, endFreq: 1500, peak: 0.18, a: 0.01 });
+    },
+    // átváltozás: emelkedő morgás csontroppanásokkal, a végén rövid üvöltés (~1,8 s)
+    transform3d({ t, out }) {
+      const f = ac.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.setValueAtTime(320, t); f.frequency.linearRampToValueAtTime(1100, t + 1.0);
+      f.connect(out);
+      const g = tone('sawtooth', 62, t, 1.05, f, 0.55, 0.25, 125);
+      vibrato(g, t, 18, 10, 1.3);
+      burst(t, 1.1, out, { freq: 260, peak: 0.22, a: 0.3 });
+      [0.18, 0.34, 0.47, 0.62, 0.71, 0.86].forEach(d => {
+        const dd = d + Math.random() * 0.04;
+        burst(t + dd, 0.018, out, { type: 'highpass', freq: 2200 + Math.random() * 1500, peak: 0.55, a: 0.001 });
+        tone('triangle', 240 + Math.random() * 120, t + dd, 0.03, out, 0.25, 0.001, 120);
+      });
+      const o = ac.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(260, t + 0.95);
+      o.frequency.exponentialRampToValueAtTime(580, t + 1.3);
+      o.frequency.linearRampToValueAtTime(540, t + 1.55);
+      o.frequency.exponentialRampToValueAtTime(330, t + 1.82);
+      vibrato(o, t + 0.95, 5.5, 10, 0.9);
+      const hg = ac.createGain();   // kitartott üvöltés: fel, kitart, lecseng
+      hg.gain.setValueAtTime(0.0001, t + 0.95);
+      hg.gain.exponentialRampToValueAtTime(0.32, t + 1.15);
+      hg.gain.linearRampToValueAtTime(0.26, t + 1.6);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 1.84);
+      o.connect(hg); hg.connect(out);
+      o.start(t + 0.95); o.stop(t + 1.85);
+    },
+    // test zuhan a földre
+    thud({ t, out }) {
+      tone('sine', 88, t, 0.24, out, 0.9, 0.004, 38);
+      burst(t, 0.2, out, { freq: 260, peak: 0.8, a: 0.003 });
+      burst(t, 0.06, out, { type: 'bandpass', freq: 700, peak: 0.3, a: 0.002 });
+      tone('sine', 70, t + 0.13, 0.12, out, 0.4, 0.004, 40);
+      burst(t + 0.13, 0.1, out, { freq: 220, peak: 0.35, a: 0.003 });
+    },
     rope({ t, out }) {
       for (let i = 0; i < 2; i++) {
         const o = ac.createOscillator();
@@ -350,5 +438,5 @@
   /** A közös hangkörnyezet (a zenének). peek: ne hozza létre, ha még nincs. */
   function context(peek) { return peek ? ac : enabled ? audio() : null; }
 
-  root.FALU_SOUND = { play, toggle, isOn: () => enabled, context };
+  root.FALU_SOUND = { play, toggle, isOn: () => enabled, context, has: name => !!SOUNDS[name] };
 })(typeof self !== 'undefined' ? self : this);

@@ -1,7 +1,7 @@
 /* A 2D falu térképei és ütközése — szerver és böngésző közösen használja,
    így a kliens ugyanúgy mozog, ahogy a szerver ellenőrzi.
 
-   Hat térkép van, mindegyik saját elrendezéssel: más helyen a főtér, a házak, a
+   Nyolc térkép van, mindegyik saját elrendezéssel: más helyen a főtér, a házak, a
    templom, a víz — ettől minden térképen más a jó taktika. Ami közös: 12 lakóház,
    egy boszorkánykunyhó, egy templom, főtér kúttal, akasztófával, pékbódéval és négy
    lámpással; így minden szerep és szabály ugyanúgy működik.
@@ -31,6 +31,7 @@
    *   Q  töklámpás     +  sírkő       *  karácsonyfa   F  kerítés   m  sírhalom   Z  hóember
    *   R  cserépteto    K  palatető (templom)        H  fal   O  ablak   D  ajtó
    *   G  akasztófa     S  pékbódé
+   *   Y  hajópalánk (korlát)  %  ágyú           V  várfal      U  bástyatorony
    * Belül:
    *   P  padló         M  lábtörlő (kijárat)                   X  semmi (a szobák között)
    *   I  hátsó fal     n  belső ablak     f  kandalló          J  oldalfal
@@ -38,7 +39,25 @@
    *   u  üst           h  polc            a  oltár             p  templompad
    */
   const SOLID = new Set(['~', 'T', 'B', 'W', 'L', 'R', 'K', 'H', 'O', 'D', '^', 'Q', '+', '*', 'F', 'Z',
-                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'N']);
+                         'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'N',
+                         'Y', '%', 'V', 'U']);
+  // Ezeken nem lehet átlátni (ahol a térkép így szól: hegy, kastély).
+  const LOS_BLOCK = new Set(['^', 'V', 'U']);
+  // Magas dolgok, amik mögé nem látni be (házak, templom, szikla, várfal) — mindenhol.
+  const OCCLUDE = new Set(['R', 'K', 'H', 'O', 'D', '^', 'V', 'U']);
+
+  /**
+   * Ütközési formák: a nem teljes csempét kitöltő tárgyak csak ott állítanak meg, ahol
+   * látszanak (a fánál a törzs és a lombja alja, a lámpánál az oszlop…). [x, y, szél, mag] a
+   * csempén belül. Ha a szomszéd ugyanilyen (erdő, kerítés), a forma átnyúlik hozzá, így
+   * az összefüggő erdőn és kerítésen nem lehet átbújni. Ami nincs itt, az a teljes csempe.
+   */
+  const SHAPES = {
+    T: [3, 7, 10, 8], B: [3, 6, 10, 8], W: [2, 4, 12, 11], L: [5, 10, 6, 6], Q: [3, 7, 10, 7],
+    '+': [4, 4, 8, 10], Z: [3, 6, 10, 10], '*': [2, 4, 12, 12], N: [1, 8, 14, 8], G: [3, 8, 10, 8],
+    S: [0, 4, 16, 12], F: [6, 7, 4, 5], t: [1, 3, 14, 10], c: [2, 5, 12, 10], u: [2, 3, 12, 12], p: [0, 4, 16, 8],
+    '%': [2, 4, 12, 10]
+  };
 
   /**
    * A térképek. theme: hogyan néz ki; coldMul: éjjel mennyire gyorsan fázol;
@@ -69,6 +88,14 @@
     hegy: {
       name: 'Hegyi falu', emoji: '⛰️', desc: 'Felső és alsó falu, köztük sziklafal egyetlen szerpentinnel. A sziklák eltakarják a kilátást. Hideg éjszakák.',
       theme: { ground: 'alpine', trees: 'pine', water: 'pond', weather: 'mist' }, coldMul: 1.3, nightDark: 0.9, los: true
+    },
+    kalozhajo: {
+      name: 'Kalózhajó', emoji: '🏴‍☠️', desc: 'Az egész falu egy óriási gálya fedélzetén: kabinok, árbocok, ágyúk, körben a nyílt tenger. Nincs hova menekülni — csak a kabinokba.',
+      theme: { ground: 'deck', trees: 'mast', water: 'sea', weather: null, cabins: true, night: 0x061226 }, coldMul: 0.8, nightDark: 0.85
+    },
+    kastely: {
+      name: 'Kastély', emoji: '🏰', desc: 'Várfal, sarokbástyák, vizesárok és három kapu. A falakon nem látni át: ami a falon kívül történik, azt bentről senki sem látja.',
+      theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null, night: 0x0a0a1c }, coldMul: 1, nightDark: 0.9, los: true
     }
   };
   const MAP_KEYS = Object.keys(MAPS);
@@ -272,6 +299,90 @@
     }
   };
 
+  /* ------------------------------------------- kalózhajó: falu egy gálya fedélzetén */
+  LAYOUTS.kalozhajo = function (B) {
+    // A hajótest: hátul szögletes tat, elöl (keleten) elvékonyodó orr; körben tenger.
+    const cy = 17.5;
+    const half = x => (x <= 34 ? 15 : 15 * (1 - Math.pow((x - 34) / 11, 1.6)));
+    const deck = (x, y) => x >= 3 && x <= 44 && Math.abs(y + 0.5 - cy) <= half(x) - 1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < MAIN_W; x++) if (!deck(x, y)) B.set(x, y, '~');
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < MAIN_W; x++) {
+        if (deck(x, y)) continue;
+        let near = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (deck(x + dx, y + dy)) near = true;
+        if (near) B.set(x, y, 'Y');
+      }
+    }
+    B.plaza(15, 11, 25, 17, { well: [20, 13], gallows: [24, 12], bakery: [17, 16] });
+    B.hline(3, 34, 8, ':');
+    B.hline(3, 14, 14, ':');
+    B.hline(26, 38, 14, ':');
+    B.hline(3, 39, 21, ':');
+    B.hline(3, 37, 29, ':');
+    B.vline(3, 8, 29, ':');
+    B.vline(20, 9, 10, ':'); B.vline(20, 18, 20, ':');
+    for (const x of [5, 11, 17]) B.house(x, 3, { road: 8, district: 'a bal oldali kabinokban' });
+    B.house(23, 3, { w: 7, roofRows: 3, roof: 'K', kind: 'church', road: 8 });
+    for (const x of [4, 9]) B.house(x, 10, { road: 14, district: 'a tatfedélzeten' });
+    for (const x of [27, 32]) B.house(x, 10, { road: 14, district: 'az orrfedélzeten' });
+    for (const x of [4, 10, 22, 28, 34]) B.house(x, 24, { road: 29, district: 'a jobb oldali kabinokban' });
+    B.house(16, 24, { road: 29, kind: 'hut' });
+    // Árbocok, ágyúk a korlátnál, pallók a vízre (onnan lehet horgászni)
+    for (const [x, y] of [[10, 18], [31, 18], [41, 17]]) B.set(x, y, 'T');
+    for (const x of [6, 12, 18, 25, 31]) B.setIf(x, 31, '%', '.');
+    for (const x of [22, 31, 33]) B.setIf(x, 3, '%', '.');
+    for (const [x, y] of [[21, 32], [21, 33], [16, 2], [16, 1], [2, 17], [1, 17]]) B.set(x, y, '#');
+    return {
+      forest: null, edge: '~', sparse: 0, flowers: 0.05,
+      tasks: { well: [20, 14], church: [26, 8], pond: [21, 31], herb1: [41, 16], herb2: [8, 30], herb3: [3, 17] },
+      places: [['a pallón', 0, 0, 47, 2], ['a pallón', 0, 32, 47, 35], ['az orrban', 37, 0, 47, 35], ['a tatnál', 0, 0, 3, 35],
+               ['a főárbocnál', 28, 16, 34, 22], ['az előárbocnál', 7, 16, 13, 22],
+               ['a bal oldali kabinoknál', 0, 0, 47, 9], ['a jobb oldali kabinoknál', 0, 22, 47, 35]],
+      edgeName: 'a korlátnál'
+    };
+  };
+
+  /* ----------------------------------------- kastély: várfal, árok, három kapu */
+  LAYOUTS.kastely = function (B) {
+    for (let x = 3; x <= 44; x++) { B.set(x, 3, '~'); B.set(x, 32, '~'); }
+    for (let y = 3; y <= 32; y++) { B.set(3, y, '~'); B.set(44, y, '~'); }
+    for (let x = 4; x <= 43; x++) { B.set(x, 4, 'V'); B.set(x, 31, 'V'); }
+    for (let y = 4; y <= 31; y++) { B.set(4, y, 'V'); B.set(43, y, 'V'); }
+    // Kapuk felvonóhíddal: délen, nyugaton, keleten
+    for (const x of [23, 24]) { B.set(x, 31, '='); B.set(x, 32, '#'); B.set(x, 33, ':'); }
+    B.set(4, 18, '='); B.set(3, 18, '#'); B.set(2, 18, ':');
+    B.set(43, 18, '='); B.set(44, 18, '#'); B.set(45, 18, ':');
+    // Bástyák: a sarkokon, a kapuk két oldalán és a falak közepén
+    for (const [x, y] of [[4, 4], [43, 4], [4, 31], [43, 31], [22, 31], [25, 31], [4, 17], [4, 19], [43, 17], [43, 19],
+                          [14, 4], [33, 4], [14, 31], [33, 31], [4, 10], [43, 10], [4, 25], [43, 25]]) B.set(x, y, 'U');
+    B.plaza(18, 14, 29, 19, { well: [23, 16], gallows: [27, 15], bakery: [20, 18] });
+    B.hline(5, 42, 11, ':');
+    B.hline(5, 17, 18, ':');
+    B.hline(30, 42, 18, ':');
+    B.hline(5, 42, 29, ':');
+    B.vline(5, 11, 29, ':');
+    B.vline(42, 11, 29, ':');
+    for (const x of [23, 24]) { B.vline(x, 12, 13, ':'); B.vline(x, 20, 30, ':'); }
+    for (const x of [6, 12, 30, 36]) B.house(x, 5, { road: 11, district: 'a vár északi házsorában' });
+    B.house(20, 5, { w: 7, roofRows: 3, roof: 'K', kind: 'church', road: 11, yard: true });
+    for (const x of [6, 11]) B.house(x, 13, { road: 18, district: 'a nyugati udvarban' });
+    for (const x of [31, 37]) B.house(x, 13, { road: 18, district: 'a keleti udvarban' });
+    for (const x of [6, 12, 30, 36]) B.house(x, 24, { road: 29, district: 'a vár déli házsorában' });
+    B.house(17, 24, { road: 29, kind: 'hut' });
+    for (const [x, y] of [[5, 5], [42, 5], [5, 30], [42, 30]]) B.set(x, y, 'L');
+    B.lake(36, 21.5, 3.2, 1.3, 20, 23, 31, 41);
+    return {
+      forest: null, sparse: 0.035,
+      tasks: { well: [23, 17], church: [23, 12], pond: [36, 20], herb1: [2, 18], herb2: [45, 18], herb3: [23, 33] },
+      places: [['a déli kapunál', 21, 28, 26, 33], ['a nyugati kapunál', 0, 16, 6, 20], ['a keleti kapunál', 41, 16, 47, 20],
+               ['a várfalon kívül', 0, 0, 47, 3], ['a várfalon kívül', 0, 32, 47, 35], ['a várfalon kívül', 0, 0, 3, 35], ['a várfalon kívül', 44, 0, 47, 35],
+               ['a kápolnánál', 19, 4, 28, 10], ['a várkertben', 30, 19, 42, 23],
+               ['a vár északi házsoránál', 0, 0, 47, 12], ['a vár déli házsoránál', 0, 23, 47, 35]],
+      edgeName: 'a várfalon kívül'
+    };
+  };
+
   // Térképenként más feliratú éjjeli feladatok.
   const TASK_LABELS = {
     nyar: { pond: 'Varsát nézni a tónál', herb1: 'Gyógyfüvet szedni az erdőszélen', herb2: 'Gombát szedni a fák alatt', herb3: 'Rőzsét gyűjteni az északi erdőben' },
@@ -279,6 +390,8 @@
     karacsony: { pond: 'Léket vágni a befagyott tavon', herb1: 'Fenyőágat vágni a koszorúhoz', herb2: 'Fagyöngyöt szedni', herb3: 'Rőzsét kiásni a hó alól' },
     halloween: { pond: 'Varsát nézni a ködös tónál', herb1: 'Varázsfüvet szedni a labirintusban', herb2: 'Mérges gombát gyűjteni', herb3: 'Szárazágat gyűjteni a holt erdőben' },
     strand: { pond: 'Rákcsapdát nézni a parton', herb1: 'Kagylót gyűjteni a fövenyen', herb2: 'Hálót foltozni a lagúnánál', herb3: 'Kókuszt szedni a pálmákról' },
+    kalozhajo: { pond: 'Hálót kivetni a pallóról', herb1: 'Kötelet bogozni az orrban', herb2: 'Ágyút pucolni a korlátnál', herb3: 'Rumot csempészni a tatnál' },
+    kastely: { pond: 'Varsát nézni a várkerti tóban', herb1: 'Fát gyűjteni a nyugati kapu előtt', herb2: 'Gyógyfüvet szedni a keleti árokparton', herb3: 'Őrséget állni a déli kapunál' },
     hegy: { pond: 'Varsát nézni a hegyi tónál', herb1: 'Havasi gyopárt szedni a sziklafalon', herb2: 'Vargányát gyűjteni a fenyvesben', herb3: 'Rőzsét gyűjteni a szirtek közt' }
   };
 
@@ -382,10 +495,10 @@
         if (g[y][x] !== '.') continue;
         const forest = !!fz && x >= fz[0] && x <= fz[2] && y >= fz[1] && y <= fz[3];
         const r = rnd();
-        if (keepClear(x, y)) { if (r < 0.06) set(x, y, ','); continue; }
+        if (keepClear(x, y)) { if (r < Math.min(0.06, L.flowers == null ? 1 : L.flowers)) set(x, y, ','); continue; }
         if (forest ? r < 0.42 : r < sparse) set(x, y, edgeChar === '^' && r < 0.015 ? '^' : 'T');
         else if (r < (forest ? 0.47 : sparse + 0.025)) set(x, y, edgeChar === '^' && !forest ? '^' : 'B');
-        else if (r < 0.16) set(x, y, ',');
+        else if (r < (L.flowers == null ? 0.16 : L.flowers)) set(x, y, ',');
       }
     }
 
@@ -431,6 +544,8 @@
       const st = { roof: Math.floor(r() * 6), wall: Math.floor(r() * 6), door: Math.floor(r() * 5), shut: Math.floor(r() * 5), pastel: Math.floor(r() * 3), chim: r() < 0.5 ? -1 : 1 };
       if (prevStyle && prevStyle.roof === st.roof) st.roof = (st.roof + 1) % 6;
       if (prevStyle && prevStyle.wall === st.wall) st.wall = (st.wall + 2) % 6;
+      // A hajón minden kabin deszkából van, zsindely- vagy cseréptetővel.
+      if (MAPS[mapKey].theme.cabins) { st.wall = 3; st.roof = [1, 5, 2][i % 3]; }
       prevStyle = st;
       return st;
     };
@@ -544,22 +659,68 @@
     const FOOT_W = 10;
     const FOOT_H = 6;
 
+    // Csempénként az ütközési téglalapok (világkoordinátában), egyszer kiszámolva.
+    const boxCache = new Map();
+    function boxesOf(tx, ty) {
+      const k = ty * W + tx;
+      let out = boxCache.get(k);
+      if (out) return out;
+      const c = tileAt(tx, ty), sh = SHAPES[c];
+      const ox = tx * TILE, oy = ty * TILE;
+      if (!sh) out = [[ox, oy, ox + TILE, oy + TILE]];
+      else {
+        const [bx, by, bw, bh] = sh;
+        out = [[ox + bx, oy + by, ox + bx + bw, oy + by + bh]];
+        // Kar a hasonló szomszéd felé (erdő, kerítés): ne lehessen köztük átbújni.
+        if (tileAt(tx, ty - 1) === c) out.push([ox + bx, oy, ox + bx + bw, oy + by]);
+        if (tileAt(tx, ty + 1) === c) out.push([ox + bx, oy + by + bh, ox + bx + bw, oy + TILE]);
+        if (tileAt(tx - 1, ty) === c) out.push([ox, oy + by, ox + bx, oy + by + bh]);
+        if (tileAt(tx + 1, ty) === c) out.push([ox + bx + bw, oy + by, ox + TILE, oy + by + bh]);
+      }
+      boxCache.set(k, out);
+      return out;
+    }
+
     function blocked(x, y, shrink = 0) {
       const hw = FOOT_W / 2 - shrink;
       const hh = FOOT_H / 2 - shrink;
-      const x0 = Math.floor((x - hw) / TILE), x1 = Math.floor((x + hw - 0.001) / TILE);
-      const y0 = Math.floor((y - hh) / TILE), y1 = Math.floor((y + hh - 0.001) / TILE);
+      const l = x - hw, r = x + hw, t = y - hh, b = y + hh;
+      const x0 = Math.floor(l / TILE), x1 = Math.floor((r - 0.001) / TILE);
+      const y0 = Math.floor(t / TILE), y1 = Math.floor((b - 0.001) / TILE);
       for (let ty = y0; ty <= y1; ty++) {
-        for (let tx = x0; tx <= x1; tx++) if (solidTile(tx, ty)) return true;
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!solidTile(tx, ty)) continue;
+          for (const q of boxesOf(tx, ty)) if (l < q[2] && r > q[0] && t < q[3] && b > q[1]) return true;
+        }
       }
       return false;
     }
 
+    /**
+     * Mozgás ütközéssel. Ha egy sarokba akadnál, egy-két képponttal oldalra csúsztat, így
+     * a tárgyak és házsarkok mellett simán el lehet fordulni, nem akadsz bele.
+     */
     function move(x, y, dx, dy) {
       let nx = x + dx;
-      if (blocked(nx, y)) nx = x;
+      if (dx && blocked(nx, y)) {
+        nx = x;
+        if (!dy) {
+          for (const s of [1, 2, 3, 4]) {
+            if (!blocked(x + dx, y - s) && !blocked(x, y - Math.min(s, Math.abs(dx)))) { y -= Math.min(s, Math.abs(dx)); break; }
+            if (!blocked(x + dx, y + s) && !blocked(x, y + Math.min(s, Math.abs(dx)))) { y += Math.min(s, Math.abs(dx)); break; }
+          }
+        }
+      }
       let ny = y + dy;
-      if (blocked(nx, ny)) ny = y;
+      if (dy && blocked(nx, ny)) {
+        ny = y;
+        if (!dx) {
+          for (const s of [1, 2, 3, 4, 5]) {
+            if (!blocked(nx - s, y + dy) && !blocked(nx - Math.min(s, Math.abs(dy)), y)) { nx -= Math.min(s, Math.abs(dy)); break; }
+            if (!blocked(nx + s, y + dy) && !blocked(nx + Math.min(s, Math.abs(dy)), y)) { nx += Math.min(s, Math.abs(dy)); break; }
+          }
+        }
+      }
       return [nx, ny];
     }
 
@@ -569,7 +730,19 @@
       const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6);
       for (let i = 1; i < steps; i++) {
         const k = i / steps;
-        if (tileAt(Math.floor((x0 + (x1 - x0) * k) / TILE), Math.floor((y0 - 8 + (y1 - y0) * k) / TILE)) === '^') return true;
+        if (LOS_BLOCK.has(tileAt(Math.floor((x0 + (x1 - x0) * k) / TILE), Math.floor((y0 - 8 + (y1 - y0) * k) / TILE)))) return true;
+      }
+      return false;
+    }
+
+    /** Takarja-e ház, szikla vagy fal a látóvonalat két pont között (a két végpont csempéje nem számít). */
+    function wallBetween(x0, y0, x1, y1) {
+      const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 4);
+      const sx = Math.floor(x0 / TILE), sy = Math.floor(y0 / TILE), ex = Math.floor(x1 / TILE), ey = Math.floor(y1 / TILE);
+      for (let i = 1; i < n; i++) {
+        const tx = Math.floor((x0 + (x1 - x0) * i / n) / TILE), ty = Math.floor((y0 + (y1 - y0) * i / n) / TILE);
+        if ((tx === sx && ty === sy) || (tx === ex && ty === ey) || tx >= MAIN_W) continue;
+        if (OCCLUDE.has(tileAt(tx, ty))) return true;
       }
       return false;
     }
@@ -684,7 +857,7 @@
     return {
       MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, BOARD, FISH_SPOTS,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
-      tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked
+      tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween
     };
   }
 
@@ -728,7 +901,7 @@
   }
 
   const api = {
-    TILE, MAIN_W, W, H, SPEED, HEAR_RADIUS, SOLID, LOOK, TUNIC_NAMES,
+    TILE, MAIN_W, W, H, SPEED, HEAR_RADIUS, SOLID, OCCLUDE, LOOK, TUNIC_NAMES,
     MAPS, MAP_KEYS, DEFAULT_MAP, MAX_HOUSES, MIN_HOUSES, housesFor, get, cleanLook, randomLook,
     /** A böngésző ezzel vált térképet: a FALU objektum mezői az új térképéi lesznek. */
     select(key, houses) { Object.assign(api, get(key, houses)); return api; }
