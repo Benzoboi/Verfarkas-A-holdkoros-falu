@@ -32,6 +32,7 @@
    *   R  cserépteto    K  palatető (templom)        H  fal   O  ablak   D  ajtó
    *   G  akasztófa     S  pékbódé
    *   Y  hajópalánk (korlát)  %  ágyú           V  várfal      U  bástyatorony
+   *   A  istálló teteje   E  istálló fala (kapuval)   k  veteményes   y  kifutó földje (járható)
    * Belül:
    *   P  padló         M  lábtörlő (kijárat)                   X  semmi (a szobák között)
    *   I  hátsó fal     n  belső ablak     f  kandalló          J  oldalfal
@@ -40,11 +41,11 @@
    */
   const SOLID = new Set(['~', 'T', 'B', 'W', 'L', 'R', 'K', 'H', 'O', 'D', '^', 'Q', '+', '*', 'F', 'Z',
                          'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'N',
-                         'Y', '%', 'V', 'U']);
+                         'Y', '%', 'V', 'U', 'A', 'E']);
   // Ezeken nem lehet átlátni (ahol a térkép így szól: hegy, kastély).
   const LOS_BLOCK = new Set(['^', 'V', 'U']);
   // Magas dolgok, amik mögé nem látni be (házak, templom, szikla, várfal) — mindenhol.
-  const OCCLUDE = new Set(['R', 'K', 'H', 'O', 'D', '^', 'V', 'U']);
+  const OCCLUDE = new Set(['R', 'K', 'H', 'O', 'D', '^', 'V', 'U', 'A', 'E']);
 
   /**
    * Ütközési formák: a nem teljes csempét kitöltő tárgyak csak ott állítanak meg, ahol
@@ -334,7 +335,7 @@
     for (const x of [22, 31, 33]) B.setIf(x, 3, '%', '.');
     for (const [x, y] of [[21, 32], [21, 33], [16, 2], [16, 1], [2, 17], [1, 17]]) B.set(x, y, '#');
     return {
-      forest: null, edge: '~', sparse: 0, flowers: 0.05,
+      forest: null, edge: '~', sparse: 0, flowers: 0.05, noFarm: true,
       tasks: { well: [20, 14], church: [26, 8], pond: [21, 31], herb1: [41, 16], herb2: [8, 30], herb3: [3, 17] },
       places: [['a pallón', 0, 0, 47, 2], ['a pallón', 0, 32, 47, 35], ['az orrban', 37, 0, 47, 35], ['a tatnál', 0, 0, 3, 35],
                ['a főárbocnál', 28, 16, 34, 22], ['az előárbocnál', 7, 16, 13, 22],
@@ -478,6 +479,49 @@
       }
     }
 
+    /* ---------------- tanya: istálló, kifutó az állatoknak, mellette veteményes (csak hangulat) */
+    const farms = [];
+    if (!L.noFarm) {
+      const p = info.plaza, pcx = (p.x0 + p.x1) / 2, pcy = (p.y0 + p.y1) / 2;
+      // A tanya szélén lehet út, fa, szikla — csak ház és víz nem; belül üres talaj kell.
+      const free = (x0, y0, FW, FH) => {
+        for (let y = y0 - 1; y <= y0 + FH; y++) for (let x = x0 - 1; x <= x0 + FW; x++) {
+          const c = get(x, y), edge = y === y0 - 1 || y === y0 + FH || x === x0 - 1 || x === x0 + FW;
+          if (c === '.') continue;
+          if (!edge || !(c === 'T' || c === '^' || c === ':' || c === ',')) return false;
+        }
+        return true;
+      };
+      let best = null;
+      for (const [FW, FH] of [[12, 5], [11, 5], [11, 4], [10, 4]]) {
+        let bd = 1e9;
+        for (let y = 2; y + FH < H - 1; y++) {
+          for (let x = 2; x + FW < MAIN_W - 1; x++) {
+            if (!free(x, y, FW, FH)) continue;
+            const d = Math.abs(Math.hypot(x + FW / 2 - pcx, y + FH / 2 - pcy) - 14);   // se nem a tér mellett, se nem a világ végén
+            if (d < bd) { bd = d; best = [x, y, FW, FH]; }
+          }
+        }
+        if (best) break;
+      }
+      if (best) {
+        const [x0, y0, FW, FH] = best;
+        const roofRows = FH >= 5 ? 2 : 1;
+        // Istálló a bal szélen: tető, alatta fal kétszárnyú kapuval; alatta veteményes
+        for (let x = x0; x < x0 + 4; x++) {
+          for (let r = 0; r < roofRows; r++) set(x, y0 + r, 'A');
+          set(x, y0 + roofRows, 'E');
+          for (let y = y0 + roofRows + 1; y < y0 + FH; y++) set(x, y, 'k');
+        }
+        // Kifutó kerítéssel, lent kapuval
+        const px0 = x0 + 5, px1 = x0 + FW - 1, py0 = y0, py1 = y0 + FH - 1;
+        for (let x = px0; x <= px1; x++) { set(x, py0, 'F'); if (x !== px0 + 2) set(x, py1, 'F'); }
+        for (let y = py0; y <= py1; y++) { set(px0, y, 'F'); set(px1, y, 'F'); }
+        for (let y = py0 + 1; y < py1; y++) for (let x = px0 + 1; x < px1; x++) set(x, y, 'y');   // letaposott, szalmás föld
+        farms.push({ barn: { x0, y0, x1: x0 + 3, y1: y0 + roofRows }, pen: { x0: px0 + 1, y0: py0 + 1, x1: px1 - 1, y1: py1 - 1 } });
+      }
+    }
+
     /* ---------------- szórt fák, bokrok, virágok — az utak, házak környéke szabad */
     const keepClear = (x, y) => {
       for (let dy = -1; dy <= 1; dy++) {
@@ -595,7 +639,7 @@
       };
     });
 
-    return { grid: g, homes, info, layout: L };
+    return { grid: g, homes, info, layout: L, farms };
   }
 
   /** Egy térkép teljes világa: a rács, és minden, ami belőle következik. */
@@ -616,6 +660,7 @@
     const HOMES = built.homes;
     const info = built.info;
     const LAYOUT = built.layout;
+    const FARMS = built.farms;
     const PLAZA = info.plaza;
     const WELL = info.well;
     const GALLOWS_TILE = info.gallows;
@@ -855,7 +900,7 @@
     }
 
     return {
-      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, BOARD, FISH_SPOTS,
+      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween
     };

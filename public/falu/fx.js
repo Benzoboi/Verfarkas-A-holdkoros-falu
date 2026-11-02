@@ -251,6 +251,82 @@
       muzzle(x, chestY, ang, c, true);
     }
 
+    /* ------------------------------------------------- állatok a kifutóban */
+
+    // Oldalnézeti pixel-állatok, két járásfázissal (jobbra néznek; balra tükrözzük).
+    const ANIMALS = {
+      cow: { w: 14, h: 10, sp: 6, draw(px, f) {
+        px(1, 2, 11, 6, '#f2efe6'); px(3, 3, 3, 2, '#2b2a2e'); px(8, 5, 2, 2, '#2b2a2e'); px(6, 2, 2, 1, '#2b2a2e');
+        px(11, 1, 3, 5, '#f2efe6'); px(12, 4, 2, 2, '#e8a0a0'); px(11, 0, 1, 1, '#d8d0b0'); px(13, 0, 1, 1, '#d8d0b0'); px(12, 2, 1, 1, '#1c1b20');
+        px(0, 3, 1, 3, '#2b2a2e'); px(4, 7, 3, 1, '#e8a0a0');
+        for (const x of f ? [2, 5, 8, 11] : [3, 4, 9, 10]) px(x, 8, 1, 2, '#d8d0c0');
+      } },
+      sheep: { w: 12, h: 9, sp: 5, draw(px, f) {
+        px(1, 1, 9, 6, '#eeeae0'); px(2, 0, 6, 1, '#eeeae0'); px(2, 2, 2, 1, '#ffffff'); px(6, 1, 2, 1, '#ffffff'); px(4, 4, 2, 1, '#d8d2c4');
+        px(9, 1, 3, 4, '#2b2a2e'); px(10, 2, 1, 1, '#ffffff'); px(8, 1, 1, 1, '#2b2a2e');
+        for (const x of f ? [2, 4, 7, 9] : [3, 3, 8, 8]) px(x, 7, 1, 2, '#2b2a2e');
+      } },
+      pig: { w: 11, h: 7, sp: 5, draw(px, f) {
+        px(1, 1, 8, 4, '#e8a0a8'); px(2, 0, 6, 1, '#f0b4bc'); px(8, 1, 2, 4, '#e8a0a8'); px(10, 2, 1, 2, '#d07a88'); px(9, 2, 1, 1, '#1c1b20');
+        px(8, 0, 1, 1, '#d07a88'); px(0, 1, 1, 1, '#d07a88'); px(0, 0, 1, 1, '#d07a88');
+        for (const x of f ? [2, 7] : [3, 6]) px(x, 5, 1, 2, '#d07a88');
+      } },
+      chicken: { w: 6, h: 6, sp: 13, hop: true, draw(px, f) {
+        px(0, 2, 4, 3, '#f6f2ea'); px(0, 1, 1, 2, '#e8e2d4'); px(3, 0, 2, 3, '#f6f2ea'); px(4, 0, 1, 1, '#c0443a'); px(5, 1, 1, 1, '#e8b84a'); px(4, 1, 1, 1, '#1c1b20');
+        px(1, 5, 1, 1, '#e8b84a'); px(f ? 3 : 2, 5, 1, 1, '#e8b84a');
+      } },
+      horse: { w: 15, h: 11, sp: 8, draw(px, f) {
+        px(2, 3, 10, 5, '#8a5a2b'); px(3, 3, 8, 1, '#a06a38'); px(11, 1, 2, 5, '#8a5a2b'); px(12, 0, 3, 3, '#8a5a2b'); px(14, 2, 1, 1, '#5a3a1e');
+        px(11, 0, 1, 4, '#3a2414'); px(13, 1, 1, 1, '#1c1b20'); px(0, 3, 2, 1, '#3a2414'); px(0, 4, 1, 4, '#3a2414');
+        for (const x of f ? [2, 5, 9, 12] : [3, 4, 10, 11]) px(x, 8, 1, 3, '#6b4423');
+        px(2, 10, 1, 1, '#2b2a2e'); px(11, 10, 1, 1, '#2b2a2e');
+      } }
+    };
+    for (const [k, a] of Object.entries(ANIMALS)) {
+      for (const f of [0, 1]) canvasTex('an_' + k + f, a.w, a.h, g => a.draw((x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, f));
+    }
+    const animals = [];
+    for (const farm of F.FARMS || []) {
+      const pen = farm.pen, area = (pen.x1 - pen.x0 + 1) * (pen.y1 - pen.y0 + 1);
+      const kinds = area >= 10 ? ['horse', 'cow', 'sheep', 'sheep', 'pig', 'chicken', 'chicken', 'chicken'] : ['cow', 'sheep', 'pig', 'chicken', 'chicken'];
+      const box = { x0: pen.x0 * T + 4, y0: pen.y0 * T + 8, x1: (pen.x1 + 1) * T - 4, y1: (pen.y1 + 1) * T - 1 };
+      for (const kind of kinds) {
+        const a = ANIMALS[kind];
+        const x = rnd(box.x0 + a.w / 2, box.x1 - a.w / 2), y = rnd(box.y0, box.y1);
+        const img = scene.add.image(x, y, 'an_' + kind + '0').setOrigin(0.5, 1).setDepth(y).setVisible(false);
+        animals.push({ kind, a, img, x, y, tx: x, ty: y, wait: rnd(0, 3), box, left: Math.random() < 0.5 });
+      }
+    }
+    let lastAnimal = 0;
+    function updateAnimals(time, outside) {
+      const dt = Math.min(0.1, (time - (lastAnimal || time)) / 1000);
+      lastAnimal = time;
+      for (const an of animals) {
+        an.img.setVisible(outside);
+        if (!outside) continue;
+        const { a, box } = an;
+        let moving = false;
+        if (an.wait > 0) an.wait -= dt;
+        else {
+          const dx = an.tx - an.x, dy = an.ty - an.y, d = Math.hypot(dx, dy);
+          if (d < 0.8) {
+            an.wait = a.hop ? rnd(0.3, 1.6) : rnd(1.5, 5);
+            an.tx = rnd(box.x0 + a.w / 2, box.x1 - a.w / 2); an.ty = rnd(box.y0, box.y1);
+          } else {
+            const st = Math.min(d, a.sp * dt);
+            an.x += dx / d * st; an.y += dy / d * st;
+            if (Math.abs(dx) > 0.3) an.left = dx < 0;
+            moving = true;
+          }
+        }
+        const frame = moving && Math.floor(time / (a.hop ? 120 : 260)) % 2 ? 1 : 0;
+        // A tyúk áll helyében csipeget; a többi néha lehajtja a fejét (egy picit lejjebb billen).
+        const peck = !moving && a.hop && Math.sin(time / 90 + an.x) > 0.6 ? 1 : 0;
+        an.img.setTexture('an_' + an.kind + frame).setFlipX(an.left).setPosition(Math.round(an.x), Math.round(an.y) + peck)
+          .setAngle(peck ? (an.left ? -20 : 20) : 0).setDepth(an.y);
+      }
+    }
+
     /** Effekt a szervertől. listener: a hallgató helye (vagy a leselkedés nézőpontja). */
     function effect(m, listener, myId, ents) {
       const fn = EFFECTS[m.kind];
@@ -485,6 +561,7 @@
 
     function update(time, env) {
       weather(time, env);
+      updateAnimals(time, env.vpArea === 0);
       const { level, vpArea, lit, fires, dying, phase } = env;
       const outside = vpArea === 0;
       const night = level > 0.4;

@@ -302,7 +302,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     place(P.Cili, ...nWin);
     await hold(P.Cili, 'E');
     ok(P.Cili.a.peek, 'a kislány kilesett az ablakon');
-    place(P.Anna, ch.front[0] + 7 * T, ch.front[1] + 14);
+    place(P.Anna, ch.front[0], ch.front[1] + 14 + 6 * T);   // messze, de semmi sincs közöttük (oldalt már tanya állhat)
     lobby.g.dirty = true; await sleep(80);
     const cs = P.Cili.ws.last('s');
     ok(cs.p.some(e => e[0] === P.Anna.id), 'a kislány messziről, névvel látja a farkast');

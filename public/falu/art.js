@@ -539,6 +539,61 @@
     p.rect(8, 1, 1, 7, '#3b2a1c'); p.rect(9, 1, 4, 3, '#c0443a'); p.rect(9, 1, 4, 1, '#e0605a');
   }
 
+  /** Istálló teteje: vörös deszkatető, gerinccel, a szélén sötét eresz. */
+  function barnRoof(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#8e3326');
+    for (let x = 1; x < T; x += 3) p.rect(x, 0, 1, T, '#742a1f');
+    for (let i = 0; i < 4; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 5) * T), '#a8463a');
+    if (e.n) { p.rect(0, 0, T, 2, '#c9b48a'); p.rect(0, 2, T, 1, '#5e2018'); }   // gerinc
+    if (e.s) p.rect(0, T - 2, T, 2, '#4a1a12');
+    if (e.w) p.rect(0, 0, 1, T, '#4a1a12');
+    if (e.e) p.rect(T - 1, 0, 1, T, '#4a1a12');
+  }
+
+  /** Istálló fala: függőleges vörös deszkák; középen kétszárnyú, fehér keresztmerevítős kapu. */
+  function barnWall(p, tx, ty, door, e) {
+    p.rect(0, 0, T, T, '#a33a2b');
+    for (let x = 0; x < T; x += 4) p.rect(x, 0, 1, T, '#7e2b20');
+    p.rect(0, 0, T, 1, '#4a1a12');
+    if (door) {
+      p.rect(0, 2, T, 14, '#6b2a1f');
+      p.rect(0, 2, T, 1, '#f2efe6'); p.rect(0, 15, T, 1, '#f2efe6');
+      p.rect(e.w ? 0 : 0, 2, 1, 14, '#f2efe6'); p.rect(T - 1, 2, 1, 14, '#f2efe6');
+      for (let i = 0; i < 13; i++) { p.px(Math.round(i * 15 / 13), 2 + i, '#f2efe6'); p.px(Math.round(15 - i * 15 / 13), 2 + i, '#f2efe6'); }
+    } else {
+      p.rect(5, 5, 6, 5, '#3a2414'); p.rect(5, 5, 6, 1, '#f2efe6'); p.rect(7, 5, 1, 5, '#f2efe6');   // kis ablak, kilóg a széna
+      p.rect(6, 9, 4, 1, '#d8c060');
+    }
+    p.rect(0, T - 1, T, 1, 'rgba(0,0,0,0.35)');
+  }
+
+  /** Veteményes: barázdák, sorokban káposzta, répa — Halloweenkor tök, télen hó alatt. */
+  function garden(p, tx, ty) {
+    const snow = THEME.ground === 'snow', autumn = THEME.ground === 'autumn';
+    p.rect(0, 0, T, T, snow ? '#d9e2ec' : '#6b4a2b');
+    for (let y = 0; y < T; y += 4) p.rect(0, y + 2, T, 2, snow ? '#c3cfdc' : '#55391f');
+    for (let y = 0; y < T; y += 4) {
+      for (let x = 1 + (y / 4 % 2) * 2; x < T; x += 4) {
+        if (snow) { p.px(x, y, '#7a8a7a'); p.px(x + 1, y + 1, '#ffffff'); continue; }
+        const kind = (tx + y / 4) % 3;
+        if (autumn) { p.rect(x, y, 3, 2, '#d8641e'); p.px(x + 1, y - 1 < 0 ? 0 : y - 1, '#4a6a2a'); }
+        else if (kind === 0) { p.rect(x, y, 3, 2, '#5aa04a'); p.px(x + 1, y, '#8fd07a'); }          // káposzta
+        else if (kind === 1) { p.px(x + 1, y, '#3e9a3e'); p.px(x, y, '#3e9a3e'); p.px(x + 1, y + 1, '#e8862a'); }   // répa
+        else { p.rect(x, y, 2, 2, '#4f8a3a'); p.px(x + 1, y + 1, '#c0443a'); }                   // paradicsom
+      }
+    }
+  }
+
+  /** A kifutó földje: letaposott sár, szalmaszálak. */
+  function paddock(p, tx, ty) {
+    const snow = THEME.ground === 'snow';
+    p.rect(0, 0, T, T, snow ? '#cdd6e0' : '#8a6a44');
+    for (let i = 0; i < 14; i++) {
+      const x = Math.floor(hash(tx, ty, i) * T), y = Math.floor(hash(tx, ty, i + 30) * T);
+      p.rect(x, y, i % 3 ? 2 : 1, 1, i % 2 ? '#d8c060' : (snow ? '#b8c4d2' : '#6e5434'));
+    }
+  }
+
   /** Pékbódé: csíkos ponyva, pult, kenyerek. */
   function bakery(p, tx, ty) {
     cobble(p, tx, ty);
@@ -1121,6 +1176,10 @@
           case '%': { const up = at(x, y - 1) === 'Y'; key = '%' + (up ? 'u' : 'd') + ((x + y) % 2); draw = p => cannon(p, x, y, up); break; }
           case 'V': { const e = nb(n => n !== 'V' && n !== 'U'); key = 'V' + flagKey(e) + ((x + y) % 2); draw = p => castleWall(p, x, y, e); break; }
           case 'U': key = 'U'; draw = p => tower(p, x, y); break;
+          case 'A': { const e = nb(n => n !== 'A'); key = 'A' + flagKey(e) + (x % 2); draw = p => barnRoof(p, x, y, e); break; }
+          case 'E': { const door = at(x - 1, y) === 'E' && at(x + 1, y) === 'E'; const e = nb(n => n !== 'E'); key = 'E' + (door ? 'd' : '') + flagKey(e); draw = p => barnWall(p, x, y, door, e); break; }
+          case 'k': key = 'k' + (x % 3) + (y % 2); draw = p => garden(p, x, y); break;
+          case 'y': key = 'y' + ((x + y) % 3); draw = p => paddock(p, x, y); break;
           case 'X': key = 'in:' + 'X'; draw = p => p.rect(0, 0, T, T, '#000000'); break;
           case 'I': key = 'in:' + 'I'; draw = p => backWall(p); break;
           case 'J': key = 'in:' + 'J'; draw = p => sideWall(p); break;

@@ -626,7 +626,7 @@
     if (key === builtMap) return;
     if (phaserGame) {
       // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
-      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr']) e[k] = null;
+      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow']) e[k] = null;
       FX = null; scene = null; camKey = ''; lastArea = null;
       phaserGame.destroy(true);
       phaserGame = null;
@@ -675,6 +675,7 @@
 
   function create() {
     scene = this;
+    if (/[?&]debug=1/.test(location.search)) window.FALU_SCENE = this;   // fejlesztéshez: a jelenet a konzolból
     INDOOR_LIGHTS = indoorLights();
     const ts = ART.buildTileset(F);
     this.textures.addCanvas('tiles', ts.canvas);
@@ -940,7 +941,7 @@
 
   function destroyEnt(e) {
     if (FX) FX.forget(e);
-    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr']) if (e[k]) e[k].destroy();
+    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow']) if (e[k]) e[k].destroy();
   }
 
   function showBubble(e, text) {
@@ -1211,6 +1212,38 @@
       .setDepth(e.y + (cy < -0.4 ? -0.5 : 0.5)).setAlpha(e.sprite.alpha);
   }
 
+  /** Fal mögött áll-e (a saját nézőpontodból). */
+  function hiddenBehind(e, id, vp) {
+    return id !== S.myId && vp.area === 0 && S.alive && S.phase === 'play' && Math.hypot(e.x - vp.x, e.y - vp.y) > T && wallBetween(vp.x, vp.y - 6, e.x, e.y - 6);
+  }
+
+  /** Égő lámpás a kézben: a test mellett lóg, járás közben leng, körülötte meleg fény. */
+  function drawHeldLamp(e, visible, time) {
+    const on = visible && (e.flags & 256) && !(e.flags & (1 | 2 | 4));
+    if (!on) { if (e.lampSpr) { e.lampSpr.setVisible(false); e.lampGlow.setVisible(false); } return; }
+    if (!e.lampSpr) {
+      if (!scene.textures.exists('handLamp')) {
+        const c = document.createElement('canvas'); c.width = 5; c.height = 8;
+        const g = c.getContext('2d');
+        const px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+        px(2, 0, 1, 1, '#2b2a2e'); px(1, 1, 3, 1, '#2b2a2e');            // fogantyú
+        px(0, 2, 5, 1, '#3a3a40'); px(0, 7, 5, 1, '#3a3a40');            // teteje, alja
+        px(0, 3, 1, 4, '#3a3a40'); px(4, 3, 1, 4, '#3a3a40');
+        px(1, 3, 3, 4, '#ffd25a'); px(2, 4, 1, 2, '#fff6c8');            // üveg és láng
+        scene.textures.addCanvas('handLamp', c);
+      }
+      e.lampSpr = scene.add.image(0, 0, 'handLamp').setOrigin(0.5, 0);
+      e.lampGlow = scene.add.image(0, 0, 'glow').setBlendMode('ADD').setDepth(50001).setTint(0xffc060);
+    }
+    // A puskával szemközti kézben (vagy jobb kézben); háttal felénk a test takarja.
+    const side = { 0: 5, 1: -3, 2: 3, 3: -5 }[e.dir] || 5;
+    const swing = Math.sin(time / (e.moving ? 140 : 420) + e.x * 0.1) * (e.moving ? 0.35 : 0.1);
+    const x = e.sprite.x + side, y = e.sprite.y - 9;
+    e.lampSpr.setVisible(true).setPosition(x, y).setRotation(swing).setDepth(e.y + (e.dir === 3 || e.dir === 1 ? -0.4 : 0.6)).setAlpha(e.sprite.alpha);
+    const fl = 0.85 + 0.1 * Math.sin(time / 90 + e.x) + 0.05 * Math.sin(time / 37);
+    e.lampGlow.setVisible(true).setPosition(x - Math.sin(swing) * 5, y + 5).setScale(0.55 * fl).setAlpha(0.75 * fl);
+  }
+
   /** Halvány célzóvonal a saját puskád elé (meddig ér, merre megy a golyó). */
   function drawAim(sc) {
     const g = sc.aimGfx;
@@ -1219,7 +1252,7 @@
     const [mx, my] = FX.muzzleOf(me.x, me.y - 7, me.aim);
     const cx = Math.cos(me.aim), cy = Math.sin(me.aim);
     const ready = gunReady();
-    const color = ready ? 0xff5a4a : 0x9a9a9a;
+    const color = ready ? 0xffffff : 0x9a9a9a;
     // A célzóvonal pontosan a lőtáv végéig ér; a végén kis keresztvonal jelzi, meddig repül a golyó.
     const len = SHOT_RANGE - 17;
     for (let d = 4; d < len; d += 5) g.fillStyle(color, 0.6 - 0.35 * d / len).fillRect(mx + cx * d - 0.5, my + cy * d - 0.5, 1, 1);
@@ -1228,9 +1261,12 @@
     if (touchDevice) return;
     // Célkereszt az egér helyén: piros, ha töltve; erősebb, ha valakin áll; töltés közben szürke körív.
     const w = sc.input.activePointer.positionToCamera(sc.cameras.main);
-    const onSomeone = [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4)) && Math.abs(w.x - e.x) < 6 && w.y > e.y - 17 && w.y < e.y + 1);
-    const a = ready ? (onSomeone ? 1 : 0.8) : 0.6;
-    const c = ready ? (onSomeone ? 0xff2a1a : 0xff6a5a) : 0xb0b0b0;
+    // Csak akkor piros, ha emberen áll, lőtávon belül, és nincs köztetek fal — különben fehér.
+    const onSomeone = [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4 | 128)) &&
+      Math.abs(w.x - e.x) < 6 && w.y > e.y - 17 && w.y < e.y + 1 &&
+      Math.hypot(e.x - me.x, e.y - me.y) <= SHOT_RANGE && !wallBetween(me.x, me.y, e.x, e.y));
+    const a = ready ? (onSomeone ? 1 : 0.75) : 0.6;
+    const c = ready ? (onSomeone ? 0xff2a1a : 0xffffff) : 0xb0b0b0;
     g.lineStyle(1, 0x000000, 0.5).strokeCircle(w.x, w.y, 5.5);
     g.lineStyle(1, c, a).strokeCircle(w.x, w.y, 5);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.lineBetween(w.x + dx * 3, w.y + dy * 3, w.x + dx * 8, w.y + dy * 8);
@@ -1458,6 +1494,7 @@
       const off = FX.animate(e, visible ? e.act : 0, time, { listener: vp, isMe: id === S.myId, bite: S.fishBite });
       if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
       drawHeldGun(e, id, visible, dt);
+      drawHeldLamp(e, visible && !hiddenBehind(e, id, vp), time);
 
       // Fal mögé nem látni: a szerver sem küldi, de amíg az utolsó helye megvan, itt is eltűnik.
       const hidden = id !== S.myId && vp.area === 0 && S.alive && visible && S.phase === 'play' &&
