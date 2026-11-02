@@ -708,3 +708,6 @@ body.hunt-mode .hunt-help { display: inline; }
 body.hunt-mode .village-help, body.hunt-mode .jr-will { display: none; }
 body.hunt-mode #journalBtn, body.hunt-mode #tJournal, body.hunt-mode #journal,
 body.hunt-mode #touch .tb[data-k="T"], body.hunt-mode #touch .tb[data-k="G"], body.hunt-mode #invBar { display: none !important; }
+body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó súgósor */
+/* haláljelenet az áldozatnak (killcut.js) */
+#killCut { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; object-fit: contain; background: rgba(0, 0, 0, .75); }

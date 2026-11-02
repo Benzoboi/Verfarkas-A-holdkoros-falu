@@ -502,6 +502,7 @@ function handle(lobby, p, a, ws, msg) {
     case 'will': return onWill(lobby, a, msg);
     case 'shoot': return onShoot(lobby, a, msg);
     case 'fire': if (lobby.phase === 'play' && isHunt(lobby)) fireGun(lobby, a, Number(msg.a)); return;
+    case 'claw': if (lobby.phase === 'play') onClaw(lobby, a, msg); return;
     case 'look': return onLook(lobby, p, a, msg);
     case 'roles': if (isHost) onRoles(lobby, msg); return;
     case 'opts': if (isHost) onOpts(lobby, msg); return;
@@ -2027,6 +2028,22 @@ function onAct(lobby, a, ws, msg) {
     return;
   }
   perform(lobby, a, act);
+}
+
+/**
+ * A farkas egérkattintással támad: ha egy elérhető emberre kattintott, őt kapja el,
+ * különben a legközelebbit (ugyanazok a szabályok, mint az [E]-nél).
+ */
+function onClaw(lobby, a, msg) {
+  if (!GAME(lobby) || !isWolf(lobby, a.pid) || !a.wolfForm || a.hold) return;
+  const hunt = isHunt(lobby);
+  const act = (hunt ? huntActions(lobby, a) : actionsFor(lobby, a)).E;
+  if (!act || !act.id) { if (act) toast(lobby, a.pid, act.label); return; }
+  if (act.id !== (hunt ? 'hkill' : 'attack')) return;
+  const b = msg.target && lobby.g.avatars[msg.target];
+  const ok = b && b.alive && !b.dyingUntil && b.area === a.area && !isWolf(lobby, b.pid) && !!roleOf(lobby, b.pid) && dist(a, b) <= (hunt ? HUNT_KILL_REACH : 22);
+  if (hunt) huntPerform(lobby, a, { id: 'hkill', target: ok ? b.pid : act.target });
+  else perform(lobby, a, Object.assign({}, act, { target: ok ? b.pid : act.target }));
 }
 
 function cancelHold(lobby, a) {

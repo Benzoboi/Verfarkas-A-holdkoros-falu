@@ -1012,8 +1012,10 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(H.Lili.a.wolfForm, 'a farkas átváltozott');
     const ka = MODE._internal.actionsFor(LH, H.Lili.a).E;
     ok(ka && ka.id === 'hkill', 'farkasként a közelben álló falusit megtámadhatja');
-    say(H.Lili, { t: 'act', k: 'E', on: true }); await sleep(80);
-    ok(!H.Ottó.a.alive, 'Ottó meghalt');
+    say(H.Lili, { t: 'claw', target: H.Ottó.id }); await sleep(80);
+    ok(!H.Ottó.a.alive, 'kattintásra a farkas megölte Ottót');
+    const kfx = H.Ottó.ws.all('fx').find(m => m.kind === 'attack');
+    ok(kfx && kfx.v >= 0 && kfx.v <= 2 && !kfx.by, 'halálanimáció jár hozzá, és nem árulja el a farkas nevét');
     ok(MODE._internal.actionsFor(LH, H.Lili.a).E === null || !MODE._internal.actionsFor(LH, H.Lili.a).E.id, 'a farkasnak utána pihennie kell');
     // a vadász ártatlant lő: mindketten meghalnak, a puska leesik
     scatter(H);

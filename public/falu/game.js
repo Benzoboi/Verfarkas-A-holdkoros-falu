@@ -246,6 +246,32 @@
   function armedMe() {
     return !!(S.gun && S.gun.mine && S.gun.drawn && S.alive && !S.dying && S.phase === 'play' && !chatFocused && !UI.modalOpen());
   }
+  /** Farkasalakban vagyok-e (ekkor kattintással támadok). */
+  function wolfMe() {
+    const self = ents.get(S.myId);
+    return !!(self && (self.flags & 1) && S.alive && !S.dying && S.phase === 'play' && !chatFocused && !UI.modalOpen());
+  }
+  const clawReach = () => (S.coins ? WOLF_REACH : 22);
+  /** Kire mutat az egér: élő ember (nem farkas), akinek a teste az egér alatt van. */
+  function preyAt(wx, wy) {
+    let best = null, bd = 1e9;
+    for (const [id, e] of ents) {
+      if (id === S.myId || id.includes(':') || !e.seen || (e.flags & (1 | 2 | 4 | 128))) continue;
+      if (Math.abs(wx - e.x) > 7 || wy < e.y - 18 || wy > e.y + 2) continue;
+      const d = Math.hypot(e.x - me.x, e.y - me.y);
+      if (d < bd) { bd = d; best = { id, e, d }; }
+    }
+    return best;
+  }
+  /** Karomcsapás kattintásra: a kiválasztott áldozatra, ha elérhető; a szerver dönt. */
+  function tryClaw(wx, wy) {
+    const now = performance.now();
+    if (now - (me.lastClaw || 0) < 300) return;
+    me.lastClaw = now;
+    const p = preyAt(wx, wy);
+    sendMsg({ t: 'claw', target: p && p.d <= clawReach() ? p.id : undefined });
+  }
+
   /** Telefonon a célzás segít: ha valaki nagyjából abba az irányba áll, rá céloz. */
   function aimAssist(ang) {
     let best = null, bd = 0.3;
@@ -809,9 +835,10 @@
     this.aimGfx = this.add.graphics().setDepth(DARK_DEPTH_UI);
     this.reachGfx = this.add.graphics().setDepth(0.4);
     this.input.on('pointerdown', p => {
-      if (p.button !== 0 || !armedMe()) return;
+      if (p.button !== 0) return;
       const w = p.positionToCamera(this.cameras.main);
-      tryFire(w.x, w.y);
+      if (armedMe()) tryFire(w.x, w.y);
+      else if (wolfMe()) tryClaw(w.x, w.y);
     });
   }
 
@@ -1240,10 +1267,11 @@
     }
     // A puskával szemközti kézben (vagy jobb kézben); háttal felénk a test takarja.
     const side = { 0: 5, 1: -3, 2: 3, 3: -5 }[e.dir] || 5;
-    const swing = Math.sin(time / (e.moving ? 140 : 420) + e.x * 0.1) * (e.moving ? 0.35 : 0.1);
+    if (e.bobPh == null) e.bobPh = Math.random() * 6.3;
+    const swing = Math.sin(time / (e.moving ? 140 : 420) + e.bobPh) * (e.moving ? 0.35 : 0.1);
     const x = e.sprite.x + side, y = e.sprite.y - 9;
     e.lampSpr.setVisible(true).setPosition(x, y).setRotation(swing).setDepth(e.y + (e.dir === 3 || e.dir === 1 ? -0.4 : 0.6)).setAlpha(e.sprite.alpha);
-    const fl = 0.85 + 0.1 * Math.sin(time / 90 + e.x) + 0.05 * Math.sin(time / 37);
+    const fl = 0.85 + 0.1 * Math.sin(time / 90 + e.bobPh) + 0.05 * Math.sin(time / 37);
     e.lampGlow.setVisible(true).setPosition(x - Math.sin(swing) * 5, y + 5).setScale(0.55 * fl).setAlpha(0.75 * fl);
   }
 
@@ -1251,6 +1279,18 @@
   function drawAim(sc) {
     const g = sc.aimGfx;
     g.clear();
+    if (!touchDevice && wolfMe()) {
+      // Karomjel az egér helyén: piros, ha elérhető áldozaton áll
+      const w = sc.input.activePointer.positionToCamera(sc.cameras.main);
+      const p = preyAt(w.x, w.y), hot = p && p.d <= clawReach();
+      const c = hot ? 0xff2a1a : 0xffffff;
+      g.lineStyle(1.5, 0x000000, 0.45);
+      for (let i = -1; i <= 1; i++) g.lineBetween(w.x - 4 + i * 3 + 0.5, w.y - 5 + 0.5, w.x + 2 + i * 3 + 0.5, w.y + 5 + 0.5);
+      g.lineStyle(1, c, hot ? 1 : 0.75);
+      for (let i = -1; i <= 1; i++) g.lineBetween(w.x - 4 + i * 3, w.y - 5, w.x + 2 + i * 3, w.y + 5);
+      if (hot) g.lineStyle(1, 0xff2a1a, 0.8).strokeEllipse(p.e.x, p.e.y - 1, 14, 6);
+      return;
+    }
     if (!armedMe() || me.aim == null) return;
     const [mx, my] = FX.muzzleOf(me.x, me.y - 7, me.aim);
     const cx = Math.cos(me.aim), cy = Math.sin(me.aim);
@@ -1408,7 +1448,7 @@
         }
         me.dir = dirOfAng(me.aim);
       }
-      this.game.canvas.style.cursor = armed && !touchDevice ? 'none' : '';
+      this.game.canvas.style.cursor = (armed || wolfMe()) && !touchDevice ? 'none' : '';
       const sp = F.SPEED * (wolf ? 1.35 : 1) * (S.needs.spd || 1);
       const ox = me.x, oy = me.y;
       [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
@@ -1493,7 +1533,8 @@
       else if (e.flags & 32) e.sprite.setTint(0xfff0a0);
       else e.sprite.clearTint();
       if (e.flags & 8) e.sprite.x += Math.sin(time / 25) * 0.8;
-      if (ghost) e.sprite.y -= 3 + Math.sin(time / 400 + e.x) * 2;
+      // Lebegés: saját, állandó fázissal (ha a helyzettől függne, járás közben rángatózna).
+      if (ghost) { if (e.bobPh == null) e.bobPh = Math.random() * 6.3; e.sprite.y -= 3 + Math.sin(time / 600 + e.bobPh) * 1.5; }
       // Munka-animáció: szerszám, hajladozás, forgács…
       const off = FX.animate(e, visible ? e.act : 0, time, { listener: vp, isMe: id === S.myId, bite: S.fishBite });
       if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
