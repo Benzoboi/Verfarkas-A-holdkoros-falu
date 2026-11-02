@@ -1092,7 +1092,7 @@ const isHunt = lobby => lobby.settings.variant === 'hunt';
 const HUNT_KILL_REACH = 20;
 const HUNT_KILL_CD = 4000;
 const HUNT_TRANSFORM_MS = 2000;   // ennyi ideig tart az átváltozás (ezalatt látszik, hogy valami történik)
-const SHOT_RANGE = 15 * T;      // ennyire repül a golyó, ha semmibe sem csapódik
+const SHOT_RANGE = 7 * T;       // ennyire repül a golyó, ha semmibe sem csapódik (a kliens célzóvonala is eddig ér)
 const BODY_R = 6;               // ilyen közel kell elmennie a golyónak valaki mellkasához
 const RELOAD_MS = 2500;         // egylövetű puska: minden lövés után ennyi az újratöltés (magától)
 // A golyó átrepül a víz, a kerítés, a sírkő és az alacsony bútorok fölött.

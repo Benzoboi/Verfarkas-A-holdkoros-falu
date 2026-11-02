@@ -17,7 +17,8 @@
   const NIGHT_COLOR = 0x070a1c;
   const NAME_RANGE_NIGHT = 2.6 * T;
   const DARK_DEPTH_UI = 50003;       // a sötétség fölött
-  const WOLF_REACH = 20;             // a szerver HUNT_KILL_REACH-e: ennyire ér el a farkas karma
+  const WOLF_REACH = 20;
+  const SHOT_RANGE = 7 * T;          // a szerver SHOT_RANGE-e: eddig repül a golyó             // a szerver HUNT_KILL_REACH-e: ennyire ér el a farkas karma
 
   const $ = id => document.getElementById(id);
   const SND = window.FALU_SOUND;
@@ -251,7 +252,7 @@
     for (const [id, e] of ents) {
       if (id === S.myId || !e.seen || (e.flags & (2 | 4 | 128))) continue;
       const dx = e.x - me.x, dy = e.y - me.y, d = Math.hypot(dx, dy);
-      if (d < 4 || d > 15 * T) continue;
+      if (d < 4 || d > SHOT_RANGE) continue;
       const a = Math.atan2(dy, dx);
       const da = Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang)));
       if (da < bd) { bd = da; best = a; }
@@ -1219,7 +1220,11 @@
     const cx = Math.cos(me.aim), cy = Math.sin(me.aim);
     const ready = gunReady();
     const color = ready ? 0xff5a4a : 0x9a9a9a;
-    for (let d = 4; d < 64; d += 6) g.fillStyle(color, 0.55 * (1 - d / 64)).fillRect(mx + cx * d - 0.5, my + cy * d - 0.5, 1, 1);
+    // A célzóvonal pontosan a lőtáv végéig ér; a végén kis keresztvonal jelzi, meddig repül a golyó.
+    const len = SHOT_RANGE - 17;
+    for (let d = 4; d < len; d += 5) g.fillStyle(color, 0.6 - 0.35 * d / len).fillRect(mx + cx * d - 0.5, my + cy * d - 0.5, 1, 1);
+    const ex = mx + cx * len, ey = my + cy * len;
+    g.lineStyle(1, color, 0.45).lineBetween(ex - cy * 2.5, ey + cx * 2.5, ex + cy * 2.5, ey - cx * 2.5);
     if (touchDevice) return;
     // Célkereszt az egér helyén: piros, ha töltve; erősebb, ha valakin áll; töltés közben szürke körív.
     const w = sc.input.activePointer.positionToCamera(sc.cameras.main);
