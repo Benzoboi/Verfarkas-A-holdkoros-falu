@@ -43,8 +43,93 @@
       scene.tweens.add({ targets: g, alpha: 0, duration: 500, delay: 150, onComplete: () => g.destroy() });
     }
 
+    /* -------------------------------------------- halálanimációk (vadászat) */
+
+    const corpseHold = {};
+    const corpseHeld = pid => !!pid && corpseHold[pid] > performance.now();
+    /** Vérfoltok a földön: pár másodpercig ott maradnak. */
+    function splat(x, y, n, r) {
+      for (let i = 0; i < n; i++) {
+        const d = scene.add.image(x + rnd(-r, r), y + rnd(-r * 0.5, r * 0.5), 'dot').setTint(i % 2 ? 0x6a0a0a : 0x8a0d0d).setDepth(0.35).setScale(rnd(0.5, 1.4));
+        scene.tweens.add({ targets: d, alpha: 0, delay: 8000 + rnd(0, 3000), duration: 1500, onComplete: () => d.destroy() });
+      }
+    }
+    const blood = (x, y, o) => spray(o.n || 10, x, y, Object.assign({ color: [0x8a0d0d, 0xb01a1a, 0x5e0808], speed: [6, 18], gravity: 10, life: 650 }, o));
+    const later = (ms, fn) => scene.time.delayedCall(ms, fn);
+
+    /**
+     * Ahogy a farkas végez valakivel: v=0 fejleharapás, 1 szétmarcangolás, 2 torokharapás és félredobás.
+     * Az áldozat helyén egy „báb” játssza el (a valódi alakja már eltűnt), utána jön a holttest.
+     */
+    function killAnim(m, mine, c) {
+      const e = c.ents && c.ents.get(m.victim);
+      const key = (e && e.humanKey) || null;
+      const away = m.fx != null ? Math.atan2(m.y - m.fy, m.x - m.fx) : rnd(0, Math.PI * 2);
+      const ax = Math.cos(away), ay = Math.sin(away);
+      const toWolf = away + Math.PI;
+      const dir = Math.abs(Math.cos(toWolf)) > Math.abs(Math.sin(toWolf)) ? (Math.cos(toWolf) < 0 ? 1 : 2) : (Math.sin(toWolf) < 0 ? 3 : 0);
+      const DUR = [1300, 1000, 1150][m.v] || 1100;
+      corpseHold[m.victim] = performance.now() + DUR;
+      const L = c.listener, snd = (n, o) => SND.play(n, Object.assign({ dx: m.x - L.x, dy: m.y - L.y, muffled: m.area !== L.area }, o || {}));
+      if (mine) { scene.cameras.main.shake(450, 0.014); scene.cameras.main.flash(350, 160, 0, 0); }
+      if (!key) { claws(m.x, m.y); blood(m.x, m.y - 8, { n: 18 }); snd('slash'); snd('scream'); return; }
+      const frame = dir * 3;
+      const puppet = scene.add.image(m.x, m.y, key, frame).setOrigin(0.5, 19 / 20).setDepth(m.y);
+      const fall = (delay, push, then) => scene.tweens.add({
+        targets: puppet, x: m.x + ax * push, y: m.y + ay * push * 0.6 + 1, angle: ax >= 0 ? 90 : -90, delay, duration: 240, ease: 'Quad.easeIn',
+        onComplete: () => { snd('thud', { vol: 0.8 }); splat(puppet.x, puppet.y - 3, 10, 7); if (then) then(); }
+      });
+      const done = () => later(DUR, () => puppet.destroy());   // ekkor már a holttest fekszik a helyén
+      snd('growl', { vol: 0.8 });
+      if (m.v === 0) {
+        // Fejleharapás: a fej elrepül, a nyakból vér spriccel, a test összerogy.
+        later(140, () => {
+          snd('clawswipe'); snd('scream', { vol: 0.7 });
+          puppet.setCrop(0, 11, 16, 9);
+          const head = scene.add.image(m.x, m.y, key, frame).setOrigin(0.5, 19 / 20).setCrop(0, 0, 16, 11).setDepth(m.y + 1);
+          const hx = m.x + ax * 16 + rnd(-4, 4), hy = m.y + ay * 8 + 3;
+          scene.tweens.add({ targets: head, x: hx, angle: rnd(400, 720) * (ax >= 0 ? 1 : -1), duration: 650, ease: 'Linear' });
+          scene.tweens.add({ targets: head, y: m.y - 16, duration: 260, ease: 'Quad.easeOut', onComplete: () =>
+            scene.tweens.add({ targets: head, y: hy, duration: 390, ease: 'Bounce.easeOut', onComplete: () => {
+              head.setDepth(hy); splat(hx, hy - 2, 5, 3);
+              scene.tweens.add({ targets: head, alpha: 0, delay: 5500, duration: 900, onComplete: () => head.destroy() });
+            } }) });
+          for (let i = 0; i < 9; i++) later(i * 60, () => blood(m.x, m.y - 10, { n: 4, angle: -Math.PI / 2 + ax * 0.3, spread: 0.5, speed: [10, 26], gravity: 16, life: 700 }));
+          blood(m.x, m.y - 10, { n: 14, angle: away, spread: 0.8, speed: [10, 24] });
+        });
+        fall(560, 2);
+      } else if (m.v === 1) {
+        // Szétmarcangolás: három karomcsapás, minden csapásra vér és rándulás, végül hátralöki.
+        [0, 170, 340].forEach((t, i) => later(t, () => {
+          claws(m.x + (i - 1) * 3, m.y);
+          snd('clawswipe', { vol: 0.85 });
+          blood(m.x, m.y - 8, { n: 10, angle: away + (i - 1) * 0.6, spread: 0.6, speed: [8, 22] });
+          puppet.setTint(0xff6a6a);
+          later(70, () => puppet.clearTint());
+          scene.tweens.add({ targets: puppet, x: m.x + ax * (i + 1) * 1.5, duration: 60, yoyo: true });
+        }));
+        later(380, () => snd('scream'));
+        fall(520, 9);
+      } else {
+        // Torokharapás: megrázza, mint a kutya a rongyot, aztán félredobja.
+        snd('scream');
+        scene.tweens.add({ targets: puppet, angle: { from: -26, to: 26 }, duration: 100, yoyo: true, repeat: 2, ease: 'Sine.easeInOut',
+          onYoyo: () => blood(m.x, m.y - 10, { n: 6, speed: [6, 16] }) });
+        later(80, () => snd('clawswipe', { vol: 0.6 }));
+        scene.tweens.add({ targets: puppet, x: m.x + ax * 2, y: m.y - 2, duration: 300, yoyo: true });
+        later(620, () => {
+          puppet.setAngle(0);
+          scene.tweens.add({ targets: puppet, y: m.y - 9, duration: 140, yoyo: true, ease: 'Quad.easeOut' });
+          blood(m.x, m.y - 8, { n: 14, angle: away, spread: 0.5, speed: [10, 26] });
+        });
+        fall(640, 15);
+      }
+      done();
+    }
+
     const EFFECTS = {
-      attack(m, mine) {
+      attack(m, mine, c) {
+        if (m.v != null) { killAnim(m, mine, c); return []; }
         claws(m.x, m.y);
         spray(16, m.x, m.y - 8, { color: [0x8a0d0d, 0xb01a1a, 0x5e0808], speed: [6, 18], gravity: 8, life: 700 });
         if (mine) {
@@ -762,6 +847,6 @@
       scene.tweens.add({ targets: icon, alpha: 0, delay: 3800, duration: 500, onComplete: () => icon.destroy() });
     }
 
-    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping, localShot, flashes, muzzleOf };
+    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping, localShot, flashes, muzzleOf, corpseHeld };
   };
 })();

@@ -675,7 +675,10 @@
 
   function create() {
     scene = this;
-    if (/[?&]debug=1/.test(location.search)) window.FALU_SCENE = this;   // fejlesztéshez: a jelenet a konzolból
+    if (/[?&]debug=1/.test(location.search)) {   // fejlesztéshez: a jelenet és egy effekt-indító a konzolból
+      window.FALU_SCENE = this;
+      window.FALU_FX_TEST = m => FX && FX.effect(Object.assign({ area }, m), listener(), S.myId, ents);
+    }
     INDOOR_LIGHTS = indoorLights();
     const ts = ART.buildTileset(F);
     this.textures.addCanvas('tiles', ts.canvas);
@@ -689,10 +692,10 @@
     this.textures.addCanvas('light-lantern-me', ART.lightTexture(96, 1));
     // A saját fénykör képként (így lobogtatható); a lámpás széle meleg sárgán dereng.
     this.lightImgs = {};
+    this.textures.addCanvas('light-big', ART.lightTexture(110, 1));   // előbb a textúra, aztán a kép (különben négyzet lesz belőle)
     for (const k of ['light-big', 'light-me', 'light-small', 'light-lantern-me']) this.lightImgs[k] = this.make.image({ key: k, add: false }).setOrigin(0.5);
     this.textures.addCanvas('lantern-glow', ART.lightTexture(96, 1));
     this.lanternGlow = this.add.image(0, 0, 'lantern-glow').setTint(0xffb050).setBlendMode('ADD').setDepth(50001).setVisible(false);
-    this.textures.addCanvas('light-big', ART.lightTexture(110, 1));
     this.textures.addCanvas('light-lamp', ART.lightTexture(52, 0.95));
     this.textures.addCanvas('light-win', ART.lightTexture(26, 0.75));
     this.textures.addCanvas('light-candle', ART.lightTexture(56, 1));
@@ -973,7 +976,7 @@
         const rx = F.GALLOWS_TILE[0] * T + 8 - 12 + 16, top = (F.GALLOWS_TILE[1] + 1) * T - 40 + 13;
         const body = scene.add.image(rx, top, textureFor(p && p.look), 0).setOrigin(0.5, 0.2).setTint(0xc0b4b4)
           .setDepth((F.GALLOWS_TILE[1] + 1) * T - 1);
-        body.area = 0;
+        body.area = 0; body.pid = c.id;
         scene.tweens.add({ targets: body, angle: { from: -5, to: 5 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         scene.corpseLayer.push(body);
         continue;
@@ -981,22 +984,22 @@
       // Amit ránézésre látni: vér (farkas), dér (fagy), sápadtság (éhség).
       const tint = { blood: 0xb0a0a0, frost: 0xbfdcff, pale: 0xd8d0c0, plain: 0xa8a0a8 }[c.look] || 0xb0a0a0;
       const img = scene.add.image(c.x, c.y - 4, textureFor(p && p.look), 0).setAngle(90).setTint(tint).setDepth(c.y - 8);
-      img.area = c.area;
+      img.area = c.area; img.pid = c.id;
       scene.corpseLayer.push(img);
       if (c.look === 'blood') {
         const pool = scene.add.ellipse(c.x + 2, c.y - 1, 14, 5, 0x6a0d0d, 0.6).setDepth(0.25);
-        pool.area = c.area;
+        pool.area = c.area; pool.pid = c.id;
         scene.corpseLayer.push(pool);
       } else if (c.look === 'frost') {
         const frost = scene.add.ellipse(c.x, c.y - 2, 18, 7, 0xe8f4ff, 0.35).setDepth(0.25);
-        frost.area = c.area;
+        frost.area = c.area; frost.pid = c.id;
         scene.corpseLayer.push(frost);
       }
       const CAUSE = { wolf: '🐺', poison: '🧪', starve: '🍖', cold: '🥶', grief: '💔', hunter: '🏹', vote: '🪢' };
       const label = scene.add.text(c.x, c.y - 12, (c.cause && CAUSE[c.cause] ? CAUSE[c.cause] + ' ' : '') + (p ? p.name : ''), {
         fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', color: '#d9c9c9', stroke: '#0a0912', strokeThickness: 2
       }).setOrigin(0.5, 1).setResolution(4).setDepth(100000);
-      label.area = c.area;
+      label.area = c.area; label.pid = c.id;
       scene.corpseLayer.push(label);
     }
   }
@@ -1446,7 +1449,8 @@
     if (S.coins && S.phase === 'play' && (level > 0.5) !== !!S.huntDark) {
       S.huntDark = level > 0.5;
       if (S.huntDark) {
-        toast(S.huntLamp !== false ? '🌙 Leszállt az éj — a lámpásod ég ([F]: eloltani, hogy ne lássanak)' : '🌙 Leszállt az éj — [F]: lámpás');
+        if (myRole() === 'werewolf') toast('🌙 Leszállt az éj — a sötétben észrevétlen maradsz. Figyeld a lámpásokat!');
+        else toast(S.huntLamp !== false ? '🌙 Leszállt az éj — a lámpásod ég ([F]: eloltani, hogy ne lássanak)' : '🌙 Leszállt az éj — [F]: lámpás');
         SND.play('howl', { dx: -180, dy: -120, range: 400 });
       }
       renderHuntHud();
@@ -1521,7 +1525,7 @@
     drawReach(this, time, vp);
 
     // Holttestek, nyomok, csapdák csak a saját területeden
-    for (const o of this.corpseLayer) o.setVisible(o.area === vp.area);
+    for (const o of this.corpseLayer) o.setVisible(o.area === vp.area && !FX.corpseHeld(o.pid));   // a halálanimáció alatt még nem fekszik ott
     for (const o of this.printLayer) o.setVisible(vp.area === 0);
     for (const o of this.trapLayer) o.setVisible(vp.area === 0);
 

@@ -689,8 +689,11 @@
         lobbyMsg = m;
         renderLobby();
         $('abortBtn').hidden = !(isHost() && m.phase !== 'lobby');
-        $('journalBtn').hidden = m.phase === 'lobby';
-        if (m.phase === 'lobby') $('journal').hidden = true;
+        // Vadászatkor nincs napló, végrendelet, evés-ivás (a jelölés oldalfrissítés után is beáll).
+        const hunt = !!(m.settings && m.settings.variant === 'hunt');
+        document.body.classList.toggle('hunt-mode', hunt);
+        $('journalBtn').hidden = m.phase === 'lobby' || hunt;
+        if (m.phase === 'lobby' || hunt) $('journal').hidden = true;
         $('overHost').hidden = !isHost();
       },
       onRoster() { renderLobby(); renderVotes(); },

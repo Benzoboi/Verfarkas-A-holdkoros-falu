@@ -706,3 +706,5 @@ body.touch #huntInv .hh-cap { font-size: .7rem; max-width: 150px; }
 .hunt-help { display: none; }
 body.hunt-mode .hunt-help { display: inline; }
 body.hunt-mode .village-help, body.hunt-mode .jr-will { display: none; }
+body.hunt-mode #journalBtn, body.hunt-mode #tJournal, body.hunt-mode #journal,
+body.hunt-mode #touch .tb[data-k="T"], body.hunt-mode #touch .tb[data-k="G"], body.hunt-mode #invBar { display: none !important; }

@@ -1351,7 +1351,8 @@ function huntPerform(lobby, a, act) {
     const b = g.avatars[act.target];
     if (!isWolf(lobby, me) || !a.wolfForm || !b || !b.alive || b.area !== a.area || dist(a, b) > HUNT_KILL_REACH + 4 || (h.cd[me] || 0) > t) return;
     h.cd[me] = t + HUNT_KILL_CD;
-    fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid });
+    // v: melyik halálanimáció (fejleharapás, szétmarcangolás, torokharapás) — mindenkinél ugyanaz.
+    fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid, v: Math.floor(Math.random() * 3), fx: Math.round(a.x), fy: Math.round(a.y) });
     noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
     note(lobby, '🐺 ' + nameOf(lobby, me) + ' (vérfarkas) megölte ' + nameOf(lobby, b.pid) + ' (' + roleLabel(roleOf(lobby, b.pid)) + ')' + ' ' + WD(lobby).placeName(b.x, b.y) + '.');
     die(lobby, b.pid, 'wolf');
