@@ -278,16 +278,19 @@ function auth(body) {
 /* --------------------------------------------------------------- fiókok */
 
 const SECURE_COOKIE = /^https:/.test(PUBLIC_URL);
-function setSession(res, token) {
+// https-en (pl. Cloudflare alagút mögött) a süti Secure; a helyi hálón (http) enélkül is be lehet lépni.
+const viaHttps = req => SECURE_COOKIE || String((req && req.headers['x-forwarded-proto']) || '').split(',')[0].trim() === 'https';
+function setSession(res, token, req) {
   const v = token ? encodeURIComponent(token) : '';
   const age = token ? 30 * 86400 : 0;
-  res.setHeader('Set-Cookie', ACC.COOKIE + '=' + v + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (SECURE_COOKIE ? '; Secure' : ''));
+  res.setHeader('Set-Cookie', ACC.COOKIE + '=' + v + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (viaHttps(req) ? '; Secure' : ''));
 }
 const userOf = req => ACC.fromToken(accounts.cookieOf(req, ACC.COOKIE));
 
 // Belépési kísérletek korlátja IP-nként (10 hibás próba után 5 perc szünet).
 const loginFails = new Map();
-const ipOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// A játékos IP-je: Cloudflare mögött a CF-Connecting-IP (azt a látogató nem hamisíthatja).
+const ipOf = req => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '').split(',')[0].trim();
 function throttled(req) {
   const f = loginFails.get(ipOf(req));
   return f && f.n >= 10 && f.until > now();
@@ -326,19 +329,19 @@ function handleAccountApi(pathname, body, req, res) {
     if (regLimited(req)) return sendJson(res, 429, { error: 'Innen most túl sok fiók készült. Próbáld később!' });
     const r = ACC.register(body.name, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
-    setSession(res, r.token);
+    setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
   }
   if (pathname === '/api/login') {
     if (throttled(req)) return sendJson(res, 429, { error: 'Túl sok próbálkozás. Várj pár percet!' });
     const r = ACC.login(body.name, body.pass);
     if (r.error) { failed(req); return sendJson(res, 401, { error: r.error }); }
-    setSession(res, r.token);
+    setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
   }
   if (pathname === '/api/logout') {
     ACC.logout(accounts.cookieOf(req, ACC.COOKIE));
-    setSession(res, null);
+    setSession(res, null, req);
     return sendJson(res, 200, { ok: true });
   }
   const user = userOf(req);
@@ -347,13 +350,13 @@ function handleAccountApi(pathname, body, req, res) {
   if (pathname === '/api/password') {
     const r = ACC.changePassword(user.id, body.old, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
-    setSession(res, r.token);
+    setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
   }
   if (pathname === '/api/delete') {
     const r = ACC.deleteAccount(user.id, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
-    setSession(res, null);
+    setSession(res, null, req);
     return sendJson(res, 200, { ok: true });
   }
   if (pathname === '/api/buy') {
