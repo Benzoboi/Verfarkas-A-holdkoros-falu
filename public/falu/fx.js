@@ -278,6 +278,45 @@
         spray(10, m.x, m.y, { key: 'puff', color: [0x8a8296, 0x6e6679], speed: [4, 12], grow: 2, scale: 0.4, life: 1000, alpha: 0.7 });
         return ['creak', 'thud'];
       },
+      // Nyílvessző: röppen a célig, becsapódáskor por vagy vér.
+      arrow(m, mine, c) {
+        const g = scene.add.graphics().setDepth(DARK_DEPTH + 2);
+        const o = { k: 0 }, len = Math.hypot(m.tx - m.x, m.ty - m.y), ux = (m.tx - m.x) / (len || 1), uy = (m.ty - m.y) / (len || 1);
+        scene.tweens.add({ targets: o, k: 1, duration: Math.max(80, len * 2.2), ease: 'Linear',
+          onUpdate: () => { const hx = m.x + (m.tx - m.x) * o.k, hy = m.y + (m.ty - m.y) * o.k; g.clear(); g.lineStyle(1, 0x8a5a2a, 1).lineBetween(hx - ux * 7, hy - uy * 7, hx, hy); g.fillStyle(0xd8d8e0, 1).fillRect(hx - 0.5, hy - 0.5, 1.5, 1.5); },
+          onComplete: () => {
+            g.destroy();
+            if (m.hitKind === 'body') blood(m.tx, m.ty, { n: 8, angle: Math.atan2(uy, ux), spread: 0.8, speed: [4, 12] });
+            else {
+              spray(4, m.tx, m.ty, { key: 'puff', color: 0x9a8a78, speed: [2, 6], grow: 1.5, scale: 0.3, life: 500, alpha: 0.6 });
+              const stuck = scene.add.graphics().setDepth(m.ty + 7);
+              stuck.lineStyle(1, 0x8a5a2a, 1).lineBetween(m.tx - ux * 6, m.ty - uy * 6, m.tx, m.ty);
+              scene.tweens.add({ targets: stuck, alpha: 0, delay: 6000, duration: 1000, onComplete: () => stuck.destroy() });
+            }
+            SND.play('thud', { dx: m.tx - c.listener.x, dy: m.ty - c.listener.y, vol: 0.6 });
+          } });
+        return ['whoosh'];
+      },
+      // Késszúrás a farkasba: fehér villanás, vér, a farkas felüvölt.
+      stab(m) {
+        const g = scene.add.graphics().setDepth(DARK_DEPTH + 2);
+        g.lineStyle(2, 0xffffff, 1).lineBetween(m.x - 6, m.y - 14, m.x + 6, m.y - 4);
+        scene.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
+        blood(m.x, m.y - 8, { n: 14 });
+        splat(m.x, m.y - 2, 5, 4);
+        return ['slash', 'growl'];
+      },
+      // Szerencsetalizmán: aranyzöld pajzs villan (ha megvéd), vagy szilánkokra törik.
+      talisman(m) {
+        if (m.ok) {
+          ring(m.x, m.y - 8, 0x9af07a, 26, 600, DARK_DEPTH + 3);
+          ring(m.x, m.y - 8, 0xfff2a0, 18, 500, DARK_DEPTH + 3);
+          spray(16, m.x, m.y - 8, { color: [0x9af07a, 0xfff2a0, 0xffffff], speed: [10, 24], life: 700, blend: 'ADD', depth: DARK_DEPTH + 3 });
+          return ['chime', 'slash'];
+        }
+        spray(10, m.x, m.y - 8, { color: [0x6aa04a, 0x3a6a2a], speed: [6, 14], gravity: 8, life: 600 });
+        return ['snap'];
+      },
       // Emote: a karakter mozdulatát a game.js játssza le (e.emote), itt csak az ikonok és a hang.
       emote(m, mine, c) {
         const E = window.FALU_EMOTE, e = c.ents && c.ents.get(m.id);

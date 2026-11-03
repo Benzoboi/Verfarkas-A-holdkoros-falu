@@ -662,6 +662,10 @@ module.exports = { lobbies, MODES, viewFor, makeLobby: newLobby, addPlayer, hand
 
 if (require.main !== module) return;
 
+// Egy szoba hibája ne vigye le az egész szervert (a többi játék fusson tovább): naplózzuk, és megyünk tovább.
+process.on('uncaughtException', e => console.error('[hiba] ' + new Date().toISOString() + ' ' + (e && e.stack || e)));
+process.on('unhandledRejection', e => console.error('[hiba] ' + new Date().toISOString() + ' ' + (e && e.stack || e)));
+
 /* ------------------------------------------------------------------ mentés */
 
 // A szobák lemezre kerülnek, így egy újraindítás után a játékok ott folytatódnak, ahol abbamaradtak.

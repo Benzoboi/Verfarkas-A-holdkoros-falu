@@ -745,3 +745,22 @@ body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó
 .bot-tag { font-size: .7rem; padding: 0 5px; border-radius: 4px; background: #3a4a6a; color: #c8d8ff; }
 .lp-bots { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .lp-bots small { flex-basis: 100%; font-size: .72rem; }
+
+/* vadászat: vásár a kör érméiből */
+#gearShop { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 56; width: min(440px, 96vw); padding: 10px;
+  background: rgba(14, 10, 24, .96); border: 2px solid #c9a23a; border-radius: 8px; box-shadow: 0 0 0 2px #000, 0 16px 40px rgba(0,0,0,.6);
+  display: flex; flex-direction: column; gap: 6px; }
+#gearShop[hidden] { display: none; }
+#gearShop header { display: flex; justify-content: space-between; color: var(--gold, #f3d58e); font-family: var(--font-display, serif); }
+#gearShop .gs-coins { color: #ffe08a; font-weight: 800; }
+.gs-item { display: grid; grid-template-columns: 30px 1fr auto 18px; align-items: center; gap: 8px; text-align: left; padding: 8px; border-radius: 6px; }
+.gs-item .ic { width: 26px; height: 26px; }
+.gs-item b { display: block; }
+.gs-item small { display: block; font-size: .72rem; color: var(--muted, #a99); line-height: 1.25; }
+.gs-item em { font-style: normal; font-weight: 800; color: #ffe08a; white-space: nowrap; }
+.gs-item kbd { font-size: .7rem; opacity: .6; }
+.gs-item.off { opacity: .45; }
+#gearShop p { margin: 0; font-size: .72rem; color: var(--muted, #a99); text-align: center; }
+.hh-slot .cnt { position: absolute; right: 3px; bottom: 1px; font-size: .7rem; font-weight: 800; color: #fff; text-shadow: 0 1px 0 #000; }
+.hh-slot.lucky { box-shadow: 0 0 10px rgba(120, 230, 120, .45); }
+.hh-slot.shop { border-color: #c9a23a; }

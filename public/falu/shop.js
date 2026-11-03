@@ -92,6 +92,19 @@
 
   const DEFAULT_LOOK = { skin: 0, hair: 0, style: 0, tunic: 0, hat: 0, extra: 0, shirt: 0, pants: 0, shoes: 0, pet: 0, fur: 0, pv: 0, pacc: 0, kfx: 0, dfx: 0, trail: 0 };
 
+  /* --------------------------------- vadászat: felszerelés a kör érméiből */
+
+  // A körben felszedett érméből vehető (V / Vásár gomb); amit elköltesz, azt nem viszed haza aranynak.
+  // qty: egy vásárlás mennyi, cap: egyszerre legfeljebb ennyi lehet nálad.
+  const GEAR = [
+    { key: 'talisman', price: 5, qty: 1, cap: 1, name: 'Szerencsetalizmán', icon: 'clover',
+      desc: '40% eséllyel visszaveri a farkas támadását: ő megtántorodik, te elugrasz. Ha rád támadnak, elhasználódik.' },
+    { key: 'knife', price: 6, qty: 1, cap: 1, name: 'Kis kés', icon: 'knife',
+      desc: 'Ha a farkas (farkasalakban) melletted van: E — beledöfsz. 3 mp-re megbénul, utána lassabb; két szúrás megöli.' },
+    { key: 'arrow', price: 8, qty: 2, cap: 4, name: 'Íj (2 nyíl)', icon: 'bow',
+      desc: 'Q: elő az íjat, célozz, lőj (5 kocka). Farkasalakban egy nyíl megöli; embert csak megtántorít.' }
+  ];
+
   /* ----------------------------------------------------- tojások (Bori néni) */
 
   // Ritkaság szerint csoportosított kisállatok; a tojás előbb ritkaságot sorsol, aztán azon belül állatot.
@@ -207,5 +220,5 @@
 
   return { SLOTS, SLOT_NAMES, SLOT_EMOJI, ITEMS, ALWAYS_FREE, PRIVATE, DEFAULT_LOOK, REWARDS, TIERS, VARIANTS, EGGS, LOYALTY,
            cleanLook, wearable, lookAllowed, publicLook, randomFreeLook, itemOf, rollEgg, tierOf, variantId, loyaltyOf, cleanPetName,
-           xpToReach, levelOf, xpFor, levelReward };
+           xpToReach, levelOf, xpFor, levelReward, GEAR };
 });

@@ -88,11 +88,13 @@ class FakeWS extends EventEmitter {
   a.x = coin.x; a.y = coin.y; a.area = 0; a.wolfForm = false;
   G.roles[host.id] = 'gunner';
   await sleep(400);
-  ok(srv.ACC.byId(host.uid).gold === before + SHOP.REWARDS.coin, 'a felszedett érme azonnal aranyként jóváíródik');
+  const got = G.hunt.got[host.id] || 0;
+  ok(got >= 1 && srv.ACC.byId(host.uid).gold === before, 'a felszedett érme a kör érméje lesz (még nem arany)');
   lobby.g.clock.end = Date.now(); await sleep(150);
   const rew = sockets[host.id].last('reward');
   ok(G.result && rew && rew.total >= SHOP.REWARDS.play + SHOP.REWARDS.win, 'a játék végén jutalom: részvétel + győzelem (+ túlélés)');
-  ok(srv.ACC.byId(host.uid).gold === before + SHOP.REWARDS.coin + rew.total && rew.gold === srv.ACC.byId(host.uid).gold, 'a jutalom a fiók aranyához adódik');
+  ok(rew.lines.some(l => /érme beváltva/.test(l[0]) && l[1] === got * SHOP.REWARDS.coin), 'a kör végén a megmaradt érmék arannyá válnak');
+  ok(srv.ACC.byId(host.uid).gold === before + rew.total && rew.gold === srv.ACC.byId(host.uid).gold, 'a jutalom a fiók aranyához adódik');
   ok(srv.ACC.byId(host.uid).games === 1, 'a játékok száma nő');
 
   // Tojás, színváltozat, kisállat neve és hűsége
@@ -189,7 +191,55 @@ class FakeWS extends EventEmitter {
     ok((await call('/api/delete', { pass: 'ujjelszo1' }, pw.cookie)).code === 200 && !ACC.byId(uid), 'a fiók törölhető');
   }
 
-  // Botok a vadászatban
+  // Vadászat: felszerelés a kör érméiből (talizmán, kés, íj)
+  {
+    const r = await call('/api/register', { name: 'Vasarlo', pass: 'jelszo1' });
+    const rm = await call('/api/create', { mode: 'falu' }, r.cookie);
+    const L = srv.lobbies.get(rm.body.code), hp = L.players[0], w = new FakeWS();
+    MODE.connect(L, hp, w);
+    const s4 = m => w.emit('message', JSON.stringify(m));
+    s4({ t: 'opts', variant: 'hunt', huntSec: 120 });
+    for (let i = 0; i < 3; i++) s4({ t: 'bot', op: 'add' });
+    s4({ t: 'start' });
+    const G = L.g.game, h = G.hunt, I = MODE._internal;
+    const [b1, b2, b3] = L.players.filter(p => p.bot);
+    for (const p of L.players) { G.roles[p.id] = p === b1 ? 'werewolf' : p === b2 ? 'gunner' : 'villager'; L.g.avatars[p.id].bot = { think: Infinity, path: null, goal: null }; }
+    h.gunOwner = b2.id;
+    const me = L.g.avatars[hp.id], wolf = L.g.avatars[b1.id];
+    s4({ t: 'gearBuy', i: 0 });
+    ok(!me.gear.talisman && /érme kell/.test(w.last('toast').text), 'érme nélkül nem lehet vásárolni');
+    h.got[hp.id] = 30;
+    s4({ t: 'gearBuy', i: 0 }); s4({ t: 'gearBuy', i: 1 }); s4({ t: 'gearBuy', i: 2 });
+    ok(me.gear.talisman === 1 && me.gear.knife === 1 && me.gear.arrow === 2 && w.last('coins').mine === 30 - 5 - 6 - 8, 'talizmán, kés, íj megvéve a kör érméiből');
+    s4({ t: 'gearBuy', i: 0 });
+    ok(me.gear.talisman === 1 && /elfér/.test(w.last('toast').text), 'egyszerre egy talizmán lehet nálad');
+    // talizmán: kétszer is próbál a farkas (Math.random rögzítve: először megvéd)
+    const rnd = Math.random; Math.random = () => 0.1;
+    wolf.wolfForm = true; wolf.x = me.x + 10; wolf.y = me.y; wolf.area = me.area = 0; h.cd = {};
+    I.perform(L, wolf, { id: 'hkill', target: hp.id });
+    Math.random = rnd;
+    ok(me.alive && !me.gear.talisman && wolf.stunUntil > Date.now(), 'a talizmán megvédett, a farkas megtántorodott');
+    // kés: két szúrás megöli
+    wolf.stunUntil = 0; wolf.x = me.x + 12; wolf.y = me.y;
+    const ka = I.actionsFor(L, me).E;
+    ok(ka && ka.id === 'stab', 'a farkas mellett E: szúrás a késsel');
+    I.perform(L, me, ka);
+    ok(wolf.alive && wolf.stunUntil > Date.now() && wolf.slowUntil > Date.now() && !me.gear.knife, 'az első szúrás megbénítja és lelassítja');
+    // íj: emberre csak megtántorít, farkasalakra halálos
+    const vil = L.g.avatars[b3.id];
+    vil.x = me.x + 30; vil.y = me.y; vil.area = 0; wolf.x = me.x; wolf.y = me.y + 200; wolf.stunUntil = 0;
+    s4({ t: 'key', k: 'Q' });
+    ok(me.bowDrawn, 'Q: elő az íjat');
+    s4({ t: 'fire', a: 0 });
+    ok(vil.alive && vil.stunUntil > Date.now() && me.gear.arrow === 1, 'emberbe lőtt nyíl csak megtántorít');
+    me.bowReady = 0; vil.y = me.y + 200; wolf.x = me.x + 30; wolf.y = me.y;
+    s4({ t: 'fire', a: 0 });
+    ok(!wolf.alive && G.result && h.wolfShotBy === hp.id, 'farkasalakba lőtt nyíl megöli — a falu nyert');
+    const rw = w.last('reward');
+    ok(rw && rw.lines.some(l => /Lelőtted/.test(l[0])) && rw.lines.some(l => /érme beváltva/.test(l[0]) && l[1] === 11 * SHOP.REWARDS.coin), 'jutalom a farkasért, és csak a meg nem költött érme vált arannyá');
+  }
+
+    // Botok a vadászatban
   {
     const r = await call('/api/register', { name: 'Botgazda', pass: 'jelszo1' });
     const rm = await call('/api/create', { mode: 'falu' }, r.cookie);

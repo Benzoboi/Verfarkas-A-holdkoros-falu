@@ -86,6 +86,9 @@ A 2D falu (`/falu/`) **fiókkal** játszható: regisztráció és belépés utá
   szintlépéskor arany jár. A nap első győzelméért +100 arany.
 - **Profil és Dicsőségfal:** részletes statisztika (győzelmek, farkasként nyert, áldozatok, lelőtt farkasok,
   túlélések, érmék, leghosszabb sorozat); ranglisták a fogadó Dicsőségfalánál. Kattints egy játékosra a profiljáért.
+- **Felszerelés a vadászaton** (V vagy a Vásár gomb, a kör érméiből): szerencsetalizmán (5 érme, 40% eséllyel
+  visszaveri a farkast), kis kés (6 érme, két szúrás megöli a farkast), íj 2 nyíllal (8 érme, farkasalakot megöl,
+  embert csak megtántorít). Amit elköltesz, azt a kör végén nem kapod meg aranyként.
 - **Botok** (csak vadászatban): ha kevesen vagytok, a szobagazda botokat tehet be; a zárt játék 3 fő alatt,
   a párosító 30 mp várakozás után magától feltölti velük. A botok aranyat gyűjtenek, menekülnek, a puskás lő,
   a farkas-bot elvegyül, aztán lecsap.
