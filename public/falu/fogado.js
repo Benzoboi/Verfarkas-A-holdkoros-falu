@@ -101,67 +101,177 @@
   /* ============================================================ fogadó */
 
   /*
-   * A fogadó egy kis hegyi falu esténként: fenyves, sziklák, patak fahíddal, tábortűz a téren,
-   * Bendegúz boltja, Bori néni háza karámmal, Szilárd szabóműhelye, a csapatok hirdetőtáblája,
-   * és délen a kapu, amin át játszani indulsz. (34×22 csempe — a szerver hub.js-e is ennyivel számol.)
+   * A fogadó: a Holdkóros tábor — erdei tisztás esténként, házak nélkül. Középen nagy tábortűz
+   * farönkpadokkal és fényfüzérrel; Bendegúz árusszekere, Bori néni állatos kordéja a karámmal,
+   * Szilárd szabósátra, vadászsátrak, kőkör a Dicsőségfal körül, tó stéggel, és délen a fáklyás
+   * ösvény, amin át játszani indulsz. (34×22 csempe — a szerver hub.js-e is ennyivel számol.)
    */
   const HW = 34, HH = 22;
   const GRID = Array.from({ length: HH }, () => Array(HW).fill('.'));
   const tileAt = (x, y) => (x < 0 || y < 0 || x >= HW || y >= HH ? 'T' : GRID[y][x]);
   const HOMES = [];
-  (function buildVillage() {
+  // A tábor építményei (rajzolt képek): hol állnak, és mekkora helyet foglalnak el (ezeken nem lehet átmenni).
+  const CAMP = [
+    { key: 'wagon', x: 6.5 * T, y: 7 * T, block: [4 * T + 2, 4 * T + 12, 9 * T - 2, 7 * T - 2] },
+    { key: 'petcart', x: 21.5 * T, y: 7 * T, block: [19 * T + 6, 5 * T + 4, 24 * T - 4, 7 * T - 2] },
+    { key: 'tailor', x: 6.5 * T, y: 17 * T, block: [4 * T, 14 * T, 9 * T, 17 * T - 2] },
+    { key: 'tentA', x: 12.5 * T, y: 5 * T, block: [11.6 * T, 4 * T, 13.4 * T, 5 * T - 1] },
+    { key: 'tentB', x: 23 * T, y: 17.5 * T, block: [22 * T, 16.5 * T, 24 * T, 17.5 * T - 1] },
+    { key: 'tentA', x: 12 * T, y: 19.5 * T, block: [11 * T, 18.5 * T, 13 * T, 19.5 * T - 1] },
+    { key: 'crates', x: 10 * T, y: 7 * T, block: [9.3 * T, 6.3 * T, 10.7 * T, 7 * T - 1] },
+    { key: 'barrels', x: 3.4 * T, y: 7 * T, block: [2.8 * T, 6.4 * T, 4 * T, 7 * T - 1] },
+    { key: 'rack', x: 10 * T, y: 16.8 * T, block: [9.4 * T, 16.2 * T, 10.6 * T, 16.8 * T - 1] }
+  ];
+  // farönkpadok a tűz körül (képpontban: közép, alsó él)
+  const LOGS = [[13.6, 10.7, 0], [18.4, 10.7, 0], [13.6, 12.6, 0], [18.4, 12.6, 0], [16, 9.2, 1], [16, 14.1, 1]].map(([x, y, h]) => [x * T, y * T, h]);
+  // Fáklyák az indulás ösvényén és a tűz körül, fényfüzér-oszlopok a tér sarkain.
+  const TORCHES = [[15 * T + 4, 20 * T + 4], [18 * T + 12, 20 * T + 4], [14 * T + 2, 15 * T + 4], [19 * T + 14, 15 * T + 4]];
+  const POLES = [[12 * T + 8, 7 * T + 10], [20 * T + 8, 7 * T + 10], [20 * T + 8, 14 * T + 14], [12 * T + 8, 14 * T + 14]];
+  (function buildCamp() {
     const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < HW && y < HH) GRID[y][x] = c; };
     const hline = (x0, x1, y, c) => { for (let x = x0; x <= x1; x++) set(x, y, c); };
     const vline = (x, y0, y1, c) => { for (let y = y0; y <= y1; y++) set(x, y, c); };
-    let seed = 7;
+    let seed = 11;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    // erdőszél körben, fönt sziklás hegyoldal
-    for (let x = 0; x < HW; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, HH - 1, 'T'); if (rnd() < 0.6) set(x, 2, 'T'); if (rnd() < 0.5) set(x, HH - 2, 'T'); }
-    for (let y = 0; y < HH; y++) { set(0, y, 'T'); set(1, y, 'T'); set(HW - 1, y, 'T'); if (rnd() < 0.55) set(HW - 2, y, 'T'); if (rnd() < 0.5) set(2, y, 'T'); }
-    // patak fentről a tóig, fahíd az ösvényen
+    // sűrű erdő körben
+    for (let x = 0; x < HW; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, HH - 1, 'T'); if (rnd() < 0.7) set(x, 2, 'T'); if (rnd() < 0.5) set(x, HH - 2, 'T'); }
+    for (let y = 0; y < HH; y++) { set(0, y, 'T'); set(1, y, 'T'); set(HW - 1, y, 'T'); if (rnd() < 0.6) set(HW - 2, y, 'T'); if (rnd() < 0.55) set(2, y, 'T'); }
+    // patak fentről a tóig, a tó a délkeleti sarokban, stéggel
     for (let y = 2; y <= 13; y++) { set(30, y, '~'); if (y > 6) set(31, y, '~'); }
-    for (let y = 14; y <= 18; y++) for (let x = 27; x <= 32; x++) { const nx = (x - 29.6) / 2.8, ny = (y - 16.2) / 1.9; if (nx * nx + ny * ny <= 1) set(x, y, '~'); }
-    // házak: tető (2 sor), fal ablakokkal és ajtóval
-    const house = (x, y, style) => {
-      hline(x, x + 4, y, 'R'); hline(x, x + 4, y + 1, 'R');
-      hline(x, x + 4, y + 2, 'H'); set(x + 1, y + 2, 'O'); set(x + 3, y + 2, 'O'); set(x + 2, y + 2, 'D');
-      HOMES.push({ door: { x: x + 2, y: y + 2 }, windows: [{ x: x + 1, y: y + 2 }, { x: x + 3, y: y + 2 }], style, kind: 'house' });
-    };
-    house(4, 4, { roof: 2, wall: 2, door: 1, shut: 0, pastel: 0, chim: 1 });     // Bendegúz boltja
-    house(20, 4, { roof: 1, wall: 4, door: 4, shut: 1, pastel: 1, chim: -1 });   // Bori néni háza
-    house(4, 14, { roof: 3, wall: 1, door: 3, shut: 2, pastel: 2, chim: 1 });    // Szilárd szabósága
-    // karám Bori néni háza mellett (kisállatok kószálnak benne)
+    for (let y = 13; y <= 19; y++) for (let x = 25; x <= 32; x++) { const nx = (x - 28.8) / 3.4, ny = (y - 16.3) / 2.6; if (nx * nx + ny * ny <= 1) set(x, y, '~'); }
+    hline(24, 26, 16, '#');
+    // a tűzrakóhely: kerek, kitaposott tisztás, középen a tűz, körben farönkpadok
+    const FX = 16, FY = 11;
+    for (let y = FY - 4; y <= FY + 4; y++) for (let x = FX - 5; x <= FX + 5; x++) { const d = Math.hypot((x - FX) / 1.3, y - FY); if (d <= 3.3) set(x, y, ':'); }
+    set(FX, FY, '0');
+    // a farönkpadok rajzolt képek (a földes tisztáson, nem fűcsempén)
+    set(20, 11, 'N');
+    // kitaposott kör a Dicsőségfal körül (az állókövek a jelenetben állnak)
+    for (let y = 12; y <= 14; y++) for (let x = 8; x <= 12; x++) if (Math.hypot((x - 10) / 1.4, y - 13) <= 1.3) set(x, y, ':');
+    // a karám Bori néni kordéja mellett (kisállatok kószálnak benne)
     for (let x = 25; x <= 29; x++) { set(x, 3, 'F'); set(x, 7, 'F'); }
     for (let y = 3; y <= 7; y++) { set(25, y, 'F'); set(29, y, 'F'); }
     for (let y = 4; y <= 6; y++) for (let x = 26; x <= 28; x++) set(x, y, 'y');
-    // a tér: macskakő, középen tábortűz, körben farönkpadok, sarkokban lámpás, szélén a hirdetőtábla
-    for (let y = 9; y <= 14; y++) hline(13, 20, y, '=');
-    set(16, 11, '0');
-    for (const [x, y] of [[15, 10], [18, 10], [14, 12], [19, 12], [16, 13], [17, 13]]) set(x, y, ';');
-    for (const [x, y] of [[13, 9], [20, 9], [13, 14], [20, 14]]) set(x, y, 'L');
-    set(20, 11, 'N');
-    // a Dicsőségfal talapzata a tér nyugati szélén
-    for (let y = 12; y <= 14; y++) hline(9, 11, y, '=');
-    // ösvények
-    vline(6, 7, 11, ':'); hline(6, 12, 11, ':');
-    vline(22, 7, 11, ':'); hline(21, 29, 11, ':'); set(30, 11, '#'); set(31, 11, '#'); set(32, 11, ':');
-    vline(6, 17, 18, ':'); hline(6, 15, 18, ':');
+    // ösvények: a tűztől a szekérhez, a kordéhoz, a sátorhoz, a tóhoz és délre, az indulás felé
+    hline(5, 11, 8, ':'); vline(11, 8, 9, ':');
+    hline(21, 24, 8, ':'); vline(21, 8, 9, ':'); hline(21, 29, 11, ':'); set(30, 11, '#'); set(31, 11, '#'); set(32, 11, ':');
+    vline(7, 17, 18, ':'); hline(7, 13, 18, ':'); vline(13, 14, 18, ':');
+    hline(21, 23, 15, ':'); vline(23, 15, 16, ':');
     for (const x of [16, 17]) vline(x, 15, HH - 1, ':');
-    // kapu (két lámpás) délen
-    set(15, 20, 'L'); set(18, 20, 'L');
-    for (const [x, y] of [[6, 9], [22, 9], [11, 18], [26, 11]]) set(x, y, 'L');
-    // szórt fenyők, bokrok, virágok — utaktól, házaktól távol
-    const free = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = tileAt(x + dx, y + dy); if (c !== '.' && c !== 'T' && c !== ',') return false; } return true; };
+    // szórt fenyők, bokrok, virágok, páfrány — az utaktól, építményektől távol
+    const inCamp = (x, y) => CAMP.some(c => x * T + 8 > c.block[0] - 10 && x * T + 8 < c.block[2] + 10 && y * T + 8 > c.block[1] - 12 && y * T + 8 < c.block[3] + 8);
+    const free = (x, y) => { if (inCamp(x, y)) return false; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = tileAt(x + dx, y + dy); if (c !== '.' && c !== 'T' && c !== ',') return false; } return true; };
     for (let y = 3; y < HH - 2; y++) for (let x = 3; x < HW - 3; x++) {
       if (GRID[y][x] !== '.') continue;
       const r = rnd();
-      if (free(x, y) && r < 0.09) set(x, y, 'T');
-      else if (free(x, y) && r < 0.13) set(x, y, 'B');
-      else if (r < 0.2) set(x, y, ',');
+      if (free(x, y) && r < 0.08) set(x, y, 'T');
+      else if (free(x, y) && r < 0.12) set(x, y, 'B');
+      else if (r < 0.22 && !inCamp(x, y)) set(x, y, ',');
     }
   })();
   const WALK = new Set(['.', ',', ':', '=', '#', 'y']);
   const MONUMENT = { x: 10 * T + 8, y: 13 * T + 10 };
+  /* ------------------------------------------- a tábor rajzai (pixel-art) */
+
+  function campTextures() {
+    const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+      const r = (x, y, ww, hh, col) => { g.fillStyle = col; g.fillRect(x, y, ww, hh); };
+      fn(r, g); return c; };
+    const shadow = (r, w, h) => { for (let x = 4; x < w - 4; x++) r(x, h - 3, 1, 3, 'rgba(0,0,0,0.28)'); };
+    const wheel = (r, cx, cy, R) => {
+      for (let a = 0; a < 64; a++) { const t = a / 64 * Math.PI * 2; r(Math.round(cx + Math.cos(t) * R), Math.round(cy + Math.sin(t) * R), 1, 1, '#2a1a0c'); r(Math.round(cx + Math.cos(t) * (R - 1)), Math.round(cy + Math.sin(t) * (R - 1)), 1, 1, '#6a4422'); }
+      for (let k = 0; k < 6; k++) { const t = k / 6 * Math.PI; for (let d = -R + 2; d <= R - 2; d++) r(Math.round(cx + Math.cos(t) * d), Math.round(cy + Math.sin(t) * d), 1, 1, '#5a3a1e'); }
+      r(cx - 1, cy - 1, 3, 3, '#2a1a0c');
+    };
+    // Bendegúz árusszekere: piros-krém csíkos ponyva, oldalt kinyitott pult árukkal, elöl lámpás
+    const wagon = mk(64, 52, (r) => {
+      shadow(r, 64, 52);
+      for (let x = 6; x <= 56; x++) {
+        const top = 6 + Math.round(Math.pow((x - 31) / 25, 2) * 12);
+        const stripe = Math.floor((x - 6) / 6) % 2 ? '#b8402e' : '#efe2c4';
+        r(x, top, 1, 28 - top, stripe);
+        r(x, top, 1, 1, '#2a1a10');
+        if (x > 8 && x < 54) r(x, top + 1, 1, 1, x % 6 === 0 ? '#ffffff' : stripe);
+      }
+      r(6, 18, 1, 10, '#2a1a10'); r(56, 18, 1, 10, '#2a1a10');
+      r(4, 28, 56, 12, '#8a5a2e'); r(4, 28, 56, 2, '#5a3a1e'); r(4, 34, 56, 1, '#6a4220'); r(4, 39, 56, 1, '#4a2e16');
+      for (let x = 10; x < 58; x += 12) r(x, 30, 1, 9, '#6a4220');
+      // a kinyitott pult a felénk eső oldalon: üvegek, kalapok, posztó
+      r(20, 24, 24, 5, '#3a2414'); r(20, 23, 24, 1, '#c99a4a');
+      for (const [x, c] of [[22, '#4a9ae8'], [25, '#e0402e'], [28, '#5ab84a'], [31, '#f6d04a'], [34, '#a866e0'], [37, '#4a9ae8'], [40, '#f08a2a']]) { r(x, 20, 2, 4, c); r(x, 19, 2, 1, '#e8e0d0'); }
+      r(30, 14, 6, 2, '#1c1a22'); r(31, 10, 4, 4, '#1c1a22'); r(30, 13, 6, 1, '#b8402e');   // cilinder a ponyva alatt
+      // cégér: aranyérme a deszkán
+      r(46, 30, 9, 8, '#5a3a1e'); r(48, 31, 5, 6, '#f2c94c'); r(49, 32, 3, 4, '#c08a1a'); r(49, 32, 1, 1, '#fff2a0');
+      wheel(r, 15, 42, 8); wheel(r, 49, 42, 8);
+      r(0, 34, 6, 2, '#5a3a1e');                                                           // rúd
+      r(4, 16, 1, 6, '#2a2a30'); r(2, 22, 5, 1, '#2a2a30'); r(2, 23, 5, 5, '#2a2a30'); r(3, 24, 3, 3, '#ffd25a'); r(4, 25, 1, 1, '#fff6c8');   // lámpás
+    });
+    // Bori néni kordéja: rácsos ketrecek kisállatokkal, tetején széna, oldalán mancs
+    const petcart = mk(56, 46, (r) => {
+      shadow(r, 56, 46);
+      r(6, 10, 44, 24, '#7a5434'); r(6, 10, 44, 2, '#5a3a1e');
+      for (const [x0, col] of [[9, '#1c1a20'], [23, '#b07c48'], [37, '#f6f6f2']]) {
+        r(x0, 14, 11, 16, '#2a1a10'); r(x0 + 1, 15, 9, 14, '#3a2a1e');
+        r(x0 + 3, 21, 5, 5, col); r(x0 + 4, 19, 3, 3, col); r(x0 + 4, 20, 1, 1, '#f3d36b'); r(x0 + 6, 20, 1, 1, '#f3d36b');   // egy-egy állatka
+        for (let x = x0 + 1; x < x0 + 11; x += 2) r(x, 15, 1, 14, '#9a7048');            // rács
+      }
+      for (let x = 4; x < 52; x++) r(x, 6 + (x % 5 === 0 ? 0 : 1), 1, 4, x % 3 ? '#e8c860' : '#c8a040');   // széna
+      r(6, 34, 44, 4, '#5a3a1e');
+      r(30, 36, 8, 6, '#efe2c4'); r(32, 38, 2, 2, '#8a5a2e'); r(35, 38, 2, 2, '#8a5a2e'); r(33, 40, 3, 2, '#8a5a2e');   // mancsos tábla
+      wheel(r, 14, 38, 7); wheel(r, 44, 38, 7);
+    });
+    // Szilárd szabósátra: lila, aranyszegélyes nagy sátor, nyitott bejárat tükörrel, csúcsán zászló
+    const tailor = mk(68, 60, (r) => {
+      shadow(r, 68, 60);
+      const cx = 34, top = 8, base = 54;
+      for (let y = top; y < base; y++) {
+        const half = Math.round((y - top) / (base - top) * 31) + 1;
+        for (let x = cx - half; x <= cx + half; x++) {
+          const stripe = Math.floor((x - cx + 64) / 7) % 2 ? '#5a3a7a' : '#6e4a94';
+          r(x, y, 1, 1, x === cx - half || x === cx + half ? '#2a1a3a' : stripe);
+        }
+      }
+      for (let x = cx - 32; x <= cx + 32; x++) r(x, base - 1, 1, 2, '#e8b840');   // aranyszegély
+      for (let y = top; y < base; y++) { const half = Math.round((y - top) / (base - top) * 31) + 1; r(cx - half, y, 1, 1, '#e8b840'); r(cx + half, y, 1, 1, '#e8b840'); }
+      // nyitott bejárat, bent tükör és meleg fény
+      for (let y = 26; y < base - 1; y++) { const half = Math.round((y - 26) / (base - 26) * 11); r(cx - half, y, half * 2 + 1, 1, '#2a1a10'); }
+      r(cx - 4, 36, 8, 14, '#8a6a30'); r(cx - 3, 37, 6, 12, '#a8d8f0'); r(cx - 2, 38, 2, 6, '#e8f8ff');
+      for (let y = 26; y < base; y++) { const half = Math.round((y - 26) / (base - 26) * 11); r(cx - half - 1, y, 1, 1, '#c8a040'); r(cx + half + 1, y, 1, 1, '#c8a040'); }
+      r(cx, 0, 1, 9, '#2a1a10'); r(cx + 1, 0, 8, 2, '#d83a3a'); r(cx + 1, 2, 6, 2, '#d83a3a'); r(cx + 1, 4, 3, 1, '#d83a3a');   // zászló
+      // olló-cégér a bejárat fölött
+      r(cx - 3, 20, 2, 2, '#d8d8e0'); r(cx + 2, 20, 2, 2, '#d8d8e0'); r(cx - 1, 22, 3, 1, '#d8d8e0'); r(cx, 23, 1, 3, '#d8d8e0');
+    });
+    // vadászsátrak: zöld vászon, hátul sötétebb oldal
+    const tent = (body, dark) => mk(36, 28, (r) => {
+      shadow(r, 36, 28);
+      for (let y = 4; y < 25; y++) { const half = Math.round((y - 4) / 21 * 16) + 1; for (let x = 18 - half; x <= 18 + half; x++) r(x, y, 1, 1, x < 18 ? body : dark); r(18 - half, y, 1, 1, '#1a1a12'); r(18 + half, y, 1, 1, '#1a1a12'); }
+      for (let y = 12; y < 25; y++) { const half = Math.round((y - 12) / 13 * 5); r(18 - half, y, half * 2 + 1, 1, '#14120c'); }
+      r(18, 1, 1, 4, '#5a3a1e'); r(2, 24, 1, 2, '#5a3a1e'); r(33, 24, 1, 2, '#5a3a1e');
+    });
+    const crates = mk(26, 24, (r) => {
+      shadow(r, 26, 24);
+      const crate = (x, y, s) => { r(x, y, s, s, '#9a6a3a'); r(x, y, s, 1, '#c08a4a'); r(x, y, 1, s, '#5a3a1e'); r(x + s - 1, y, 1, s, '#5a3a1e'); r(x, y + s - 1, s, 1, '#5a3a1e'); for (let k = 1; k < s - 1; k++) r(x + k, y + k, 1, 1, '#6a4422'); };
+      crate(2, 9, 12); crate(13, 11, 10); crate(6, 1, 9);
+    });
+    const barrels = mk(20, 22, (r) => {
+      shadow(r, 20, 22);
+      const barrel = (x, y) => { r(x + 1, y, 6, 12, '#7a4a24'); r(x, y + 2, 8, 8, '#7a4a24'); r(x, y + 3, 8, 1, '#3a3a40'); r(x, y + 8, 8, 1, '#3a3a40'); r(x + 2, y + 1, 1, 10, '#9a6a3a'); };
+      barrel(1, 8); barrel(10, 8); barrel(6, 0);
+    });
+    const rack = mk(22, 26, (r) => {
+      shadow(r, 22, 26);
+      r(2, 4, 1, 20, '#3a2414'); r(19, 4, 1, 20, '#3a2414'); r(2, 4, 18, 1, '#5a3a1e');
+      for (const [x, c] of [[4, '#4a8ae8'], [9, '#d83a3a'], [14, '#5ab84a']]) { r(x + 1, 5, 1, 2, '#c8c8d0'); r(x - 1, 7, 6, 3, c); r(x, 10, 4, 6, c); }
+    });
+    // farönk: vízszintes (h) vagy ferdén álló, évgyűrűs véggel
+    const logH = mk(26, 10, (r) => { r(2, 8, 22, 2, 'rgba(0,0,0,0.3)'); r(3, 2, 20, 6, '#6a4422'); r(3, 2, 20, 1, '#8a5a2e'); r(3, 6, 20, 1, '#4a2e16'); for (const x of [7, 13, 18]) r(x, 3, 1, 3, '#5a3a1e'); r(21, 2, 3, 6, '#c8a070'); r(22, 3, 1, 4, '#9a7048'); r(2, 2, 2, 6, '#c8a070'); });
+    const logV = mk(12, 16, (r) => { r(1, 14, 10, 2, 'rgba(0,0,0,0.3)'); r(2, 3, 8, 11, '#6a4422'); r(2, 3, 2, 11, '#8a5a2e'); r(8, 3, 2, 11, '#4a2e16'); r(2, 1, 8, 3, '#c8a070'); r(4, 2, 4, 1, '#9a7048'); });
+    const torch = mk(6, 18, (r) => { r(2, 6, 2, 12, '#5a3a1e'); r(1, 5, 4, 2, '#3a2a1e'); r(1, 4, 4, 1, '#8a5a2a'); });
+    const pole = mk(4, 22, (r) => { r(1, 0, 2, 22, '#5a3a1e'); r(0, 0, 4, 1, '#3a2414'); });
+    const stone = mk(8, 13, (r) => { r(1, 2, 6, 10, '#7a7684'); r(2, 1, 4, 1, '#7a7684'); r(1, 2, 2, 9, '#9a96a4'); r(5, 3, 2, 8, '#5e5a68'); r(1, 9, 3, 2, '#4a7a3a'); r(0, 12, 8, 1, 'rgba(0,0,0,0.3)'); });
+    return { logH, logV, wagon, petcart, tailor, tentA: tent('#4a6a3a', '#3a5430'), tentB: tent('#6a5a3a', '#544630'), crates, barrels, rack, torch, pole, stone };
+  }
+
   /** A Dicsőségfal: kőoszlop aranyozott babérral, a tetején izzó serleg. */
   function monumentTexture() {
     const c = document.createElement('canvas'); c.width = 22; c.height = 34;
@@ -181,6 +291,9 @@
     for (const [dx, dy] of [[-5, -3], [5, -3], [-5, 3], [5, 3]]) if (!WALK.has(tileAt(Math.floor((px + dx) / T), Math.floor((py + dy) / T)))) return true;
     for (const n of NPCS) if (Math.abs(px - n.x) < 9 && Math.abs(py - n.y) < 6) return true;
     if (Math.abs(px - MONUMENT.x) < 10 && py > MONUMENT.y - 8 && py < MONUMENT.y + 3) return true;
+    for (const c of CAMP) if (px > c.block[0] && px < c.block[2] && py > c.block[1] && py < c.block[3]) return true;
+    for (const [x, y] of TORCHES.concat(POLES)) if (Math.abs(px - x) < 4 && Math.abs(py - y) < 3) return true;
+    for (const [x, y, h] of LOGS) if (Math.abs(px - x) < (h ? 12 : 6) && py > y - 6 && py < y + 2) return true;
     return false;
   };
 
@@ -198,31 +311,6 @@
     { id: 'fame', x: 10 * T + 8, y: 14 * T + 10, label: 'Dicsőségfal — a legjobbak', icon: 'trophy', open: () => openFame(), tag: 'Dicsőségfal' },
     { id: 'gate', x: 16 * T + 16, y: 20 * T + 8, label: 'Indulás — játék', icon: 'swords', open: openPlay, tag: 'Indulás' }
   ];
-
-  /** A háttér: havas hegycsúcsok, csillagos esti ég, felkelő hold — a falu fölé. */
-  function backdrop() {
-    const w = HW * T + 1600, h = 150;
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d');
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#0b0c26'); sky.addColorStop(0.6, '#2a2450'); sky.addColorStop(1, '#4a3a5e');
-    g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 90; i++) { g.fillStyle = i % 5 ? '#9c94bf' : '#fff6c8'; g.fillRect(Math.random() * w | 0, Math.random() * h * 0.6 | 0, 1, 1); }
-    g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(w * 0.78, 34, 14, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,240,200,0.12)'; g.beginPath(); g.arc(w * 0.78, 34, 24, 0, Math.PI * 2); g.fill();
-    const ridge = (base, amp, col, snow, seed) => {
-      g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
-      const pts = [];
-      for (let x = 0; x <= w; x += 4) { const y = base - Math.abs(Math.sin(x / 70 + seed)) * amp - Math.sin(x / 23 + seed * 2) * amp * 0.18; pts.push([x, y]); g.lineTo(x, y); }
-      g.lineTo(w, h); g.fill();
-      if (snow) { g.fillStyle = '#e8eef8'; for (const [x, y] of pts) if (y < base - amp * 0.7) g.fillRect(x, y, 4, Math.max(2, (base - amp * 0.7 - y) * 0.6)); }
-    };
-    ridge(120, 70, '#3a3a5a', true, 1);
-    ridge(140, 40, '#262840', false, 3);
-    g.fillStyle = '#16202a';
-    for (let x = 0; x < w; x += 7) { const th = 10 + (x * 13) % 14; for (let k = 0; k < th; k++) g.fillRect(x - Math.floor(k / 3), h - th + k, 1 + Math.floor(k / 3) * 2, 1); }
-    return c;
-  }
 
   function enterHub(first) {
     $('auth').hidden = true; $('hub').hidden = false; $('hubHud').hidden = false;
@@ -283,9 +371,7 @@
     this.textures.addCanvas('htiles', ts.canvas);
     const map = this.make.tilemap({ data: ts.index, tileWidth: T, tileHeight: T });
     map.createLayer(0, map.addTilesetImage('htiles', 'htiles', T, T, 0, 0), 0, 0).setDepth(-1);
-    this.textures.addCanvas('hback', backdrop());
-    this.add.image(-800, 0, 'hback').setOrigin(0, 1).setDepth(-2);
-    // a falun túl is erdő (ne legyen fekete űr a széleken): sötét lombtenger fenyőkkel
+    // a tábor szélén túl is erdő (telefonon, ha a kép kilógna)
     const woods = this.add.graphics().setDepth(-3);
     woods.fillStyle(0x0f1d14, 1); woods.fillRect(-800, 0, 800, HH * T + 400); woods.fillRect(HW * T, 0, 800, HH * T + 400); woods.fillRect(-800, HH * T, HW * T + 1600, 400);
     for (let i = 0; i < 220; i++) {
@@ -319,12 +405,44 @@
         this.lights.push({ img: this.add.image(x * T + 8, y * T + 10, 'hglow').setScale(1.1).setBlendMode('ADD').setDepth(5000), base: 0.7 });
       }
     }));
-    // kémények füsttel
-    this.chimneys = HOMES.map(h => {
-      const cx = (h.door.x + h.style.chim) * T + 6, cy = (h.door.y - 2) * T + 2;
-      this.add.image(cx, cy + 7, 'chimney').setOrigin(0.5, 1).setDepth(0.8);
-      return { x: cx, y: cy - 4, next: 0 };
-    });
+    // a tábor: szekér, kordé, sátrak, ládák — és a szekér meg a sátor lámpása
+    this.chimneys = [];
+    const camp = campTextures();
+    for (const [k, c] of Object.entries(camp)) this.textures.addCanvas('camp_' + k, c);
+    for (const c of CAMP) this.add.image(c.x, c.y, 'camp_' + c.key).setOrigin(0.5, 1).setDepth(c.y - 1);
+    this.lights.push({ img: this.add.image(6.5 * T - 28, 7 * T - 25, 'hglow').setScale(1.3).setBlendMode('ADD').setDepth(5000), base: 0.85 });
+    this.lights.push({ img: this.add.image(6.5 * T, 17 * T - 14, 'hglow').setScale(1.6).setTint(0xffc890).setBlendMode('ADD').setDepth(5000), base: 0.7 });
+    for (const [x, y, h] of LOGS) this.add.image(x, y, h ? 'camp_logH' : 'camp_logV').setOrigin(0.5, 1).setDepth(y);
+    // fáklyák lobogó lánggal
+    for (const [x, y] of TORCHES) {
+      this.add.image(x, y, 'camp_torch').setOrigin(0.5, 1).setDepth(y);
+      this.add.sprite(x, y - 15, 'hflame', Math.floor(Math.random() * 4)).setOrigin(0.5, 1).setScale(0.7).setDepth(y + 1).play('hflame');
+      this.lights.push({ img: this.add.image(x, y - 17, 'hglow').setScale(2).setBlendMode('ADD').setDepth(5000), base: 0.95, fire: true });
+    }
+    // fényfüzér a tűzrakóhely fölött: oszlopok, belógó zsinór, színes izzók
+    for (const [x, y] of POLES) this.add.image(x, y, 'camp_pole').setOrigin(0.5, 1).setDepth(y);
+    const festoon = this.add.graphics().setDepth(4300);
+    this.bulbs = [];
+    const BULB = [0xffd25a, 0xff7a5a, 0x7ad8ff, 0xa8f07a, 0xff9ad8];
+    for (let i = 0; i < POLES.length; i++) {
+      const [x0, y0] = POLES[i], [x1, y1] = POLES[(i + 1) % POLES.length];
+      const ax = x0, ay = y0 - 21, bx = x1, by = y1 - 21, sag = 10;
+      festoon.lineStyle(1, 0x1a1410, 0.9).beginPath();
+      for (let k = 0; k <= 24; k++) { const t = k / 24, x = ax + (bx - ax) * t, y = ay + (by - ay) * t + Math.sin(Math.PI * t) * sag; k ? festoon.lineTo(x, y) : festoon.moveTo(x, y); }
+      festoon.strokePath();
+      for (let k = 1; k < 8; k++) {
+        const t = k / 8, x = ax + (bx - ax) * t, y = ay + (by - ay) * t + Math.sin(Math.PI * t) * sag + 1.5, col = BULB[(i * 7 + k) % BULB.length];
+        const b = this.add.image(x, y, 'hdot').setTint(col).setDepth(4301);
+        const gl = this.add.image(x, y, 'hglow').setTint(col).setScale(0.35).setBlendMode('ADD').setDepth(5000);
+        this.bulbs.push({ b, gl, ph: Math.random() * 6 });
+      }
+    }
+    // állókövek a Dicsőségfal körül
+    for (let k = 0; k < 6; k++) {
+      const t = k / 6 * Math.PI * 2 + 0.3, x = MONUMENT.x + Math.cos(t) * 26, y = MONUMENT.y + 2 + Math.sin(t) * 14;
+      if (Math.sin(t) > 0.6) continue;   // elöl szabadon hagyjuk az utat
+      this.add.image(x, y, 'camp_stone').setOrigin(0.5, 1).setDepth(y);
+    }
     // szentjánosbogarak
     this.flies = Array.from({ length: 26 }, () => ({ img: this.add.image(0, 0, 'hdot').setTint(0xd8ff7a).setBlendMode('ADD').setDepth(5001).setScale(0.6), hx: 40 + Math.random() * (HW * T - 80), hy: 40 + Math.random() * (HH * T - 80), ph: Math.random() * 10, sp: 0.3 + Math.random() * 0.6 }));
     // a karámban kószáló kisállatok
@@ -344,8 +462,9 @@
     this.lights.push({ img: this.add.image(MONUMENT.x, MONUMENT.y - 28, 'hglow').setTint(0xffd060).setBlendMode('ADD').setDepth(5000).setScale(0.6), base: 0.7 });
     for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
     const cam = this.cameras.main;
-    cam.setBounds(-800, -150, HW * T + 1600, HH * T + 550);
-    const fit = () => cam.setZoom(Math.max(1.6, Math.min(innerWidth / (HW * T + 40), (innerHeight - 70) / (HH * T + 90))));
+    // A tábor kitölti a képernyőt (nincs hegyes háttér): a kamera a tábor szélein belül marad, és követ.
+    cam.setBounds(0, 0, HW * T, HH * T);
+    const fit = () => cam.setZoom(Math.max(innerWidth / (HW * T), innerHeight / (HH * T)) * 1.04);
     fit(); this.scale.on('resize', fit);
     this.input.keyboard.on('keydown', e => {
       if (typing()) return;
@@ -370,6 +489,7 @@
   let nextCrackle = 0;
   function villageLife(time, dt) {
     for (const l of scene.lights) l.img.setAlpha(l.base * (l.fire ? 0.85 + 0.15 * Math.sin(time / 90) * Math.sin(time / 37) : 0.9 + 0.1 * Math.sin(time / 400 + l.img.x)));
+    for (const b of scene.bulbs || []) { const k = 0.65 + 0.35 * Math.sin(time / 600 + b.ph); b.gl.setAlpha(k); b.b.setAlpha(0.7 + 0.3 * k); }
     for (const c of scene.chimneys) {
       if (time < c.next) continue;
       c.next = time + 700 + Math.random() * 500;
@@ -454,15 +574,8 @@
     villageLife(time, dt);
     const mine = ents.get(myUid);
     if (mine) {
-      const cam = scene.cameras.main, fits = cam.width / cam.zoom >= HW * T && cam.height / cam.zoom >= HH * T;
-      if (fits) cam.centerOn(HW * T / 2, HH * T / 2 - 30);
-      else {
-        // ne lógjon ki a kép a falu alá / fölé (telefonon álló képernyőn)
-        const vh = cam.height / cam.zoom, vw = cam.width / cam.zoom;
-        const cy = Math.max(vh / 2 - 60, Math.min(HH * T + 20 - vh / 2, pos.y - 10));
-        const cx = vw >= HW * T ? HW * T / 2 : Math.max(vw / 2 - 40, Math.min(HW * T + 40 - vw / 2, pos.x));
-        cam.centerOn(Math.round(cx), Math.round(cy));
-      }
+      // a kamera a táborban marad (setBounds), és téged követ
+      scene.cameras.main.centerOn(Math.round(pos.x), Math.round(pos.y) - 10);
     }
   }
 
