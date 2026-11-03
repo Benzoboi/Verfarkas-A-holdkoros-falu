@@ -45,12 +45,19 @@
     snow: { base: '#e4ebf3', dark: '#cdd8e6', light: '#ffffff', blade: '#b9c9dc', shadow: '#aebdd0' },
     autumn: { base: '#6f6232', dark: '#5d522a', light: '#85743c', blade: '#4d4322', shadow: '#3d3519' },
     alpine: { base: '#4a6c43', dark: '#3d5a37', light: '#5b804f', blade: '#33502e', shadow: '#28401f' },
-    deck: { base: '#9a6a3c', dark: '#7e5530', light: '#b07c48', blade: '#5a3a20', shadow: '#5e3f22' }
+    deck: { base: '#9a6a3c', dark: '#7e5530', light: '#b07c48', blade: '#5a3a20', shadow: '#5e3f22' },
+    fair: { base: '#5a8f3e', dark: '#4c7d34', light: '#6ea24c', blade: '#3e6a2a', shadow: '#2f5222' },
+    swamp: { base: '#3d4a2a', dark: '#334022', light: '#4a5a32', blade: '#2a361c', shadow: 'rgba(8,14,6,0.45)' },
+    castle: { base: '#3a3442', dark: '#2e2936', light: '#4a4354', blade: '#241f2b', shadow: 'rgba(8,4,12,0.45)' }
   };
+  const CASTLE = () => THEME.ground === 'castle';
   function applyTheme(theme) {
     THEME = Object.assign({ ground: 'grass', trees: 'oak', water: 'pond' }, theme || {});
     const g = GROUNDS[THEME.ground] || GROUNDS.grass;
     PAL.grass = g.base; PAL.grassDark = g.dark; PAL.grassLight = g.light; PAL.blade = g.blade; PAL.shadow = g.shadow;
+    // A vámpírkastély szobái: bordó damaszt tapéta, sötét lambéria, ében padló.
+    Object.assign(IN, IN_BASE, CASTLE() ? { plank: '#3a2a26', plankDark: '#2a1d1a', plankLight: '#4a3630', paper: '#4a1a26', paperStripe: '#5e2432',
+      beam: '#1e1418', wainscot: '#2c2026', blanket: '#6a0f1c', blanketDark: '#4e0a14', linen: '#d8cfc0' } : {});
   }
 
   const ROOFS = {
@@ -71,14 +78,15 @@
       if (shadeRow < 0.3) p.rect(0, y, T, 3, pal[1]);
       else if (shadeRow > 0.8) p.rect(0, y, T, 3, pal[2]);
       p.rect(0, y + 3, T, 1, '#6a4524');
-      const seam = Math.floor(hash(tx, ty * 4 + row, 3) * 14) + 1;
-      p.rect(seam, y, 1, 3, '#6a4524');
+      // hosszú deszkák: csak néhol van illesztés (szöggel)
+      if (hash(tx, ty * 4 + row, 9) < 0.3) { const seam = Math.floor(hash(tx, ty * 4 + row, 3) * 14) + 1; p.rect(seam, y, 1, 3, '#6a4524'); p.px(seam + 1, y + 1, '#3a2a1c'); }
       for (let i = 0; i < 2; i++) p.px(Math.floor(hash(tx + i, ty * 4 + row, 11) * T), y + 1, pal[i ? 2 : 1]);
     }
   }
 
   function grass(p, tx, ty) {
     if (THEME.ground === 'deck') return deckPlanks(p, tx, ty);
+    if (CASTLE()) return castleFloor(p, tx, ty);
     p.rect(0, 0, T, T, PAL.grass);
     for (let i = 0; i < 12; i++) {
       const x = Math.floor(hash(tx, ty, i) * T), y = Math.floor(hash(tx, ty, i + 50) * T);
@@ -92,6 +100,9 @@
 
   function flowers(p, tx, ty) {
     grass(p, tx, ty);
+    if (CASTLE()) return debris(p, tx, ty);
+    if (FAIR()) return fairLitter(p, tx, ty);
+    if (SWAMP()) return swampLitter(p, tx, ty);
     if (THEME.ground === 'deck') {           // feltekert kötél, elhagyott vödör, szétszórt pénz
       const v = hash(tx, ty, 13);
       if (v < 0.45) {
@@ -132,6 +143,7 @@
   /** Földút; ahol fű a szomszéd, ott a fű kicsit belecsipkéz. */
   function dirt(p, tx, ty, edges) {
     if (THEME.ground === 'deck') return deckPlanks(p, tx, ty, 'worn');
+    if (CASTLE()) return carpet(p, tx, ty, edges);
     p.rect(0, 0, T, T, PAL.dirt);
     for (let i = 0; i < 14; i++) {
       const x = Math.floor(hash(tx, ty, i) * T), y = Math.floor(hash(tx, ty, i + 40) * T);
@@ -152,6 +164,9 @@
 
   function cobble(p, tx, ty) {
     if (THEME.ground === 'deck') return deckPlanks(p, tx, ty, 'clean');
+    if (CASTLE()) return marble(p);
+    if (FAIR()) return sawdust(p, tx, ty, {});
+    if (SWAMP()) return deckPlanks(p, tx, ty, 'worn');
     cobbleBase(p, tx, ty);
     if (THEME.ground === 'snow') for (let i = 0; i < 9; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 30) * T), '#f2f6fb');
   }
@@ -178,6 +193,8 @@
   function water(p, tx, ty, edges) {
     if (THEME.water === 'ice') return ice(p, tx, ty, edges);
     if (THEME.water === 'sea') return sea(p, tx, ty, edges);
+    if (THEME.water === 'cistern') return cistern(p, tx, ty, edges);
+    if (THEME.water === 'swamp') return swampWater(p, tx, ty, edges);
     p.rect(0, 0, T, T, PAL.water);
     for (let i = 0; i < 3; i++) {
       const x = Math.floor(hash(tx, ty, i) * 11), y = 2 + Math.floor(hash(tx, ty, i + 9) * 12);
@@ -335,6 +352,7 @@
 
   /** Sírkő három változatban: lekerekített, kereszt, megdőlt. */
   function grave(p, tx, ty, v) {
+    if (CASTLE()) return coffin(p, tx, ty, v);
     grass(p, tx, ty);
     const st = '#8d9199', stL = '#aeb2ba', stD = '#666a72';
     p.rect(3, 13, 10, 3, PAL.shadow);
@@ -355,6 +373,7 @@
 
   /** Sírhalom: felhantolt föld, rajta pár szál fű. */
   function mound(p, tx, ty) {
+    if (CASTLE()) return tombSlab(p, tx, ty);
     grass(p, tx, ty);
     p.rect(3, 1, 10, 13, '#4a3a26'); p.rect(4, 0, 8, 15, '#4a3a26');
     p.rect(4, 1, 8, 2, '#5c4a32'); p.rect(3, 12, 10, 2, '#3a2d1d');
@@ -400,6 +419,7 @@
   /* ----------------------------- a templom fala: kő, ólomüveg, díszkapu */
 
   function churchWall(p, e) {
+    if (SHIP()) return cabinWall(p, e, true);
     p.rect(0, 0, T, T, '#8f8a80');
     for (let y = 0; y < T - 3; y += 4) {
       const off = (y / 4) % 2 ? 3 : 0;
@@ -414,6 +434,7 @@
   }
 
   function stainedGlass(p, e) {
+    if (SHIP()) return sternWindow(p, e);
     churchWall(p, e);
     p.rect(4, 2, 8, 11, '#4a4636');
     p.rect(5, 4, 6, 8, '#2b2f5a');
@@ -424,6 +445,7 @@
   }
 
   function grandDoor(p, e) {
+    if (SHIP()) return captainDoor(p, e);
     churchWall(p, e);
     p.rect(2, 2, 12, 14, '#5e5950');
     p.rect(3, 4, 10, 12, '#6b3e1f'); p.rect(4, 3, 8, 1, '#6b3e1f'); p.rect(5, 2, 6, 1, '#6b3e1f');
@@ -445,9 +467,9 @@
 
   /** Kovácsoltvas kerítés: rudak lándzsahegyben; a szomszédok felé összeér. */
   function fence(p, tx, ty, e) {
-    if (THEME.ground !== 'autumn') return picket(p, tx, ty, e);
+    if (THEME.ground !== 'autumn' && !CASTLE()) return picket(p, tx, ty, e);
     grass(p, tx, ty);
-    const iron = '#22202a', ironL = '#4a4656';
+    const iron = CASTLE() ? '#5e5868' : '#22202a', ironL = CASTLE() ? '#8a8296' : '#4a4656';
     const horiz = e.w || e.e || (!e.n && !e.s);
     if (horiz) {
       p.rect(e.w ? 0 : 2, 6, (e.e ? T : T - 2) - (e.w ? 0 : 2), 1, iron);
@@ -511,6 +533,10 @@
 
   /** Várfal felülről: nagy kőtömbök, a szélein lőrések (pártázat), alul árnyék. */
   function castleWall(p, tx, ty, e) {
+    if (CASTLE()) return innerWall(p, tx, ty, e);
+    if (SHIP()) return bulkhead(p, tx, ty, e);
+    if (FAIR()) return canvasWall(p, tx, ty, e);
+    if (SWAMP()) return shackWall(p, tx, ty, e);
     p.rect(0, 0, T, T, '#7f7e78');
     for (let row = 0; row < 4; row++) {
       const off = (row + ty) % 2 ? 4 : 0;
@@ -596,6 +622,8 @@
 
   /** Pékbódé: csíkos ponyva, pult, kenyerek. */
   function bakery(p, tx, ty) {
+    if (CASTLE()) return banquet(p);
+    if (SHIP()) return galley(p);
     cobble(p, tx, ty);
     p.rect(1, 14, 14, 2, 'rgba(0,0,0,0.3)');
     p.rect(2, 4, 1, 11, '#5e4127'); p.rect(13, 4, 1, 11, '#5e4127');
@@ -621,7 +649,8 @@
     pine: { d: '#143a22', m: '#1d5230', l: '#2a6a3a', h: '#3b7f47' },
     snowpine: { d: '#143a22', m: '#1d5230', l: '#2a6a3a', h: '#eef3f9' },
     palm: { d: '#1d6a2a', m: '#2c8a38', l: '#43a64c', h: '#6cc46a' },
-    bare: { d: '#241a16', m: '#33251e', l: '#4a3628', h: '#c8642a' }
+    bare: { d: '#241a16', m: '#33251e', l: '#4a3628', h: '#c8642a' },
+    swamp: { d: '#18221a', m: '#24321f', l: '#344628', h: '#6a7a4a' }
   };
   function canopy(p, tx, ty, e) {
     const style = THEME.trees || 'oak';
@@ -679,15 +708,14 @@
   }
 
   /** Árboc felülről: vastag, gyűrűs rúd, körülötte a kötélzet és a vitorlarúd árnyéka. */
+  /** Az árboc töve a fedélzeten: körben kötélkoszorú és kötélfogó szegek (maga az árboc és a vitorlák külön kép). */
   function mast(p, tx, ty) {
-    deckPlanks(p, tx, ty);
-    p.rect(0, 7, T, 2, 'rgba(0,0,0,0.25)');                          // a vitorlarúd árnyéka
-    for (const [x, y] of [[0, 0], [15, 0], [0, 15], [15, 15]]) {      // kötelek a sarkok felé
-      for (let i = 0; i <= 6; i++) p.px(Math.round(x + (8 - x) * i / 7), Math.round(y + (8 - y) * i / 7), '#c9b48a');
-    }
-    p.disc(9, 10, 5, 'rgba(0,0,0,0.35)');
-    p.disc(8, 8, 5, '#3b2a1c'); p.disc(8, 8, 4, '#6b4a2b'); p.disc(8, 8, 3, '#8a5f35'); p.disc(7, 7, 1, '#a8774a');
-    p.rect(3, 8, 10, 1, '#2b2a2e');                                    // vasabroncs
+    deckPlanks(p, tx, ty, 'clean');
+    p.disc(9, 11, 6, 'rgba(0,0,0,0.35)');
+    p.disc(8, 10, 6, '#5e3c22'); p.disc(8, 10, 5, '#8a5f35');
+    for (let a = 0; a < 10; a++) p.px(8 + Math.round(Math.cos(a * 0.63) * 5), 10 + Math.round(Math.sin(a * 0.63) * 5), '#c9b48a');
+    p.disc(8, 10, 3, '#4a2e1a'); p.disc(8, 10, 2, '#6b4424');
+    for (const x of [2, 13]) { p.rect(x, 4, 1, 3, '#c9b48a'); p.px(x, 3, '#8a5f35'); }
   }
 
   /** Hordó felülről: kerek fedél, két vasabroncs. */
@@ -702,6 +730,7 @@
 
   function tree(p, tx, ty) {
     if (THEME.trees === 'mast') return mast(p, tx, ty);
+    if (THEME.trees === 'swamp') return swampTree(p, tx, ty);
     if (THEME.trees === 'pine') return pine(p, tx, ty, false);
     if (THEME.trees === 'snowpine') return pine(p, tx, ty, true);
     if (THEME.trees === 'bare') return bareTree(p, tx, ty);
@@ -720,6 +749,8 @@
 
   function bush(p, tx, ty) {
     if (THEME.ground === 'deck') return barrel(p, tx, ty);
+    if (CASTLE()) return armor(p, tx, ty);
+    if (SWAMP()) return reeds(p, tx, ty);
     grass(p, tx, ty);
     p.disc(8, 12, 5, PAL.shadow);
     p.disc(8, 10, 5, PAL.leafDark);
@@ -731,6 +762,10 @@
   }
 
   function well(p, tx, ty) {
+    if (CASTLE()) return fountain(p);
+    if (SHIP()) return waterCask(p);
+    if (FAIR()) return pedestal(p);
+    if (SWAMP()) return totem(p);
     cobble(p, tx, ty);
     p.disc(8, 10, 6, '#55544f');
     p.disc(8, 9, 6, '#8c8b85');
@@ -742,8 +777,11 @@
     p.rect(8, 3, 1, 4, '#c9b48a');
   }
 
-  function lamp(p, tx, ty) {
-    cobble(p, tx, ty);
+  function lamp(p, tx, ty, onFloor) {
+    if (CASTLE()) return candelabra(p, tx, ty, onFloor);
+    if (FAIR() && onFloor) return fairLamp(p, tx, ty);
+    if (SWAMP() && onFloor) return swampLamp(p, tx, ty);
+    cobble(p, 0, 0);
     p.disc(8, 14, 2, '#55544f');
     p.rect(7, 5, 2, 10, '#2b2a2e');
     p.rect(5, 1, 6, 5, '#2b2a2e');
@@ -752,6 +790,8 @@
   }
 
   function roof(p, tx, ty, kind, edges) {
+    if (CASTLE()) return chamberTop(p, tx, edges, kind === 'K');
+    if (SHIP()) return cabinTop(p, tx, edges, kind === 'K');
     const c = ROOFS[kind];
     p.rect(0, 0, T, T, c.base);
     for (let y = 0; y < T; y += 4) {
@@ -799,6 +839,8 @@
   }
 
   function styledRoof(p, tx, st, edges) {
+    if (CASTLE()) return chamberTop(p, tx, edges, false);
+    if (SHIP()) return cabinTop(p, tx, edges, false);
     if (st.roof === 3) thatch(p, tx, edges, st.wall === 6);
     else {
       ROOFS.__tmp = ROOF_STYLES[st.roof];
@@ -812,6 +854,8 @@
   }
 
   function styledWall(p, st, edges) {
+    if (CASTLE()) return stoneFace(p, edges);
+    if (SHIP()) return cabinWall(p, edges, false);
     const w = st.wall;
     if (w === 3 || w === 6) {                              // deszka (a kunyhón sötét)
       const b = w === 6 ? '#4a3a2e' : '#8a6040', d = w === 6 ? '#33271e' : '#6b4a2b';
@@ -841,6 +885,8 @@
   }
 
   function styledWindow(p, st, edges) {
+    if (CASTLE()) return gothicWindow(p, st, edges);
+    if (SHIP()) return porthole(p, edges);
     styledWall(p, st, edges);
     p.rect(4, 4, 8, 7, PAL.timber);
     p.rect(5, 5, 6, 5, PAL.glass);
@@ -855,6 +901,8 @@
   }
 
   function styledDoor(p, st, edges) {
+    if (CASTLE()) return gothicDoor(p, st, edges);
+    if (SHIP()) return cabinDoor(p, st, edges);
     styledWall(p, st, edges);
     const dc = DOORS[st.door];
     p.rect(4, 3, 8, 13, PAL.timber);
@@ -898,11 +946,12 @@
 
   /* ------------------------------------------------------- belső terek */
 
-  const IN = {
+  const IN_BASE = {
     plank: '#7a5634', plankDark: '#5e4127', plankLight: '#8c6640',
     paper: '#b9a27e', paperStripe: '#ab946f', beam: '#3b2a1c', wainscot: '#5a3d24',
     blanket: '#3f6fb0', blanketDark: '#2f5690', linen: '#ece0c4'
   };
+  const IN = Object.assign({}, IN_BASE);
 
   function floor(p, v) {
     p.rect(0, 0, T, T, IN.plank);
@@ -1067,6 +1116,851 @@
   }
 
   /** A térkép minden csempéjéhez egy (szomszédságtól függő) rajzot ad; az azonosakat csak egyszer rajzolja. */
+
+  /* ------------------------------------------------ a vámpírkastély belseje */
+
+  /** Kőlapos padló: nagy, kopott lapok, itt-ott repedés, ritkán egy rég megszáradt vérfolt. */
+  function castleFloor(p, tx, ty) {
+    p.rect(0, 0, T, T, '#221e28');
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 2; c++) {
+        const sh = hash(tx * 2 + c, ty * 2 + r, 5);
+        p.rect(c * 8, r * 8, 7, 7, sh < 0.3 ? '#37313f' : sh < 0.7 ? '#3d3746' : '#332d3a');
+        p.rect(c * 8, r * 8, 7, 1, '#47404f');
+        p.rect(c * 8, r * 8 + 6, 7, 1, '#2d2834');
+      }
+    }
+    for (let i = 0; i < 4; i++) p.px(Math.floor(hash(tx, ty, i) * 15), Math.floor(hash(tx, ty, i + 20) * 15), '#2a2530');
+    if (hash(tx, ty, 61) < 0.3) { const x = 2 + Math.floor(hash(tx, ty, 62) * 9); p.px(x, 3, '#26212c'); p.px(x + 1, 4, '#26212c'); p.px(x + 1, 5, '#26212c'); }
+  }
+
+  /** Apróság a padlón: koponya és csont, csonkig égett gyertya, rózsaszirmok, patkány, vércseppek. */
+  function debris(p, tx, ty) {
+    const v = hash(tx, ty, 13);
+    if (v < 0.22) {
+      p.disc(6, 8, 3, '#d8d0bc'); p.rect(4, 10, 5, 2, '#d8d0bc'); p.px(5, 8, '#1c1820'); p.px(7, 8, '#1c1820'); p.px(6, 11, '#8a8270');
+      p.rect(9, 12, 5, 1, '#cfc6b0'); p.px(9, 11, '#cfc6b0'); p.px(13, 13, '#cfc6b0');
+    } else if (v < 0.44) {
+      p.rect(6, 9, 4, 4, '#3a3442'); p.rect(7, 6, 2, 4, '#e8dfc6'); p.px(6, 10, '#e8dfc6'); p.px(9, 11, '#e8dfc6');
+      p.px(7, 5, '#ffd25a'); p.px(8, 4, '#fff1c2'); p.px(8, 5, '#f39a3a');
+    } else if (v < 0.62) {
+      for (let i = 0; i < 6; i++) { const x = 2 + Math.floor(hash(tx, ty, 20 + i) * 12), y = 2 + Math.floor(hash(tx, ty, 30 + i) * 12); p.rect(x, y, 2, 1, i % 2 ? '#8e1c2e' : '#b02a3e'); }
+    } else if (v < 0.78) {
+      p.rect(4, 9, 6, 3, '#4a4250'); p.rect(9, 8, 2, 2, '#4a4250'); p.px(10, 8, '#e88fb4'); p.px(11, 9, '#1c1820');
+      p.rect(1, 11, 3, 1, '#6a5f70'); p.px(0, 12, '#6a5f70');
+    } else {
+      for (let i = 0; i < 5; i++) p.px(3 + Math.floor(hash(tx, ty, 40 + i) * 10), 3 + Math.floor(hash(tx, ty, 50 + i) * 10), '#7a1020');
+      p.rect(6, 7, 3, 2, '#6a0f1c');
+    }
+  }
+
+  /** Vörös szőnyeg aranyszegéllyel; ahol véget ér vagy kanyarodik, ott szegély. */
+  function carpet(p, tx, ty, e) {
+    castleFloor(p, tx, ty);
+    const x0 = e.w ? 2 : 0, x1 = e.e ? T - 2 : T, y0 = e.n ? 2 : 0, y1 = e.s ? T - 2 : T;
+    p.rect(x0, y0, x1 - x0, y1 - y0, '#741424');
+    for (let y = y0 + 1; y < y1 - 1; y += 4) for (let x = x0 + 1; x < x1 - 1; x += 4) {
+      const k = ((x >> 2) + (y >> 2)) % 2;
+      p.px(x + 1, y, k ? '#8e2032' : '#5a0e1a'); p.px(x, y + 1, k ? '#8e2032' : '#5a0e1a'); p.px(x + 2, y + 1, k ? '#8e2032' : '#5a0e1a'); p.px(x + 1, y + 2, k ? '#8e2032' : '#5a0e1a');
+    }
+    const gold = '#c9a23a', goldD = '#7a5e1a';
+    if (e.w) { p.rect(2, y0, 1, y1 - y0, gold); p.rect(3, y0, 1, y1 - y0, goldD); }
+    if (e.e) { p.rect(T - 3, y0, 1, y1 - y0, gold); p.rect(T - 4, y0, 1, y1 - y0, goldD); }
+    if (e.n) { p.rect(x0, 2, x1 - x0, 1, gold); p.rect(x0, 3, x1 - x0, 1, goldD); }
+    if (e.s) { p.rect(x0, T - 3, x1 - x0, 1, gold); p.rect(x0, T - 4, x1 - x0, 1, goldD); }
+  }
+
+  /** A nagyterem sakktábla-márványa: fekete és csontfehér lapok erezettel. */
+  function marble(p) {
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 2; c++) {
+        const dark = (c + r) % 2 === 0, x = c * 8, y = r * 8;
+        p.rect(x, y, 8, 8, dark ? '#1d1822' : '#5d5566');
+        const v = dark ? '#2a2430' : '#6b6374';
+        p.px(x + 1, y + 2, v); p.px(x + 2, y + 3, v); p.px(x + 3, y + 3, v); p.px(x + 4, y + 4, v); p.px(x + 5, y + 6, v);
+        p.px(x, y, dark ? '#332c3a' : '#776f80');
+        p.rect(x, y + 7, 8, 1, dark ? '#15111a' : '#4e4757');
+      }
+    }
+  }
+
+  /** Ciszterna: fekete-zöld, állott víz, körben kőperem. */
+  function cistern(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#0d201d');
+    for (let i = 0; i < 3; i++) {
+      const x = Math.floor(hash(tx, ty, i) * 11), y = 2 + Math.floor(hash(tx, ty, i + 9) * 12);
+      p.rect(x, y, 3 + (i % 2), 1, '#1a3a34');
+    }
+    if (hash(tx, ty, 4) < 0.25) p.px(4 + Math.floor(hash(tx, ty, 5) * 8), 6, '#3a6a5a');
+    const rim = '#57505f', rimL = '#6f6878', rimD = '#2a2530';
+    if (e.n) { p.rect(0, 0, T, 3, rim); p.rect(0, 0, T, 1, rimL); p.rect(0, 3, T, 1, rimD); }
+    if (e.s) { p.rect(0, T - 3, T, 3, rim); p.rect(0, T - 3, T, 1, rimL); }
+    if (e.w) { p.rect(0, 0, 3, T, rim); p.rect(0, 0, 1, T, rimL); p.rect(3, 0, 1, T, rimD); }
+    if (e.e) { p.rect(T - 3, 0, 3, T, rim); p.rect(T - 1, 0, 1, T, rimD); }
+  }
+
+  /** Az oszlop talapzata (maga az oszlop külön kép, ami a csempe fölé magasodik: column). */
+  function pillar(p, onMarble) {
+    if (onMarble) marble(p); else castleFloor(p, 3, 5);
+    p.rect(1, 9, 15, 7, 'rgba(8,4,12,0.5)');
+    p.rect(1, 8, 14, 7, '#4a4354'); p.rect(1, 8, 14, 1, '#6e6679'); p.rect(1, 14, 14, 1, '#26212c');
+    p.rect(2, 10, 12, 1, '#57505f');
+  }
+
+  /** Páncélos lovag a talapzatán, alabárddal és vörös címerkabáttal. */
+  function armor(p, tx, ty) {
+    castleFloor(p, tx, ty);
+    p.rect(3, 13, 11, 3, 'rgba(8,4,12,0.5)');
+    p.rect(3, 13, 10, 3, '#2a2530'); p.rect(3, 13, 10, 1, '#4a4354');
+    p.rect(5, 9, 2, 4, '#7d838e'); p.rect(9, 9, 2, 4, '#7d838e');
+    p.rect(4, 4, 8, 6, '#a3a9b4'); p.rect(4, 4, 1, 6, '#c9ced8'); p.rect(11, 4, 1, 6, '#6a707a');
+    p.rect(6, 5, 4, 5, '#741424'); p.rect(7, 6, 2, 2, '#c9a23a');
+    p.rect(3, 4, 1, 4, '#8a909a'); p.rect(12, 4, 1, 4, '#8a909a');
+    p.rect(5, 0, 6, 4, '#b4bac4'); p.rect(5, 0, 1, 4, '#d4d9e2'); p.rect(6, 2, 4, 1, '#14121a');
+    p.px(8, 0, '#c0443a'); p.px(9, 0, '#c0443a');
+    p.rect(14, 1, 1, 13, '#5e4127'); p.rect(13, 0, 3, 2, '#c9ced8'); p.px(15, 2, '#c9ced8');
+  }
+
+  /** Szökőkút a nagyterem közepén — vérvörös vízzel. */
+  function fountain(p) {
+    marble(p);
+    p.disc(9, 10, 7, 'rgba(8,4,12,0.45)');
+    p.disc(8, 9, 7, '#57505f'); p.disc(8, 9, 6, '#7d7588');
+    p.disc(8, 9, 5, '#5a0a16'); p.px(5, 8, '#9a1e30'); p.px(11, 11, '#7a1424'); p.px(6, 12, '#8e1c2e');
+    p.rect(7, 3, 2, 7, '#8e8699'); p.rect(7, 3, 1, 7, '#a39bb0');
+    p.disc(8, 3, 2, '#a39bb0');
+    p.px(8, 1, '#b02a3e'); p.px(6, 4, '#b02a3e'); p.px(10, 5, '#9a1e30'); p.px(5, 6, '#9a1e30'); p.px(11, 7, '#b02a3e');
+  }
+
+  /** Állógyertyatartó: aranyozott szár, három gyertya (a fényét a játék adja hozzá). */
+  function candelabra(p, tx, ty, onFloor) {
+    if (onFloor) castleFloor(p, tx, ty); else marble(p);
+    p.disc(8, 15, 3, 'rgba(8,4,12,0.5)');
+    p.rect(5, 13, 6, 2, '#7a5e1a'); p.rect(7, 6, 2, 8, '#c9a23a'); p.rect(7, 6, 1, 8, '#e8c860');
+    p.rect(3, 6, 10, 1, '#c9a23a'); p.rect(3, 4, 1, 2, '#c9a23a'); p.rect(12, 4, 1, 2, '#c9a23a');
+    p.rect(3, 2, 1, 2, '#efe6cf'); p.rect(12, 2, 1, 2, '#efe6cf'); p.rect(7, 1, 2, 5, '#efe6cf');
+    p.px(3, 1, '#ffd25a'); p.px(12, 1, '#ffd25a'); p.px(7, 0, '#fff1c2'); p.px(8, 0, '#ffd25a');
+    p.px(4, 3, '#d8cfb8'); p.px(9, 3, '#d8cfb8');
+  }
+
+  /** Lakomaasztal vörös abrosszal: sült, serleg, gyertya, szőlő. */
+  function banquet(p) {
+    marble(p);
+    p.rect(0, 13, T, 3, 'rgba(8,4,12,0.5)');
+    p.rect(0, 5, T, 8, '#741424'); p.rect(0, 5, T, 1, '#9a2a3a'); p.rect(0, 11, T, 2, '#4e0a14');
+    for (let x = 1; x < T; x += 3) p.px(x, 12, '#c9a23a');
+    p.disc(4, 8, 2, '#d8d2c4'); p.rect(3, 7, 3, 2, '#9a5a24'); p.px(3, 7, '#c07a34');
+    p.rect(9, 6, 2, 3, '#c9a23a'); p.px(9, 6, '#5a0a16'); p.px(10, 6, '#5a0a16'); p.px(10, 9, '#7a5e1a');
+    p.px(12, 9, '#5a2a5e'); p.px(13, 9, '#5a2a5e'); p.px(12, 10, '#5a2a5e'); p.px(13, 8, '#3e9a5a');
+    p.rect(14, 2, 1, 4, '#efe6cf'); p.px(14, 1, '#ffd25a');
+  }
+
+  /** Koporsó felülről: hatszögletű fedél ezüst kereszttel; van, amelyik résnyire nyitva, és kőszarkofág. */
+  function coffin(p, tx, ty, v) {
+    castleFloor(p, tx, ty);
+    p.rect(4, 14, 10, 2, 'rgba(8,4,12,0.5)');
+    if (v === 2) {
+      p.rect(2, 1, 12, 14, '#5a5262'); p.rect(2, 1, 12, 1, '#7d7588'); p.rect(2, 14, 12, 1, '#2a2530');
+      p.rect(4, 3, 8, 10, '#6e6679');
+      p.disc(8, 5, 2, '#857d90'); p.rect(6, 7, 4, 5, '#857d90'); p.rect(7, 8, 2, 1, '#57505f'); p.px(8, 7, '#57505f');
+      return;
+    }
+    const widthAt = y => (y < 4 ? 6 + (y - 1) * 1.5 : 10.5 - (y - 4) * 0.45);
+    for (let y = 1; y < 15; y++) { const w = Math.round(widthAt(y)), x = Math.round(8 - w / 2); p.rect(x, y, w, 1, '#2a1610'); if (w > 2) p.rect(x + 1, y, w - 2, 1, '#4a2a1c'); }
+    if (v === 1) {
+      for (let y = 3; y < 13; y++) { const w = Math.round(widthAt(y)) - 4, x = Math.round(8 - w / 2); if (w > 0) p.rect(x, y, w, 1, '#5a0a16'); }
+      p.rect(4, 6, 9, 1, '#4a2a1c'); p.px(6, 4, '#8e1c2e');
+      return;
+    }
+    p.rect(7, 4, 2, 8, '#b8bec8'); p.rect(5, 6, 6, 2, '#b8bec8'); p.px(7, 4, '#e4e8ee');
+  }
+
+  /** Sírlap a kripta padlójában: vésett kereszt, repedés. */
+  function tombSlab(p, tx, ty) {
+    castleFloor(p, tx, ty);
+    p.rect(2, 1, 12, 14, '#4a4354'); p.rect(2, 1, 12, 1, '#5e5669'); p.rect(2, 14, 12, 1, '#26212c');
+    p.rect(7, 3, 2, 9, '#2f2a36'); p.rect(5, 5, 6, 2, '#2f2a36');
+    p.px(11, 9, '#2f2a36'); p.px(10, 10, '#2f2a36'); p.px(11, 11, '#2f2a36'); p.px(4, 12, '#2f2a36');
+  }
+
+  /** Belső fal: felül sötét falkorona; ahol előtte szabad a padló, ott a kőfal homloka látszik — rajta zászló, fáklya vagy festmény. */
+  function innerWall(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#17131c');
+    for (let i = 0; i < 5; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 7) * T), '#211c27');
+    if (e.n) p.rect(0, 0, T, 1, '#2e2836');
+    if (e.w) p.rect(0, 0, 1, T, '#2a2431');
+    if (e.e) p.rect(T - 1, 0, 1, T, '#0e0b12');
+    if (!e.s) return;
+    const top = 5;
+    stoneFace(p, { w: e.w, e: e.e }, top);
+    if (wallDecor(tx, ty) === 'window') {          // magas gótikus ablak: éjjel ezen süt be a hold
+      p.rect(5, top, 6, 10, '#2a2530'); p.rect(6, top - 1, 4, 1, '#2a2530');
+      p.rect(6, top + 1, 4, 8, '#2c3a62'); p.rect(7, top, 2, 1, '#2c3a62');
+      p.rect(8, top + 1, 1, 8, '#2a2530'); p.rect(6, top + 4, 4, 1, '#2a2530');
+      p.px(6, top + 2, '#8fa6d8'); p.px(9, top + 6, '#5a6ea8');
+      return;
+    }
+    const v = hash(tx, ty, 23);
+    if (v < 0.16) {                                  // címeres zászló
+      p.rect(5, top, 6, 9, '#6a0f1c'); p.rect(5, top, 6, 1, '#c9a23a');
+      p.px(5, top + 9, '#6a0f1c'); p.px(7, top + 9, '#6a0f1c'); p.px(10, top + 9, '#6a0f1c'); p.px(8, top + 9, '#6a0f1c');
+      p.rect(7, top + 3, 2, 3, '#c9a23a'); p.px(6, top + 3, '#c9a23a'); p.px(9, top + 3, '#c9a23a');
+    } else if (v < 0.3) {                            // fali fáklya
+      p.rect(7, top + 5, 2, 4, '#5e4127'); p.rect(6, top + 4, 4, 1, '#3a3a40');
+      p.rect(7, top + 2, 2, 2, '#f39a3a'); p.px(7, top + 1, '#ffd25a'); p.px(8, top, '#fff1c2');
+    } else if (v < 0.42) {                           // ős portréja aranykeretben
+      p.rect(4, top + 1, 8, 8, '#c9a23a'); p.rect(5, top + 2, 6, 6, '#2a1a22');
+      p.disc(8, top + 4, 1, '#d8c8b8'); p.rect(6, top + 6, 4, 2, '#1a1418'); p.px(7, top + 4, '#8e1c2e'); p.px(9, top + 4, '#8e1c2e');
+    }
+  }
+
+  /** A kastély falának homlokán melyik csempén van ablak (a holdfény miatt a játék is tudja). */
+  function wallDecor(tx, ty) {
+    if (ty === 1 && tx % 7 === 3) return 'window';   // a külső északi falon rendszeresen
+    const v = hash(tx, ty, 23);
+    return v >= 0.42 && v < 0.48 ? 'window' : null;
+  }
+
+  /** Titkos ajtó: a könyvtárban egy polc, amelyből egy vörös könyv kicsit kilóg; a kriptában egy repedt fal koponyával. */
+  function secretDoor(p, tx, ty, shelf, e) {
+    if (shelf) {
+      bookshelf(p, tx, ty, e);
+      p.rect(6, 6, 2, 4, '#b0141e'); p.px(6, 6, '#e0605a'); p.px(8, 6, '#14121a');
+      return;
+    }
+    innerWall(p, tx, ty, e);
+    p.disc(8, 8, 3, '#cfc6b0'); p.px(7, 8, '#14121a'); p.px(9, 8, '#14121a'); p.rect(7, 10, 3, 1, '#a8a090');
+    p.px(3, 3, '#3a3442'); p.px(4, 4, '#3a3442'); p.px(4, 5, '#3a3442'); p.px(12, 12, '#3a3442'); p.px(13, 13, '#3a3442');
+  }
+
+  /** Holdfény-sáv: az ablaktól ferdén a padlóra hulló, elhalványuló fénycsík. */
+  function moonbeamTexture() {
+    const c = document.createElement('canvas');
+    c.width = 48; c.height = 72;
+    const ctx = c.getContext('2d');
+    for (let y = 0; y < 72; y++) {
+      const k = y / 72, a = Math.pow(1 - k, 0.7) * Math.min(1, y / 5);
+      const x0 = 3 + y * 0.38, w = 13 + y * 0.16;
+      const g = ctx.createLinearGradient(x0, 0, x0 + w, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,' + a.toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(x0, y, w, 1);
+    }
+    return c;
+  }
+
+  /** Kőfal homloka (a hálótermek elején és a belső falakon). */
+  function stoneFace(p, edges, top) {
+    const y0 = top || 0;
+    p.rect(0, y0, T, T - y0, '#4a4354');
+    for (let y = y0 + 3; y < T - 2; y += 4) {
+      p.rect(0, y, T, 1, '#38323f');
+      const off = ((y - y0) / 4) % 2 ? 4 : 0;
+      for (let x = off; x < T; x += 8) p.rect(x, y - 3, 1, 3, '#38323f');
+    }
+    p.rect(0, y0, T, 1, '#625a6e');
+    p.rect(0, T - 2, T, 2, '#26212c');
+    if (edges.w) p.rect(0, y0, 1, T - y0, '#2a2530');
+    if (edges.e) p.rect(T - 1, y0, 1, T - y0, '#2a2530');
+  }
+
+  /** A hálóterem teteje felülről: sötét falkorona, a kápolnánál lila palával. */
+  function chamberTop(p, tx, edges, chapel) {
+    p.rect(0, 0, T, T, chapel ? '#2a2034' : '#1c1822');
+    for (let y = 2; y < T; y += 5) p.rect(0, y, T, 1, chapel ? '#231a2c' : '#17131c');
+    for (let i = 0; i < 4; i++) p.px(Math.floor(hash(tx, i, 3) * T), Math.floor(hash(i, tx, 4) * T), chapel ? '#3a2e48' : '#26212c');
+    if (edges.n) p.rect(0, 0, T, 2, chapel ? '#4a3a5e' : '#38323f');
+    if (edges.w) p.rect(0, 0, 2, T, chapel ? '#3a2e48' : '#2e2836');
+    if (edges.e) p.rect(T - 2, 0, 2, T, '#110e15');
+    if (edges.s) { p.rect(0, T - 2, T, 2, '#0e0b12'); if (chapel) for (let x = 1; x < T; x += 4) p.px(x, T - 3, '#c9a23a'); }
+  }
+
+  function gothicWindow(p, st, edges) {
+    stoneFace(p, edges);
+    p.rect(3, 2, 10, 11, '#2a2530'); p.rect(4, 1, 8, 1, '#2a2530'); p.rect(6, 0, 4, 1, '#2a2530');
+    p.rect(5, 4, 6, 7, '#1a2240'); p.rect(6, 3, 4, 1, '#1a2240');
+    p.rect(7, 3, 2, 8, '#2a2530'); p.rect(5, 7, 6, 1, '#2a2530');
+    p.rect(3, 3, 2, 9, '#6a0f1c'); p.rect(11, 3, 2, 9, '#6a0f1c'); p.px(4, 7, '#4e0a14'); p.px(11, 7, '#4e0a14');
+    p.rect(3, 12, 10, 1, '#26212c');
+  }
+
+  function gothicDoor(p, st, edges) {
+    stoneFace(p, edges);
+    const wood = ['#3a2418', '#4a1418', '#2a2a1c', '#1e2238', '#2e1e34', '#3a1430'][st.door] || '#3a2418';
+    p.rect(3, 2, 10, 14, '#2a2530'); p.rect(4, 1, 8, 1, '#2a2530'); p.rect(6, 0, 4, 1, '#2a2530');
+    p.rect(4, 3, 8, 13, wood); p.rect(5, 2, 6, 1, wood); p.rect(7, 1, 2, 1, wood);
+    p.rect(7, 2, 2, 14, 'rgba(0,0,0,0.3)');
+    for (const y of [5, 11]) p.rect(4, y, 8, 1, '#5a5262');
+    p.px(5, 5, '#8a8296'); p.px(10, 11, '#8a8296'); p.px(10, 9, '#c9a23a');
+    if (st.wall === 6) { p.px(7, 7, '#9ee59a'); p.px(8, 7, '#9ee59a'); p.px(7, 8, '#6ac46a'); }   // az alkimista ajtaján zöldes jel
+  }
+
+  /** Könyvespolc elölről: színes könyvgerincek három polcon; az egymás melletti polcok összeérnek. */
+  const BOOKS = ['#6a0f1c', '#2a3a6a', '#3a5a2a', '#5a2a5e', '#7a5e1a', '#2a2530', '#8a4a24', '#4a1418'];
+  function bookshelf(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#3a2418');
+    p.rect(0, 0, T, 2, '#5a3828'); p.rect(0, 0, T, 1, '#6e4632');
+    for (let s = 0; s < 3; s++) {
+      const y = 2 + s * 5;
+      p.rect(1, y, 14, 4, '#140c08');
+      let x = 1, i = 0;
+      while (x < 15) {
+        const w = 1 + Math.floor(hash(tx * 7 + i, ty + s, 3) * 2), h = 2 + Math.floor(hash(tx + i, ty * 5 + s, 4) * 2.2);
+        const col = BOOKS[Math.floor(hash(tx + i * 3, ty + s * 7, 5) * BOOKS.length)];
+        p.rect(x, y + 4 - h, Math.min(w, 15 - x), h, col);
+        if (h > 2) p.px(x, y + 4 - h + 1, '#c9a23a');
+        x += w + (hash(tx, i, s) < 0.12 ? 1 : 0); i++;
+      }
+      p.rect(0, y + 4, T, 1, '#5a3828');
+    }
+    if (e.w) p.rect(0, 0, 1, T, '#24160e');
+    if (e.e) p.rect(T - 1, 0, 1, T, '#24160e');
+    p.rect(0, T - 1, T, 1, '#1a100a');
+  }
+
+  /** A vámpírgróf trónja: magas, csúcsíves támla, bordó bársony, aranykeret, denevér a támlán. */
+  function throne(p) {
+    marble(p);
+    p.rect(2, 13, 13, 3, 'rgba(8,4,12,0.5)');
+    p.rect(3, 1, 10, 9, '#c9a23a'); p.rect(4, 0, 8, 1, '#c9a23a'); p.px(8, 0, '#e8c860'); p.px(7, 0, '#e8c860');
+    p.rect(4, 2, 8, 7, '#5a0a16'); p.rect(5, 1, 6, 1, '#5a0a16');
+    p.px(6, 4, '#14121a'); p.px(9, 4, '#14121a'); p.rect(7, 4, 2, 2, '#14121a'); p.px(5, 3, '#14121a'); p.px(10, 3, '#14121a');
+    p.rect(3, 9, 10, 4, '#741424'); p.rect(3, 9, 10, 1, '#9a2a3a');
+    p.rect(2, 8, 2, 6, '#c9a23a'); p.rect(12, 8, 2, 6, '#c9a23a'); p.px(2, 8, '#e8c860'); p.px(12, 8, '#e8c860');
+    p.rect(3, 13, 2, 2, '#7a5e1a'); p.rect(11, 13, 2, 2, '#7a5e1a');
+  }
+
+
+  /* ------------------------------------------------------- a kalózhajó */
+
+  const SHIP = () => !!THEME.ship;
+
+  /**
+   * A hajó oldala: kátrányos palánk, a fedélzet felé vastag korlát (karfa, baluszterek), kívül hab.
+   * Ahol két szomszédos oldalon is tenger van, a sarok ferdén le van vágva — így íves a hajótest.
+   */
+  function shipHull(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#3a2416');
+    for (let y = 1; y < T; y += 3) p.rect(0, y, T, 1, '#2a180e');
+    for (let i = 0; i < 3; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 5) * T), '#5a3a22');
+    const rail = (x, y, w, h) => { p.rect(x, y, w, h, '#7a4e28'); p.rect(x, y, w, 1, '#a06a38'); };
+    if (!e.n) { rail(0, 0, T, 3); for (let x = 1; x < T; x += 4) p.px(x, 3, '#5a3a22'); }
+    if (!e.s) { rail(0, T - 4, T, 3); p.rect(0, T - 1, T, 1, 'rgba(0,0,0,0.35)'); }
+    if (!e.w) { p.rect(0, 0, 3, T, '#7a4e28'); p.rect(0, 0, 1, T, '#a06a38'); }
+    if (!e.e) { p.rect(T - 3, 0, 3, T, '#7a4e28'); p.rect(T - 3, 0, 1, T, '#a06a38'); }
+    const seaPx = (x, y) => { p.px(x, y, (x * 3 + y * 5) % 11 === 0 ? '#3f86b8' : '#2a6c9c'); };
+    const cut = (inSea, edgeAt) => {
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) if (inSea(x, y)) seaPx(x, y);
+      for (let i = 0; i < T; i++) { const [x, y] = edgeAt(i); p.px(x, y, '#e9f4fb'); }
+    };
+    if (e.n && e.e && !e.s && !e.w) cut((x, y) => x > y + 1, i => [Math.min(T - 1, i + 2), i]);
+    else if (e.n && e.w && !e.s && !e.e) cut((x, y) => x + y < T - 2, i => [Math.max(0, T - 3 - i), i]);
+    else if (e.s && e.e && !e.n && !e.w) cut((x, y) => x + y > T + 1, i => [Math.min(T - 1, T + 2 - i), i]);
+    else if (e.s && e.w && !e.n && !e.e) cut((x, y) => y > x + 1, i => [i, Math.min(T - 1, i + 2)]);
+    else {
+      if (e.n) for (let i = 0; i < T; i += 2) p.px(i, 0, '#e9f4fb');
+      if (e.s) for (let i = 1; i < T; i += 2) p.px(i, T - 1, '#e9f4fb');
+      if (e.w) for (let i = 0; i < T; i += 2) p.px(0, i, '#e9f4fb');
+      if (e.e) for (let i = 1; i < T; i += 2) p.px(T - 1, i, '#e9f4fb');
+    }
+  }
+
+  /** Válaszfal a hajón: fölül sötét gerenda, ahol előtte szabad a fedélzet, ott lakkozott deszkahomlok. */
+  function bulkhead(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#2a1a10');
+    for (let x = 3; x < T; x += 5) p.rect(x, 0, 1, T, '#22150c');
+    if (e.n) p.rect(0, 0, T, 1, '#4a2e1a');
+    if (e.w) p.rect(0, 0, 1, T, '#3a2414');
+    if (!e.s) return;
+    const top = 5;
+    p.rect(0, top, T, T - top, '#6b4424');
+    for (let y = top + 2; y < T - 1; y += 3) p.rect(0, y, T, 1, '#563419');
+    p.rect(0, top, T, 1, '#8a5a30'); p.rect(0, T - 2, T, 2, '#3a2414');
+    if (e.w) p.rect(0, top, 1, T - top, '#3a2414');
+    if (e.e) p.rect(T - 1, top, 1, T - top, '#3a2414');
+    const v = hash(tx, ty, 31);
+    if (v < 0.2) { p.disc(8, top + 5, 3, '#c9a23a'); p.disc(8, top + 5, 2, '#1c3a5a'); p.px(7, top + 4, '#8fb7e0'); }      // kerek hajóablak
+    else if (v < 0.3) { p.disc(8, top + 5, 3, '#c9b48a'); p.disc(8, top + 5, 2, '#a8905e'); p.disc(8, top + 5, 1, '#c9b48a'); }   // feltekert kötél a kampón
+  }
+
+  /** Kabin teteje: világos deszkatető, rajta (néha) rácsos tetőablak; a szélén szegély. */
+  function cabinTop(p, tx, edges, captain) {
+    p.rect(0, 0, T, T, captain ? '#4a2418' : '#5e3c22');
+    for (let x = 0; x < T; x += 4) p.rect(x, 0, 1, T, captain ? '#3a1a12' : '#4a2e1a');
+    for (let i = 0; i < 3; i++) p.px((tx * 5 + i * 6) % T, (i * 7 + tx) % T, captain ? '#5e2e20' : '#7a5030');
+    if (tx % 3 === 1 && !edges.s) { p.rect(4, 4, 8, 7, '#3a2414'); for (let x = 5; x < 12; x += 2) p.rect(x, 5, 1, 5, '#1a2a3a'); }
+    if (edges.n) p.rect(0, 0, T, 2, captain ? '#c9a23a' : '#7a4e28');
+    if (edges.w) p.rect(0, 0, 2, T, captain ? '#c9a23a' : '#7a4e28');
+    if (edges.e) p.rect(T - 2, 0, 2, T, captain ? '#c9a23a' : '#3a2414');
+    if (edges.s) { p.rect(0, T - 3, T, 3, '#2a1a10'); if (captain) for (let x = 1; x < T; x += 3) p.px(x, T - 3, '#c9a23a'); }
+  }
+  function cabinWall(p, edges, captain) {
+    p.rect(0, 0, T, T, captain ? '#5a2a1c' : '#7a4e2a');
+    for (let y = 2; y < T - 3; y += 3) p.rect(0, y, T, 1, captain ? '#46201a' : '#5e3a1e');
+    p.rect(0, 0, T, 2, captain ? '#c9a23a' : '#4a2e1a');
+    p.rect(0, T - 3, T, 3, '#3a2414'); p.rect(0, T - 3, T, 1, '#5a3a22');
+    if (edges.w) p.rect(0, 0, 2, T - 3, '#3a2414');
+    if (edges.e) p.rect(T - 2, 0, 2, T - 3, '#3a2414');
+  }
+  function porthole(p, edges) {
+    cabinWall(p, edges, false);
+    p.disc(8, 7, 4, '#c9a23a'); p.disc(8, 7, 3, '#8a6a20'); p.disc(8, 7, 2, '#1c3a5a');
+    p.rect(6, 6, 6, 3, '#1c3a5a'); p.px(7, 6, '#8fb7e0');
+    for (const [x, y] of [[4, 7], [12, 7], [8, 3], [8, 11]]) p.px(x, y, '#e8c860');
+  }
+  function cabinDoor(p, st, edges) {
+    cabinWall(p, edges, false);
+    p.rect(4, 3, 8, 13, '#3a2414');
+    p.rect(5, 4, 6, 12, ['#6b4424', '#7a3a24', '#4a4a2a', '#2a3a4a', '#4a2a3a', '#5a2a4a'][st.door] || '#6b4424');
+    for (const y of [6, 12]) p.rect(5, y, 6, 1, '#2b2a2e');
+    p.px(10, 9, '#e8c860'); p.px(6, 6, '#5a5a60'); p.px(6, 12, '#5a5a60');
+    if (st.wall === 6) { p.px(7, 8, '#9ee59a'); p.px(8, 8, '#9ee59a'); }
+  }
+  /** A kapitányi kajüt homloka: aranyszegélyes, ólomüveges tatablakok, kétszárnyú díszajtó. */
+  function sternWindow(p, e) {
+    cabinWall(p, e, true);
+    p.rect(3, 3, 10, 9, '#c9a23a'); p.rect(4, 4, 8, 7, '#f2c76a');
+    for (let x = 4; x < 12; x += 3) p.rect(x + 2, 4, 1, 7, '#5a2a1c');
+    p.rect(4, 7, 8, 1, '#5a2a1c'); p.px(5, 5, '#fff1c2');
+  }
+  function captainDoor(p, e) {
+    cabinWall(p, e, true);
+    p.rect(3, 2, 10, 14, '#c9a23a'); p.rect(4, 3, 8, 13, '#4a1a14');
+    p.rect(7, 3, 2, 13, '#c9a23a'); p.px(6, 9, '#f2d27a'); p.px(9, 9, '#f2d27a');
+    p.disc(8, 1, 1, '#e0dcd0'); p.px(7, 1, '#14121a'); p.px(9, 1, '#14121a');
+  }
+
+  /** Kormánykerék: küllős fakerék a talapzaton. */
+  function helm(p, tx, ty) {
+    deckPlanks(p, tx, ty, 'clean');
+    p.rect(5, 12, 6, 4, '#5a3a22'); p.rect(5, 12, 6, 1, '#7a4e28');
+    p.disc(8, 7, 6, '#4a2e1a'); p.disc(8, 7, 5, '#8a5f35'); p.disc(8, 7, 4, '#4a2e1a'); p.disc(8, 7, 3, '#b07c48');
+    p.disc(8, 7, 1, '#c9a23a');
+    for (let a = 0; a < 8; a++) {
+      const c = Math.cos(a * Math.PI / 4), s = Math.sin(a * Math.PI / 4);
+      for (let r = 1; r <= 7; r++) p.px(8 + Math.round(c * r), 7 + Math.round(s * r), r > 5 ? '#c9a23a' : '#6b4424');
+    }
+  }
+  /** Ládarakás: kötéllel átkötött rakomány. */
+  function crates(p, tx, ty) {
+    deckPlanks(p, tx, ty);
+    p.rect(1, 13, 15, 3, 'rgba(0,0,0,0.35)');
+    const box = (x, y, w, h) => { p.rect(x, y, w, h, '#8a6a40'); p.rect(x, y, w, 1, '#b08a58'); p.rect(x, y + h - 1, w, 1, '#5e4127'); p.rect(x, y, 1, h, '#6b4a2b'); p.rect(x + w - 1, y, 1, h, '#6b4a2b'); p.px(x + 1, y + 1, '#5e4127'); p.px(x + w - 2, y + h - 2, '#5e4127'); };
+    box(1, 6, 8, 8); box(8, 7, 7, 7); box(4, 1, 7, 6);
+    p.rect(0, 9, 16, 1, '#c9b48a'); p.rect(7, 1, 1, 13, '#c9b48a');
+    if (hash(tx, ty, 2) < 0.5) { p.rect(10, 9, 3, 2, '#2b2a2e'); p.px(11, 9, '#e8e4d8'); }
+  }
+  /** Horgony a fedélzeten, mellette a lánc. */
+  function anchor(p, tx, ty) {
+    deckPlanks(p, tx, ty);
+    const ir = '#3a3a42', irL = '#6a6a74';
+    p.rect(7, 1, 2, 11, ir); p.rect(7, 1, 1, 11, irL); p.disc(8, 2, 2, ir); p.disc(8, 2, 1, '#9a8a70');
+    p.rect(4, 4, 8, 1, ir);
+    for (let x = 3; x <= 13; x++) { const y = 12 - Math.round(Math.sin((x - 3) / 10 * Math.PI) * 3); p.px(x, y, ir); p.px(x, y + 1, ir); }
+    p.rect(2, 9, 2, 2, ir); p.rect(12, 9, 2, 2, ir);
+    for (let i = 0; i < 6; i++) p.px(13 + (i % 2), 1 + i * 2, '#5a5a62');
+  }
+  /** A rakodónyílás rácsa: fakeret, alatta a sötét raktér (rá lehet lépni). */
+  function grate(p, tx, ty) {
+    p.rect(0, 0, T, T, '#3a2414');
+    p.rect(1, 1, 14, 14, '#0e0a08');
+    for (let i = 2; i < T - 1; i += 3) { p.rect(i, 1, 1, 14, '#6b4424'); p.rect(1, i, 14, 1, '#6b4424'); }
+    p.rect(0, 0, T, 1, '#8a5a30');
+  }
+  /** Vizeshordó a főfedélzeten (a „kút”): nagy hordó állványon, csappal, merőkanállal. */
+  function waterCask(p) {
+    deckPlanks(p, 0, 0, 'clean');
+    p.rect(2, 13, 13, 3, 'rgba(0,0,0,0.35)');
+    p.rect(2, 11, 12, 3, '#4a2e1a');
+    p.disc(8, 7, 6, '#3a3a40'); p.disc(8, 7, 5, '#8a5f35'); p.disc(8, 7, 4, '#6b4424');
+    p.disc(8, 7, 3, '#1c3a5a'); p.px(7, 6, '#5a9fcc');
+    p.rect(3, 5, 10, 1, '#3a3a40'); p.rect(3, 9, 10, 1, '#3a3a40');
+    p.rect(13, 3, 1, 6, '#c9b48a'); p.disc(13, 9, 1, '#c9b48a');
+  }
+  /** A hajószakács pultja (a „pékbódé”): hordókon deszka, rajta hal, kenyér, rumosüveg. */
+  function galley(p) {
+    deckPlanks(p, 0, 0, 'clean');
+    p.rect(1, 14, 14, 2, 'rgba(0,0,0,0.35)');
+    p.disc(3, 12, 3, '#6b4424'); p.disc(13, 12, 3, '#6b4424');
+    p.rect(0, 6, 16, 4, '#8a5f35'); p.rect(0, 6, 16, 1, '#b07c48');
+    p.rect(2, 4, 5, 2, '#9ab0bc'); p.px(1, 5, '#6a8090'); p.px(6, 4, '#e8e4d8');
+    p.rect(8, 4, 3, 2, '#d8a050'); p.px(9, 4, '#f0c878');
+    p.rect(12, 1, 2, 5, '#3a6a2a'); p.rect(12, 0, 2, 1, '#c9b48a');
+  }
+
+
+  /* ------------------------------------------------------- vásár és mocsár */
+
+  const FAIR = () => !!THEME.fair, SWAMP = () => !!THEME.swamp;
+
+  /** A porond fűrészpora; a szélén piros-fehér palánk. */
+  function sawdust(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#c9a868');
+    for (let i = 0; i < 14; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 30) * T), i % 3 ? '#b8955a' : '#dcc088');
+    const curb = (x, y, w, h, vert) => { for (let i = 0; i < (vert ? h : w); i += 4) p.rect(vert ? x : x + i, vert ? y + i : y, vert ? w : 4, vert ? 4 : h, (Math.floor(i / 4) + tx + ty) % 2 ? '#f2efe6' : '#c0443a'); };
+    if (e.n) curb(0, 0, T, 3, false);
+    if (e.s) curb(0, T - 3, T, 3, false);
+    if (e.w) curb(0, 0, 3, T, true);
+    if (e.e) curb(T - 3, 0, 3, T, true);
+  }
+  /** Sátorvászon: fölül csíkos, elöl csíkos homlok csipkés szegéllyel. */
+  function canvasWall(p, tx, ty, e) {
+    for (let x = 0; x < T; x += 4) p.rect(x, 0, 4, T, ((x >> 2) + tx) % 2 ? '#f2efe6' : '#b8322a');
+    p.rect(0, 0, T, T, 'rgba(0,0,0,0.25)');
+    if (!e.s) return;
+    for (let x = 0; x < T; x += 4) p.rect(x, 4, 4, T - 4, ((x >> 2) + tx) % 2 ? '#f2efe6' : '#c0443a');
+    p.rect(0, 4, T, 1, '#8a2a20');
+    for (let x = 0; x < T; x += 4) p.disc(x + 2, 6, 2, '#e8c860');
+    p.rect(0, T - 1, T, 1, 'rgba(0,0,0,0.35)');
+  }
+  /** Tükörfal: aranykeretes tükör, benne halvány tükörkép és csillanás. */
+  function mirrorWall(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#3a3442');
+    p.rect(1, 1, T - 2, T - 2, '#8a96aa');
+    if (e.n) p.rect(0, 0, T, 1, '#c9a23a');
+    if (!e.s) { p.px(4 + (tx % 6), 5, '#e8f0ff'); return; }
+    p.rect(1, 4, T - 2, T - 5, '#9fb2cc');
+    for (let y = 4; y < T - 1; y++) p.rect(1, y, T - 2, 1, y % 3 ? '#a8bad2' : '#94a8c4');
+    for (let i = 0; i < 4; i++) p.px(3 + i + (tx % 5), 6 + i * 2, '#f2f6ff');
+    p.rect(0, 3, T, 1, '#c9a23a'); p.rect(0, 3, 1, T - 3, '#c9a23a'); p.rect(T - 1, 3, 1, T - 3, '#8a6a20'); p.rect(0, T - 1, T, 1, '#8a6a20');
+  }
+  /** Vásári bódé: tarka, csíkos ponyva, pult a portékával (céllövölde, vattacukor, jóslás…). */
+  function boothTile(p, tx, ty) {
+    grass(p, tx, ty);
+    const pal = [['#c0443a', '#f2efe6'], ['#3f78c4', '#f3d36b'], ['#3e9a5a', '#f2efe6'], ['#8a55c4', '#f3d36b']][Math.floor(tx / 5) % 4];
+    p.rect(0, 14, T, 2, 'rgba(0,0,0,0.3)');
+    p.rect(1, 4, 1, 10, '#5e4127'); p.rect(14, 4, 1, 10, '#5e4127');
+    for (let x = 0; x < T; x += 2) p.rect(x, 0, 2, 5, (x / 2) % 2 ? pal[1] : pal[0]);
+    for (let x = 0; x < T; x += 4) p.disc(x + 2, 5, 1, pal[0]);
+    p.rect(0, 9, T, 5, '#8a5f35'); p.rect(0, 9, T, 1, '#b07c48');
+    const k = (tx * 7 + ty) % 4;
+    if (k === 0) { for (const x of [3, 7, 11]) { p.disc(x, 7, 2, '#f2efe6'); p.px(x, 7, '#c0443a'); } }                 // céltáblák
+    else if (k === 1) { p.disc(5, 6, 3, '#f7b7d2'); p.disc(11, 6, 3, '#bfe3ff'); p.rect(5, 8, 1, 2, '#f2efe6'); p.rect(11, 8, 1, 2, '#f2efe6'); }   // vattacukor
+    else if (k === 2) { p.disc(8, 6, 3, '#9fd0ff'); p.px(7, 5, '#ffffff'); p.rect(6, 8, 5, 1, '#5a2a5e'); }                // jósgömb
+    else { for (const [x, c] of [[3, '#e0524b'], [6, '#f3d36b'], [9, '#3f78c4'], [12, '#3e9a5a']]) p.rect(x, 6, 2, 3, c); } // nyeremények
+  }
+  /** A porond közepén: csíkos dob alakú talapzat, tetején csillag. */
+  function pedestal(p) {
+    sawdust(p, 0, 0, {});
+    p.disc(9, 11, 6, 'rgba(0,0,0,0.3)');
+    p.disc(8, 10, 6, '#c0443a'); p.disc(8, 9, 6, '#e8c860'); p.disc(8, 9, 5, '#c0443a');
+    for (let a = 0; a < 8; a += 2) p.px(8 + Math.round(Math.cos(a * Math.PI / 4) * 4), 9 + Math.round(Math.sin(a * Math.PI / 4) * 4), '#f2efe6');
+    p.rect(7, 6, 3, 3, '#f3d36b'); p.px(8, 5, '#f3d36b'); p.px(6, 7, '#f3d36b'); p.px(10, 7, '#f3d36b');
+  }
+  /** Vásári lámpaoszlop: csíkos rúd, tetején színes lámpa (közte égősor feszül). */
+  function fairLamp(p, tx, ty) {
+    grass(p, tx, ty);
+    p.disc(8, 15, 2, 'rgba(0,0,0,0.3)');
+    for (let y = 5; y < 15; y += 2) p.rect(7, y, 2, 2, (y >> 1) % 2 ? '#f2efe6' : '#c0443a');
+    p.rect(5, 1, 6, 5, '#2b2a2e'); p.rect(6, 2, 4, 3, '#ffd25a'); p.px(6, 2, '#fff1c2');
+  }
+  /** Vásári apróság a fűben: pattogatott kukorica, konfetti, jegy, lufi. */
+  function fairLitter(p, tx, ty) {
+    const v = hash(tx, ty, 13);
+    if (v < 0.3) { for (let i = 0; i < 5; i++) p.disc(3 + Math.floor(hash(tx, ty, 20 + i) * 10), 3 + Math.floor(hash(tx, ty, 30 + i) * 10), 1, '#f6efcf'); }
+    else if (v < 0.6) { const c = ['#e0524b', '#f3d36b', '#3f78c4', '#3e9a5a', '#e88fb4']; for (let i = 0; i < 8; i++) p.px(1 + Math.floor(hash(tx, ty, 40 + i) * 14), 1 + Math.floor(hash(tx, ty, 50 + i) * 14), c[i % c.length]); }
+    else if (v < 0.8) { p.rect(5, 7, 6, 3, '#f3d36b'); p.rect(5, 7, 1, 3, '#c0443a'); p.px(8, 8, '#8a6a20'); }
+    else { p.disc(8, 5, 3, '#e0524b'); p.px(7, 4, '#ffb0a8'); for (let y = 8; y < 14; y++) p.px(8 + (y % 2), y, '#d8d2c4'); }
+  }
+  /** A nagy tárgyak (óriáskerék, körhinta, cirkuszkocsi) talpa: fű, rajta árnyék. */
+  function propFoot(p, tx, ty) { grass(p, tx, ty); p.rect(0, 2, T, 12, 'rgba(0,0,0,0.22)'); }
+
+  /** Mocsárvíz: fekete-zöld, békalencse, néha tavirózsa; a parton iszap. */
+  function swampWater(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#1c271a');
+    for (let i = 0; i < 5; i++) p.px(Math.floor(hash(tx, ty, i) * T), Math.floor(hash(tx, ty, i + 9) * T), i % 2 ? '#3a5a2a' : '#2a3c22');
+    p.rect(Math.floor(hash(tx, ty, 3) * 10), 3 + Math.floor(hash(tx, ty, 4) * 10), 4, 1, '#26361f');
+    if (hash(tx, ty, 7) < 0.14) {
+      const x = 4 + Math.floor(hash(tx, ty, 8) * 8), y = 4 + Math.floor(hash(tx, ty, 9) * 8);
+      p.disc(x, y, 3, '#3e6a2e'); p.px(x + 2, y, '#1c271a'); p.px(x + 3, y, '#1c271a'); p.px(x - 1, y - 1, '#5a8a3e');
+      if (hash(tx, ty, 10) < 0.4) { p.px(x, y - 1, '#f2b8d0'); p.px(x - 1, y, '#f2b8d0'); p.px(x, y, '#f3d36b'); }
+    }
+    const mud = side => {
+      for (let i = 0; i < T; i++) {
+        const d = 2 + Math.floor(hash(tx * 7 + i, ty, side) * 2);
+        if (side === 1) { p.rect(i, 0, 1, d, '#3a3020'); p.px(i, d, '#2a2416'); }
+        if (side === 2) { p.rect(i, T - d, 1, d, '#3a3020'); }
+        if (side === 3) { p.rect(0, i, d, 1, '#3a3020'); }
+        if (side === 4) { p.rect(T - d, i, d, 1, '#3a3020'); }
+      }
+    };
+    if (e.n) mud(1); if (e.s) mud(2); if (e.w) mud(3); if (e.e) mud(4);
+  }
+  /** Mohos palló a mocsár fölött, cölöpökkel. */
+  function swampBoards(p, tx, ty, vert) {
+    p.rect(0, 0, T, T, '#1c271a');
+    if (vert) {
+      p.rect(2, 0, 12, T, '#5e5444');
+      for (let y = 0; y < T; y += 4) { p.rect(2, y + 3, 12, 1, '#3e3628'); p.px(4 + (y % 7), y + 1, '#7a6e58'); }
+      p.rect(1, 0, 1, T, '#2a2418'); p.rect(14, 0, 1, T, '#2a2418');
+      if (hash(tx, ty, 1) < 0.5) { p.rect(1, 6, 2, 3, '#3a3020'); p.rect(13, 11, 2, 3, '#3a3020'); }
+    } else {
+      p.rect(0, 2, T, 12, '#5e5444');
+      for (let x = 0; x < T; x += 4) { p.rect(x + 3, 2, 1, 12, '#3e3628'); p.px(x + 1, 4 + (x % 7), '#7a6e58'); }
+      p.rect(0, 1, T, 1, '#2a2418'); p.rect(0, 14, T, 1, '#2a2418');
+    }
+    if (hash(tx, ty, 5) < 0.4) { p.px(5, 7, '#4a6a2a'); p.px(6, 7, '#4a6a2a'); p.px(6, 8, '#3a5a22'); }   // moha
+  }
+  /** Görbe, korhadt fa, lelógó mohával. */
+  function swampTree(p, tx, ty) {
+    grass(p, tx, ty);
+    p.disc(9, 13, 5, 'rgba(0,0,0,0.35)');
+    p.rect(7, 7, 3, 8, '#3a2e22'); p.px(6, 14, '#3a2e22'); p.px(10, 14, '#3a2e22');
+    for (let i = 0; i < 6; i++) { p.px(8 - i, 7 - Math.floor(i / 2), '#3a2e22'); p.px(9 + i, 6 - Math.floor(i / 2), '#3a2e22'); }
+    p.disc(8, 4, 4, '#2e3c22'); p.disc(6, 3, 2, '#3e5030');
+    for (const x of [3, 6, 11, 13]) for (let y = 4; y < 4 + 3 + (x % 3); y++) p.px(x, y, '#6a7a4a');
+  }
+  /** Gyékény a vízparton. */
+  function reeds(p, tx, ty) {
+    grass(p, tx, ty);
+    for (let i = 0; i < 7; i++) {
+      const x = 1 + Math.floor(hash(tx, ty, i) * 13), h = 6 + Math.floor(hash(tx, ty, i + 9) * 6);
+      p.rect(x, T - h, 1, h, '#5a7a3a');
+      if (i % 2) { p.rect(x, T - h - 3, 1, 3, '#6a3a1e'); p.px(x, T - h - 4, '#5a7a3a'); }
+    }
+  }
+  /** Deszkafal (mocsári kunyhó): elöl szürkült, függőleges deszkák. */
+  function shackWall(p, tx, ty, e) {
+    p.rect(0, 0, T, T, '#2a241a');
+    if (!e.s) return;
+    p.rect(0, 4, T, T - 4, '#5e5444');
+    for (let x = 0; x < T; x += 3) p.rect(x, 4, 1, T - 4, '#3e3628');
+    p.rect(0, 4, T, 1, '#7a6e58'); p.rect(0, T - 1, T, 1, '#2a2418');
+    if (hash(tx, ty, 2) < 0.25) { p.rect(5, 7, 5, 4, '#1a1a14'); p.rect(5, 7, 5, 1, '#7a6e58'); p.px(6, 8, '#f3d36b'); }
+  }
+  /** A sámán totemje a cölöpemelvény közepén. */
+  function totem(p) {
+    deckPlanks(p, 0, 0, 'clean');
+    p.disc(9, 14, 4, 'rgba(0,0,0,0.35)');
+    p.rect(5, 1, 6, 14, '#6b4a2b'); p.rect(5, 1, 1, 14, '#8a6a40');
+    p.rect(5, 2, 6, 1, '#3a2a1c'); p.px(6, 4, '#f2efe6'); p.px(9, 4, '#f2efe6'); p.rect(7, 6, 2, 1, '#c0443a');
+    p.rect(5, 8, 6, 1, '#3a2a1c'); p.px(6, 10, '#3e9a5a'); p.px(9, 10, '#3e9a5a'); p.rect(6, 12, 4, 1, '#f3d36b');
+    p.rect(2, 3, 3, 2, '#8a6a40'); p.rect(11, 3, 3, 2, '#8a6a40');
+    p.disc(8, 0, 2, '#e8e4d8'); p.px(7, 0, '#1c1a20'); p.px(9, 0, '#1c1a20');
+  }
+  /** Lámpás egy görbe boton (mocsár). */
+  function swampLamp(p, tx, ty) {
+    grass(p, tx, ty);
+    p.rect(7, 4, 1, 11, '#4a3a28'); p.px(8, 4, '#4a3a28'); p.px(9, 4, '#4a3a28'); p.px(10, 5, '#4a3a28');
+    p.rect(9, 6, 3, 4, '#2b2a2e'); p.rect(10, 7, 1, 2, '#9fe0a0');
+  }
+  /** Apróság a mocsárban: gomba, csont, béka, pocsolya. */
+  function swampLitter(p, tx, ty) {
+    const v = hash(tx, ty, 13);
+    if (v < 0.35) { for (let i = 0; i < 3; i++) { const x = 3 + i * 4, y = 7 + (i % 2) * 3; p.rect(x, y + 2, 1, 2, '#d8d0bc'); p.rect(x - 1, y, 3, 2, i % 2 ? '#c0443a' : '#a89070'); } }
+    else if (v < 0.6) { p.rect(4, 9, 7, 1, '#cfc6b0'); p.px(3, 8, '#cfc6b0'); p.px(11, 10, '#cfc6b0'); }
+    else if (v < 0.8) { p.disc(8, 9, 2, '#4a7a2a'); p.px(7, 8, '#f3d36b'); p.px(9, 8, '#f3d36b'); p.rect(5, 11, 2, 1, '#4a7a2a'); p.rect(10, 11, 2, 1, '#4a7a2a'); }
+    else { p.disc(8, 9, 3, '#2a3a2a'); p.px(7, 8, '#4a6a6a'); }
+  }
+
+  /* --------------------------------------------- tetők és nagy díszek */
+
+  /** Tető a megadott méretben: cirkuszsátor, sátor, nádtető, kabin, kapitányi kajüt. */
+  function roofTexture(kind, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const p = painter(ctx, 0, 0);
+    if (kind === 'bigtop') {
+      const cx = w / 2, cy = h / 2, R = Math.hypot(cx, cy);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const a = Math.atan2(y - cy, x - cx), d = Math.hypot(x - cx, y - cy) / R;
+        const stripe = Math.floor((a + Math.PI) / (Math.PI / 12)) % 2;
+        const shade = 1 - d * 0.25;
+        const base = stripe ? [242, 239, 230] : [192, 52, 44];
+        ctx.fillStyle = 'rgb(' + base.map(v => Math.round(v * shade)).join(',') + ')';
+        ctx.fillRect(x, y, 1, 1);
+      }
+      for (let x = 0; x < w; x += 8) { p.disc(x + 4, h - 3, 4, '#e8c860'); p.disc(x + 4, 2, 3, '#e8c860'); }
+      for (let y = 0; y < h; y += 8) { p.disc(2, y + 4, 3, '#e8c860'); p.disc(w - 3, y + 4, 3, '#e8c860'); }
+      p.disc(cx, cy, 5, '#8a6a20'); p.disc(cx, cy, 3, '#e8c860');
+      p.rect(cx, cy - 22, 2, 22, '#5e4127'); p.rect(cx + 2, cy - 22, 10, 6, '#3f78c4'); p.rect(cx + 2, cy - 22, 10, 1, '#6a9ad8');
+    } else if (kind === 'tent') {
+      for (let x = 0; x < w; x += 6) p.rect(x, 0, 6, h, (x / 6) % 2 ? '#f3d36b' : '#6a3a9a');
+      p.rect(0, Math.floor(h / 2) - 1, w, 3, '#3a1a5a');
+      for (let x = 0; x < w; x += 6) p.disc(x + 3, h - 3, 3, '#3a1a5a');
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, Math.floor(h / 2) + 2, w, Math.ceil(h / 2) - 2);
+      p.rect(Math.floor(w / 2) - 44, 6, 88, 12, '#2a1a3a'); p.rect(Math.floor(w / 2) - 43, 7, 86, 10, '#c9a23a');
+      ctx.fillStyle = '#2a1a3a'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('TÜKÖRLABIRINTUS', w / 2, 14.5);
+    } else if (kind === 'hut') {
+      p.rect(0, 0, w, h, '#8a7440');
+      for (let x = 0; x < w; x++) for (let y = (x * 5) % 4; y < h; y += 3 + ((x * 7) % 4)) p.rect(x, y, 1, 2, x % 2 ? '#6e5a30' : '#a08a52');
+      for (let i = 0; i < 9; i++) p.rect(Math.floor(hash(i, w, 1) * (w - 6)), Math.floor(hash(i, h, 2) * (h - 4)), 6, 3, '#4a5a2a');
+      p.rect(0, Math.floor(h / 2) - 1, w, 2, '#5a4a28');
+      p.rect(0, h - 4, w, 4, '#5a4a28'); for (let x = 0; x < w; x += 2) p.px(x, h - 1, '#3a3018');
+    } else {
+      const cap = kind === 'captain';
+      p.rect(0, 0, w, h, cap ? '#4a2418' : '#5e3c22');
+      for (let y = 0; y < h; y += 4) { p.rect(0, y + 3, w, 1, cap ? '#3a1a12' : '#4a2e1a'); if (hash(y, w, 3) < 0.5) p.rect(Math.floor(hash(y, h, 4) * w), y, 1, 3, cap ? '#3a1a12' : '#4a2e1a'); }
+      p.rect(0, 0, w, 3, cap ? '#c9a23a' : '#7a4e28'); p.rect(0, h - 4, w, 4, '#2a1a10');
+      p.rect(0, 0, 3, h, cap ? '#c9a23a' : '#7a4e28'); p.rect(w - 3, 0, 3, h, cap ? '#c9a23a' : '#3a2414');
+      const sx = Math.floor(w / 2) - 6, sy = Math.floor(h / 2) - 5;
+      p.rect(sx, sy, 12, 10, '#3a2414'); for (let x = sx + 1; x < sx + 12; x += 2) p.rect(x, sy + 1, 1, 8, '#1a2a3a');
+      if (cap) { p.disc(8, 8, 3, '#c9a23a'); p.disc(8, 8, 2, '#ffd25a'); }
+    }
+    return c;
+  }
+
+  /** Óriáskerék: a kerék (forog) és a lábak külön, a kabinok egyenként. */
+  function wheelTextures() {
+    const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(painter(c.getContext('2d'), 0, 0), c.getContext('2d')); return c; };
+    const R = 50;
+    return {
+      wheelRing: mk(R * 2 + 4, R * 2 + 4, (p, ctx) => {
+        const cx = R + 2, cy = R + 2;
+        ctx.strokeStyle = '#d8d2c4'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R - 2, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#a8a294'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R - 9, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * (R - 2), cy + Math.sin(a) * (R - 2)); ctx.stroke(); }
+        for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12; p.rect(Math.round(cx + Math.cos(a) * (R - 2)) - 1, Math.round(cy + Math.sin(a) * (R - 2)) - 1, 2, 2, ['#e0524b', '#f3d36b', '#3f78c4', '#3e9a5a'][i % 4]); }
+        p.disc(cx, cy, 4, '#5a5a62'); p.disc(cx, cy, 2, '#c9a23a');
+      }),
+      wheelLegs: mk(84, 70, (p, ctx) => {
+        ctx.strokeStyle = '#7a7a84'; ctx.lineWidth = 3;
+        for (const [x0, x1] of [[6, 42], [78, 42]]) { ctx.beginPath(); ctx.moveTo(x0, 70); ctx.lineTo(x1, 4); ctx.stroke(); }
+        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(20, 46); ctx.lineTo(64, 46); ctx.stroke();
+        p.rect(0, 64, 84, 6, '#5a5a62');
+      }),
+      gondola: mk(10, 10, p => { p.rect(4, 0, 2, 3, '#5a5a62'); p.rect(1, 3, 8, 6, '#e8e4d8'); p.rect(1, 3, 8, 2, '#c0443a'); p.rect(2, 5, 6, 2, '#2a3a5a'); }),
+      carouselTop: mk(84, 84, (p, ctx) => {
+        const cx = 42, cy = 42;
+        for (let y = 0; y < 84; y++) for (let x = 0; x < 84; x++) {
+          const d = Math.hypot(x - cx, y - cy); if (d > 40) continue;
+          const a = Math.atan2(y - cy, x - cx), s = Math.floor((a + Math.PI) / (Math.PI / 8)) % 2;
+          ctx.fillStyle = s ? '#f3d36b' : '#3f78c4'; ctx.fillRect(x, y, 1, 1);
+        }
+        for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10; p.disc(Math.round(cx + Math.cos(a) * 39), Math.round(cy + Math.sin(a) * 39), 3, '#c0443a'); }
+        p.disc(cx, cy, 5, '#e8c860'); p.disc(cx, cy, 2, '#c0443a');
+      }),
+      carouselBase: mk(84, 40, (p, ctx) => {
+        ctx.fillStyle = '#8a5f35'; ctx.beginPath(); ctx.ellipse(42, 26, 40, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#b07c48'; ctx.beginPath(); ctx.ellipse(42, 24, 40, 12, 0, 0, Math.PI * 2); ctx.fill();
+        for (const [x, c] of [[14, '#f2efe6'], [30, '#3a2a1c'], [54, '#f2efe6'], [70, '#c9a26a']]) {
+          p.rect(x + 3, 0, 1, 24, '#e8c860');
+          p.rect(x, 14, 8, 4, c); p.rect(x + 6, 11, 2, 4, c); p.rect(x + 1, 18, 1, 3, c); p.rect(x + 6, 18, 1, 3, c);
+        }
+      }),
+      caravan0: caravanTexture('#c0443a', '#f3d36b'),
+      caravan1: caravanTexture('#3f78c4', '#f2efe6'),
+      caravan2: caravanTexture('#3e9a5a', '#f3d36b'),
+      caravan3: caravanTexture('#8a55c4', '#f2efe6'),
+      caravan4: caravanTexture('#d29a2e', '#c0443a')
+    };
+  }
+  function caravanTexture(body, trim) {
+    const c = document.createElement('canvas');
+    c.width = 34; c.height = 30;
+    const p = painter(c.getContext('2d'), 0, 0);
+    p.rect(2, 26, 30, 4, 'rgba(0,0,0,0.3)');
+    p.rect(2, 4, 30, 20, body); p.rect(2, 4, 30, 2, trim);
+    for (let x = 2; x < 32; x += 4) p.rect(x, 0, 4, 5, (x / 4) % 2 ? trim : '#5e4127');
+    p.rect(5, 9, 7, 6, '#2a3a5a'); p.rect(5, 9, 7, 1, trim); p.px(6, 10, '#9fd0ff');
+    p.rect(22, 10, 6, 14, '#5e4127'); p.px(26, 17, trim);
+    for (let x = 4; x < 30; x += 6) p.px(x, 20, trim);
+    for (const x of [8, 26]) { p.disc(x, 25, 4, '#3a2a1c'); p.disc(x, 25, 3, '#8a5f35'); p.disc(x, 25, 1, '#3a2a1c'); }
+    return c;
+  }
+
+
+  /* ----------------------------------------------- a Holdkóros Fogadó (hub) */
+
+  /** Söntéspult elölről: vastag fa pult, rajta korsók, gyertya. */
+  function barCounter(p, tx) {
+    floor(p, tx % 3);
+    p.rect(0, 2, T, 14, '#5a3420'); p.rect(0, 2, T, 3, '#8a5a30'); p.rect(0, 2, T, 1, '#a8774a');
+    for (let x = 1; x < T; x += 5) p.rect(x, 6, 1, 9, '#46281a');
+    p.rect(0, 14, T, 2, '#2a180e');
+    const k = tx % 4;
+    if (k === 0) { p.rect(4, 0, 4, 4, '#d8d2c4'); p.rect(4, 0, 4, 1, '#f6efe0'); p.rect(8, 1, 1, 2, '#d8d2c4'); }
+    else if (k === 1) { p.rect(6, -1, 2, 4, '#3a6a2a'); p.rect(6, -1, 2, 1, '#c9b48a'); }
+    else if (k === 2) { p.rect(5, 0, 1, 3, '#efe6cf'); p.px(5, -1, '#ffd25a'); p.rect(9, 1, 4, 2, '#c9a23a'); }
+  }
+  /** Ketrec a kisállatboltban, benne egy állatkával (macska, kutya, denevér, holló, béka, sárkány). */
+  function petCage(p, tx) {
+    floor(p, tx % 3);
+    p.rect(1, 2, 14, 13, '#2a1a10'); p.rect(2, 3, 12, 11, '#3a2a1c');
+    const kind = 1 + (tx % 6);
+    p.rect(1, 13, 14, 2, '#5a3a22');
+    const col = ['#1c1a20', '#b07c48', '#3a3040', '#14121a', '#4a8a2a', '#3e9a5a'][kind - 1];
+    p.rect(5, 8, 6, 4, col); p.rect(6, 6, 4, 3, col); p.px(7, 7, '#f3d36b'); p.px(9, 7, '#f3d36b');
+    for (let x = 2; x < 14; x += 2) p.rect(x, 3, 1, 10, '#c9a23a');
+    p.rect(1, 2, 14, 1, '#e8c860');
+  }
+  /** Álló tükör aranykeretben (a ruhatár). */
+  function standMirror(p) {
+    floor(p, 1);
+    p.rect(3, 14, 10, 2, '#2a1a10');
+    p.rect(3, 0, 10, 14, '#c9a23a'); p.rect(4, 1, 8, 12, '#9fb2cc');
+    for (let i = 0; i < 5; i++) p.px(5 + i, 3 + i, '#f2f6ff');
+    p.rect(4, 7, 8, 1, '#a8bad2');
+  }
+  /** Ruhaállvány: fogason lógó ingek, kalap a tetején. */
+  function clothesRack(p, tx) {
+    floor(p, 2);
+    p.rect(2, 1, 1, 14, '#5e4127'); p.rect(13, 1, 1, 14, '#5e4127'); p.rect(2, 1, 12, 1, '#8a5f35');
+    const cols = [['#c0443a', '#3f78c4', '#3e9a5a'], ['#8a55c4', '#d29a2e', '#2fa3a0']][tx % 2];
+    cols.forEach((c, i) => { p.rect(3 + i * 4, 2, 3, 8, c); p.rect(3 + i * 4, 2, 3, 1, '#2b2a2e'); });
+    p.rect(2, 14, 12, 2, '#3a2a1c');
+  }
+  /** A csapatok hirdetőtáblája: papírok, rajzszögek, egy farkasos plakát. */
+  function partyBoard(p) {
+    floor(p, 0);
+    p.rect(2, 4, 2, 12, '#5e4127'); p.rect(12, 4, 2, 12, '#5e4127');
+    p.rect(0, 1, 16, 11, '#7a5434'); p.rect(1, 2, 14, 9, '#a07a50');
+    p.rect(2, 3, 5, 6, '#efe6cf'); p.rect(8, 3, 6, 4, '#f2ead6'); p.rect(9, 7, 4, 3, '#e8dcc0');
+    p.px(4, 3, '#c0443a'); p.px(11, 3, '#3f78c4'); p.px(10, 7, '#3e9a5a');
+    p.rect(3, 5, 3, 1, '#8a8070'); p.rect(3, 7, 2, 1, '#8a8070'); p.px(10, 5, '#5a5a62'); p.px(11, 4, '#5a5a62');
+  }
+  /** A kijárat: kétszárnyú ajtó, mögüle holdfény szűrődik ki — innen indulsz játszani. */
+  function exitDoor(p) {
+    p.rect(0, 0, T, T, '#1a2240');
+    p.rect(0, 0, T, 2, '#3b2a1c');
+    p.rect(1, 2, 6, 14, '#5a3420'); p.rect(9, 2, 6, 14, '#5a3420');
+    p.rect(7, 2, 2, 14, '#9fc0ff');
+    for (const x of [1, 9]) { p.rect(x, 6, 6, 1, '#2b2a2e'); p.rect(x, 12, 6, 1, '#2b2a2e'); }
+    p.px(6, 9, '#e8c860'); p.px(9, 9, '#e8c860');
+  }
+  /** Szőnyeg (járható): bordó, aranyszegéllyel. */
+  function hubRug(p, tx, ty, e) {
+    floor(p, (tx + ty) % 3);
+    const x0 = e.w ? 1 : 0, x1 = e.e ? T - 1 : T, y0 = e.n ? 1 : 0, y1 = e.s ? T - 1 : T;
+    p.rect(x0, y0, x1 - x0, y1 - y0, '#7a1c24');
+    for (let y = y0 + 2; y < y1 - 1; y += 4) for (let x = x0 + 2; x < x1 - 1; x += 4) p.px(x, y, '#a83a40');
+    if (e.w) p.rect(1, y0, 1, y1 - y0, '#c9a23a');
+    if (e.e) p.rect(T - 2, y0, 1, y1 - y0, '#c9a23a');
+    if (e.n) p.rect(x0, 1, x1 - x0, 1, '#c9a23a');
+    if (e.s) p.rect(x0, T - 2, x1 - x0, 1, '#c9a23a');
+  }
+  function hubBarrel(p) {
+    floor(p, 1);
+    p.disc(9, 11, 6, 'rgba(0,0,0,0.3)');
+    p.rect(3, 2, 10, 13, '#7a4f2a'); p.rect(3, 2, 10, 2, '#9a6a3a');
+    for (const y of [4, 9, 13]) p.rect(3, y, 10, 1, '#3a3a40');
+    p.rect(7, 7, 2, 2, '#3a2414');
+  }
+  function hubPlant(p) {
+    floor(p, 2);
+    p.rect(5, 10, 6, 5, '#8a4a2a'); p.rect(4, 10, 8, 1, '#a85a34');
+    p.disc(8, 6, 4, '#2f6b32'); p.disc(6, 4, 2, '#43883f'); p.disc(10, 5, 2, '#43883f'); p.px(8, 2, '#5aa052');
+  }
+
+
+  /** Farönkpad a tábortűz körül. */
+  function logBench(p, tx, ty) {
+    grass(p, tx, ty);
+    p.rect(1, 10, 14, 4, 'rgba(0,0,0,0.25)');
+    p.rect(1, 6, 14, 5, '#7a4f2a'); p.rect(1, 6, 14, 1, '#a8774a'); p.rect(1, 10, 14, 1, '#4a2e1a');
+    p.disc(1, 8, 2, '#c9a36a'); p.px(1, 8, '#8a5f35'); p.disc(14, 8, 2, '#c9a36a'); p.px(14, 8, '#8a5f35');
+    p.rect(3, 11, 2, 3, '#4a2e1a'); p.rect(11, 11, 2, 3, '#4a2e1a');
+  }
+  /** Tábortűz kőkörben, keresztbe rakott hasábokkal (a lángot a játék adja hozzá). */
+  function campfire(p) {
+    cobble(p, 0, 0);
+    p.disc(8, 10, 7, 'rgba(0,0,0,0.25)');
+    for (let a = 0; a < 10; a++) p.disc(8 + Math.round(Math.cos(a * 0.63) * 6), 9 + Math.round(Math.sin(a * 0.63) * 5), 1, a % 2 ? '#8b8a84' : '#6f6e68');
+    p.disc(8, 9, 4, '#2a1a10');
+    p.rect(3, 9, 10, 2, '#6b4424'); p.rect(7, 4, 2, 10, '#5a3a20');
+    p.px(6, 9, '#ff7a1a'); p.px(9, 10, '#ffb040'); p.px(8, 8, '#ff5a1a');
+  }
+
   function buildTileset(FALU) {
     const { GRID, W, H } = FALU;
     applyTheme(FALU.MAP && FALU.MAP.theme);
@@ -1106,10 +2000,18 @@
             draw = p => dirt(p, v, v * 5, e);
             break;
           }
-          case '=': key = 'c' + (y % 2); { const v = y % 2; draw = p => cobble(p, 0, v); } break;
+          case '=': {
+            if (FAIR()) { const e = nb(n => !['=', 'L', 'W', 'N'].includes(n)); key = '=f' + flagKey(e) + ((x + y) % 3); draw = p => sawdust(p, x, y, e); break; }
+            if (SWAMP()) { key = '=s' + ((x + y) % 3); draw = p => deckPlanks(p, x, y, 'worn'); break; }
+            key = 'c' + (y % 2); { const v = y % 2; draw = p => cobble(p, 0, v); } break;
+          }
+          case 'x': { const e = nb(n => n !== 'x'); key = 'x' + flagKey(e) + (x % 6); draw = p => mirrorWall(p, x, y, e); break; }
+          case 'j': key = 'j' + ((x + y) % 3); draw = p => propFoot(p, x, y); break;
           case 'N': key = 'N'; draw = p => { cobble(p, 0, y % 2); noticeBoard(p); }; break;
           case '~': { const e = nb(n => n !== '~'); key = 'w' + flagKey(e) + (x % 2); draw = p => water(p, x % 2, y % 3, e); break; }
           case 'T': {
+            // A kastélyban oszlop (a nagyteremben márványon).
+            if (THEME.trees === 'pillar') { const m = at(x - 1, y) === '=' || at(x + 1, y) === '='; key = 'tp' + (m ? 1 : 0); draw = p => pillar(p, m); break; }
             // Ha legalább három oldalról fa veszi körül, összefüggő erdő; különben magányos fa.
             const e = nb(n => n !== 'T');
             const closed = [e.n, e.s, e.w, e.e].filter(v => !v).length;
@@ -1119,7 +2021,10 @@
           }
           case 'B': key = 'b' + ((x + y) % 2); { const v = (x + y) % 2; draw = p => bush(p, v, v); } break;
           case 'W': key = 'W'; draw = p => well(p, 0, 0); break;
-          case 'L': key = 'L'; draw = p => lamp(p, 0, 0); break;
+          case 'L': { const fl = !['=', 'G', 'W', 'S', 'N'].includes(at(x - 1, y)) && !['=', 'G', 'W', 'S', 'N'].includes(at(x + 1, y)); key = CASTLE() || FAIR() || SWAMP() ? 'L' + (fl ? 'f' + (x + y) % 3 : '') : 'L'; draw = p => lamp(p, x, y, fl); break; }
+          case 'l': { const e = nb(n => n !== 'l'); key = 'l' + flagKey(e) + (x % 5) + (y % 3); draw = p => bookshelf(p, x, y, e); break; }
+          case 'r': key = 'r'; draw = p => throne(p); break;
+          case 's': { const e = nb(n => n !== 'V' && n !== 'l' && n !== 's'); const sh = at(x - 1, y) === 'l' || at(x + 1, y) === 'l'; key = 's' + x + ',' + y; draw = p => secretDoor(p, x, y, sh, e); break; }
           case '_': key = '_' + ((x + y) % 4); { const v = (x + y) % 4; draw = p => sand(p, v, v * 3); } break;
           case '^': {
             // Egymagában sziklatömb; ha szikla a szomszédja, összefüggő sziklafal.
@@ -1134,11 +2039,12 @@
           case 'Q': key = 'Q'; draw = p => pumpkin(p, 0, 0); break;
           case '+': { const v = (x * 3 + y) % 3; key = '+' + v; draw = p => grave(p, 0, 0, v); break; }
           case '*': key = '*'; draw = p => xmasBase(p, 0, 0); break;
-          case 'S': key = 'S'; draw = p => bakery(p, 0, 0); break;
+          case 'S': if (FAIR()) { key = 'S' + x + ',' + y; draw = p => boothTile(p, x, y); break; } key = 'S'; draw = p => bakery(p, 0, 0); break;
           case '#': {
             // Vízszintes híd, vagy függőleges móló (ha fölötte/alatta is deszka van)
             const vert = (at(x, y - 1) === '#' || at(x, y + 1) === '#') && at(x - 1, y) !== '#' && at(x + 1, y) !== '#';
-            if (vert) { const sandy = at(x - 1, y) === '_'; key = '#v' + (sandy ? 's' : 'w'); draw = p => pier(p, sandy); }
+            if (SWAMP()) { key = '#m' + (vert ? 'v' : 'h') + ((x + y) % 3); draw = p => swampBoards(p, x, y, vert); }
+            else if (vert) { const sandy = at(x - 1, y) === '_'; key = '#v' + (sandy ? 's' : 'w'); draw = p => pier(p, sandy); }
             else { key = '#'; draw = p => bridge(p, 0, 0); }
             break;
           }
@@ -1172,9 +2078,13 @@
             draw = c === 'H' ? p => wall(p, e) : c === 'O' ? p => windowTile(p, e) : p => door(p, e);
             break;
           }
-          case 'Y': { const e = nb(n => n === '~'); key = 'Y' + flagKey(e); draw = p => hull(p, e); break; }
+          case 'Y': { const e = nb(n => n === '~'); key = 'Y' + flagKey(e) + (SHIP() ? 's' + ((x + y) % 3) : ''); draw = SHIP() ? p => shipHull(p, x, y, e) : p => hull(p, e); break; }
+          case 'w': key = 'w'; draw = p => helm(p, 0, 0); break;
+          case 'o': key = 'o' + ((x + y) % 2); draw = p => crates(p, x, y); break;
+          case 'q': key = 'q'; draw = p => anchor(p, 0, 0); break;
+          case 'g': key = 'g'; draw = p => grate(p, 0, 0); break;
           case '%': { const up = at(x, y - 1) === 'Y'; key = '%' + (up ? 'u' : 'd') + ((x + y) % 2); draw = p => cannon(p, x, y, up); break; }
-          case 'V': { const e = nb(n => n !== 'V' && n !== 'U'); key = 'V' + flagKey(e) + ((x + y) % 2); draw = p => castleWall(p, x, y, e); break; }
+          case 'V': { const e = nb(n => n !== 'V' && n !== 'U'); if (y === H - 1) e.s = false; if (y === 0) e.n = false; key = 'V' + flagKey(e) + (CASTLE() || SHIP() ? x + ',' + y : (x + y) % 2); draw = p => castleWall(p, x, y, e); break; }
           case 'U': key = 'U'; draw = p => tower(p, x, y); break;
           case 'A': { const e = nb(n => n !== 'A'); key = 'A' + flagKey(e) + (x % 2); draw = p => barnRoof(p, x, y, e); break; }
           case 'E': { const door = at(x - 1, y) === 'E' && at(x + 1, y) === 'E'; const e = nb(n => n !== 'E'); key = 'E' + (door ? 'd' : '') + flagKey(e); draw = p => barnWall(p, x, y, door, e); break; }
@@ -1193,6 +2103,17 @@
             draw = p => fn(p, v);
             break;
           }
+          case '1': key = 'h1' + (x % 4); draw = p => barCounter(p, x); break;
+          case '2': key = 'h2' + (x % 6); draw = p => petCage(p, x); break;
+          case '3': key = 'h3'; draw = p => standMirror(p); break;
+          case '9': key = 'h9' + (x % 2); draw = p => clothesRack(p, x); break;
+          case '4': key = 'h4'; draw = p => partyBoard(p); break;
+          case '5': key = 'h5'; draw = p => exitDoor(p); break;
+          case '6': { const e = nb(n => n !== '6'); key = 'h6' + flagKey(e) + ((x + y) % 3); draw = p => hubRug(p, x, y, e); break; }
+          case '7': key = 'h7'; draw = p => hubBarrel(p); break;
+          case ';': key = 'hb' + ((x + y) % 3); draw = p => logBench(p, x, y); break;
+          case '0': key = 'hc'; draw = p => campfire(p); break;
+          case '8': key = 'h8'; draw = p => hubPlant(p); break;
           default: key = 'g0'; draw = p => grass(p, 0, 0);
         }
         if (!keys.has(key)) { keys.set(key, jobs.length); jobs.push(draw); }
@@ -1264,32 +2185,111 @@
     const tunic = TUNICS[look.tunic % TUNICS.length], tunicDark = shade(tunic, 0.72);
     const hair = HAIRS[look.hair % HAIRS.length];
     const skin = SKINS[look.skin % SKINS.length];
-    const pants = '#3b302a';
+    const pants = PANTS[look.pants | 0] || PANTS[0];
+    const shoe = SHOES[look.shoes | 0];
     const b = f === 0 ? 0 : 1;              // lépéskor egy képpontot süllyed
     const lUp = f === 1 ? 1 : 0, rUp = f === 2 ? 1 : 0;
     const front = dir === 0, back = dir === 3, side = dir === 1 || dir === 2;
     const backX = dir === 1 ? 9 : 5;        // oldalnézetben a tarkó felőli oldal
 
-    // lábak
+    // szárny hátul (elölről és oldalról a test mögött látszik)
+    const wings = look.extra === 13;
+    const drawWings = () => {
+      const wc = '#2a2230', wm = '#4a3a54', fl = f === 1 ? 1 : 0;
+      if (side) { const wx = dir === 1 ? 10 : 2; p.rect(wx, 6 + b - fl, 4, 5, wc); p.px(dir === 1 ? 13 : 2, 5 + b - fl, wc); p.rect(wx + 1, 7 + b - fl, 2, 3, wm); return; }
+      for (const [x0, dirx] of [[0, 1], [12, -1]]) {
+        p.rect(x0, 6 + b - fl, 4, 5, wc); p.rect(x0 + (dirx > 0 ? 1 : 1), 7 + b - fl, 2, 3, wm);
+        p.px(dirx > 0 ? 0 : 15, 5 + b - fl, wc); p.px(dirx > 0 ? 1 : 14, 11 + b - fl, wc);
+      }
+    };
+    if (wings && !back) drawWings();
+
+    // lábak (nadrág, cipő)
+    const pv = look.pants | 0;
+    const legPx = (x, y) => {                                  // nadrágminta egy lábon
+      if (pv === 6 && (x + y) % 2) p.px(x, y, '#c0443a');
+      else if (pv === 7 && y === 12) p.px(x, y, '#e8c860');
+      else if (pv === 8 && (x * 3 + y * 5) % 4 === 0) p.px(x, y, (x + y) % 2 ? '#3e4a26' : '#7a6a4a');
+      else if (pv === 9 && y === 14 - 1) p.px(x, y, '#7a7f88');
+      else if (pv === 10 && y === 12) p.px(x, y, '#e4e8ee');
+      else if (pv === 11 && (x === 6 || x === 10)) p.px(x, y, '#f2efe6');
+      else if (pv === 12 && (x * 7 + y) % 5 === 0) p.px(x, y, skin);
+      else if (pv === 13 && y === 13) p.px(x, y, skin);
+    };
+    const shoeAt = (x, y) => {
+      if (!shoe) { p.rect(x, y, 2, 1, skin); return; }
+      p.rect(x, y, 2, 1, shoe);
+      if (look.shoes === 7) p.px(x + 1, y, '#c0443a');
+      if (look.shoes === 8) p.px(x, y, '#d8ffd0');
+    };
     if (!side) {
       p.rect(6, 12 - lUp, 2, 3, pants); p.rect(9, 12 - rUp, 2, 3, pants);
-      p.rect(6, 14 - lUp, 2, 1, '#241b16'); p.rect(9, 14 - rUp, 2, 1, '#241b16');
+      for (const [lx, up] of [[6, lUp], [9, rUp]]) for (let y = 12; y < 14; y++) for (let x = lx; x < lx + 2; x++) legPx(x, y - up);
+      if (pv === 13) { p.rect(5, 11 + b, 7, 2, pants); p.px(6, 12 + b, '#c0443a'); p.px(9, 11 + b, '#c0443a'); }   // kilt
+      shoeAt(6, 14 - lUp); shoeAt(9, 14 - rUp);
+      if (look.shoes === 1 || look.shoes === 6) { p.px(6, 13 - lUp, shoe); p.px(10, 13 - rUp, shoe); }
     } else {
       const fx = dir === 1 ? 6 : 9, bx = dir === 1 ? 9 : 6;
       p.rect(bx, 12, 2, 3 - (f === 2 ? 1 : 0), shade(pants, 0.8));
-      p.rect(fx + (f === 1 ? (dir === 1 ? -1 : 1) : 0), 12, 2, 3, pants);
+      const fxx = fx + (f === 1 ? (dir === 1 ? -1 : 1) : 0);
+      p.rect(fxx, 12, 2, 3, pants);
+      for (let y = 12; y < 14; y++) for (let x = fxx; x < fxx + 2; x++) legPx(x, y);
+      if (pv === 13) p.rect(5, 11 + b, 7, 2, pants);
+      shoeAt(fxx, 14);
     }
-    // test és karok
-    p.rect(5, 8 + b, 7, 5 - b, tunic);
-    p.rect(5, 11, 7, 1, tunicDark);
-    p.px(8, 11, '#d9b24a');
+
+    // test és karok — a felső (ing, páncél, dzseki…) saját színekkel
+    const sh = look.shirt | 0;
+    const OUTFIT = {
+      6: ['#b8bec8', '#8a909a'], 7: ['#5a5e66', '#3a3d44'], 9: ['#22201f', '#161414'], 10: ['#2a3a8a', '#1e2a6a'],
+      11: ['#8a1a1a', '#6a1212'], 12: ['#9a1c1c', '#7a1414'], 13: ['#1c1c22', '#141418'], 14: ['#f2efe6', '#d8d2c4'],
+      15: ['#1c1c22', '#141418'], 16: ['#5a6a3a', '#46542c'], 17: ['#e8c040', '#b88a20']
+    };
+    const body = OUTFIT[sh] ? OUTFIT[sh][0] : tunic, arm = OUTFIT[sh] ? OUTFIT[sh][1] : tunicDark;
+    // köpeny / hosszú kabát hátul (a test mögött)
+    if ((sh === 5 || sh === 10) && !front) {
+      const cape = sh === 5 ? '#3a0a14' : '#1e2a6a';
+      if (back) p.rect(4, 8 + b, 9, 6 - b, cape);
+      else p.rect(dir === 1 ? 9 : 4, 8 + b, 4, 6 - b, cape);
+    }
+    if (sh === 8 && back) p.rect(5, 6 + b, 7, 3, shade(tunic, 0.85));            // kapucni a tarkón
+    p.rect(5, 8 + b, 7, 5 - b, body);
+    const X0 = 5, X1 = 12;
+    const rows = (fn) => { for (let y = 8 + b; y < 12; y++) for (let x = X0; x < X1; x++) fn(x, y); };
+    if (sh === 1) { for (let y = 9 + b; y < 12; y += 2) p.rect(5, y, 7, 1, '#f2efe6'); }                                        // csíkos
+    else if (sh === 2) rows((x, y) => { if ((x + y) % 3 === 0) p.px(x, y, tunicDark); });                                      // kockás
+    else if (sh === 3 && !back) { p.rect(5, 8 + b, 2, 4, '#3a2a1c'); p.rect(10, 8 + b, 2, 4, '#3a2a1c'); p.px(8, 9 + b, '#e8c860'); }   // mellény
+    else if (sh === 4) rows((x, y) => p.px(x, y, (x + y) % 2 ? '#9aa0aa' : '#6e747e'));                                        // láncing
+    else if (sh === 5 && front) { p.rect(4, 8 + b, 1, 5, '#3a0a14'); p.rect(12, 8 + b, 1, 5, '#3a0a14'); p.rect(5, 8 + b, 7, 1, '#c0443a'); }
+    else if (sh === 6 || sh === 17) {                                                                                           // lovagi / arany páncél
+      const hi = sh === 6 ? '#e4e8ee' : '#fff0a0', lo = sh === 6 ? '#7d838e' : '#a8862a', tab = sh === 6 ? '#a8282a' : '#5a2a8a';
+      p.rect(5, 8 + b, 7, 1, hi); p.rect(11, 9 + b, 1, 3, lo);
+      if (!back) { p.rect(7, 9 + b, 3, 4 - b, tab); p.px(8, 10 + b, '#e8c040'); p.px(8, 9 + b, hi); }
+      p.rect(3, 8 + b, 2, 2, body); p.rect(12, 8 + b, 2, 2, body); p.px(3, 8 + b, hi); p.px(13, 8 + b, lo);   // vállvért
+    }
+    else if (sh === 7) {                                                                                                        // tech fleece
+      p.rect(5, 8 + b, 7, 1, '#8a8f99'); p.rect(5, 9 + b, 2, 1, '#8a8f99'); p.rect(10, 9 + b, 2, 1, '#8a8f99');
+      if (!back) { p.rect(8, 8 + b, 1, 4, '#d0d4da'); p.px(10, 10 + b, '#ffffff'); }
+      else p.rect(5, 7 + b, 7, 1, '#3a3d44');
+    }
+    else if (sh === 8 && !back) { p.rect(5, 8 + b, 7, 1, shade(tunic, 0.8)); p.px(7, 9 + b, '#f2efe6'); p.px(9, 9 + b, '#f2efe6'); p.rect(6, 11, 5, 1, shade(tunic, 0.8)); }  // kapucnis
+    else if (sh === 9) { if (!back) { p.rect(8, 8 + b, 1, 3, '#e8e4d8'); p.px(7, 8 + b, '#4a4644'); p.px(9, 8 + b, '#4a4644'); p.px(9, 10 + b, '#c0c0c8'); } p.rect(5, 8 + b, 1, 4, '#4a4644'); }   // bőrdzseki
+    else if (sh === 10) { p.px(6, 9 + b, '#f6d04a'); p.px(10, 11, '#f6d04a'); p.px(8, 10 + b, '#ffffff'); if (!back) p.rect(5, 12, 7, 2, body); }    // varázslóköpeny
+    else if (sh === 11) { if (!back) { p.rect(8, 8 + b, 1, 2, '#f2efe6'); for (const yy of [9, 11]) { p.px(7, yy + (yy === 9 ? b : 0), '#e8c040'); p.px(9, yy + (yy === 9 ? b : 0), '#e8c040'); } } p.rect(5, 12, 2, 2, body); p.rect(10, 12, 2, 2, body); }  // kalózkabát
+    else if (sh === 12) { for (const yy of [9 + b, 11]) p.rect(5, yy, 7, 1, '#1c1a20'); p.rect(3, 8 + b, 2, 2, body); p.rect(12, 8 + b, 2, 2, body); p.px(8, 10 + b, '#e8c040'); }   // szamuráj
+    else if (sh === 13 && !back) { p.rect(7, 8 + b, 3, 4, '#f2efe6'); p.px(7, 8 + b, '#1c1c22'); p.px(9, 8 + b, '#1c1c22'); p.px(8, 8 + b, '#7a1020'); p.px(8, 10 + b, '#1c1c22'); }  // szmoking
+    else if (sh === 14) { p.rect(5, 9 + b, 7, 1, '#c0443a'); if (back) { p.px(7, 10 + b, '#1c1c22'); p.px(9, 10 + b, '#1c1c22'); p.px(10, 10 + b, '#1c1c22'); } else p.px(10, 10 + b, '#3f78c4'); }   // focimez
+    else if (sh === 15) { p.rect(5, 11, 7, 1, '#c0443a'); if (!back) p.rect(7, 8 + b, 3, 1, '#2b2a2e'); }                           // nindzsa
+    else if (sh === 16) rows((x, y) => { if ((x * 3 + y * 5) % 4 === 0) p.px(x, y, (x + y) % 2 ? '#3e4a26' : '#7a6a4a'); });      // terepminta
+    if (!OUTFIT[sh] || sh === 16) { p.rect(5, 11, 7, 1, shade(body, 0.72)); if (sh < 4 || sh === 8 || sh === 16) p.px(8, 11, '#d9b24a'); }
     if (!side) {
-      p.rect(4, 8 + b, 1, 3, tunicDark); p.px(4, 11 + b - (f === 1 ? 1 : 0), skin);
-      p.rect(12, 8 + b, 1, 3, tunicDark); p.px(12, 11 + b - (f === 2 ? 1 : 0), skin);
+      p.rect(4, 8 + b, 1, 3, arm); p.px(4, 11 + b - (f === 1 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
+      p.rect(12, 8 + b, 1, 3, arm); p.px(12, 11 + b - (f === 2 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
     } else {
       const ax = dir === 1 ? 8 + (f === 1 ? 1 : f === 2 ? -1 : 0) : 8 - (f === 1 ? 1 : f === 2 ? -1 : 0);
-      p.rect(ax, 9 + b, 1, 3, tunicDark); p.px(ax, 12 + b, skin);
+      p.rect(ax, 9 + b, 1, 3, arm); p.px(ax, 12 + b, sh === 6 || sh === 17 ? arm : skin);
     }
+    if (wings && back) drawWings();
     // fej
     p.rect(5, 2 + b, 7, 6, skin);
     if (look.style === 2) p.rect(6, 1 + b, 5, 1, skin);
@@ -1342,6 +2342,33 @@
       if (front) { p.rect(9, 9 + b, 1, 2, '#c0443a'); }
       else if (side) p.rect(dir === 1 ? 10 : 6, 9 + b, 1, 2, '#9a2f28');
       else p.rect(7, 9 + b, 1, 2, '#9a2f28');
+    } else if (ex === 4 && !back) {                     // kalóz szemkötő
+      if (front) { p.rect(5, 3 + b, 7, 1, '#1c1c22'); p.rect(9, 4 + b, 3, 2, '#1c1c22'); }
+      else { p.rect(5, 3 + b, 7, 1, '#1c1c22'); if (dir === 2) p.rect(9, 4 + b, 2, 2, '#1c1c22'); }
+    } else if (ex === 5 && !back) {                     // pödrött bajusz
+      if (front) { p.rect(6, 6 + b, 5, 1, hair); p.px(5, 5 + b, hair); p.px(11, 5 + b, hair); }
+      else p.rect(dir === 1 ? 4 : 10, 6 + b, 3, 1, hair);
+    } else if (ex === 6 && !back) {                     // monokli
+      if (front) { p.px(10, 4 + b, '#e8c860'); p.px(9, 5 + b, '#e8c860'); p.px(11, 5 + b, '#e8c860'); p.px(10, 6 + b, '#e8c860'); p.px(10, 5 + b, '#bfe3ff'); p.rect(11, 6 + b, 1, 3, '#e8c860'); }
+      else if (dir === 2) { p.px(10, 5 + b, '#bfe3ff'); p.px(11, 5 + b, '#e8c860'); }
+    } else if (ex === 7 && !back) {                     // vámpírfogak
+      if (front) { p.px(7, 7 + b, '#ffffff'); p.px(9, 7 + b, '#ffffff'); p.px(8, 7 + b, '#7a1020'); }
+      else p.px(dir === 1 ? 6 : 10, 7 + b, '#ffffff');
+    } else if (ex === 8 && !back) {                     // napszemüveg
+      if (front) { p.rect(5, 4 + b, 3, 2, '#14121a'); p.rect(9, 4 + b, 3, 2, '#14121a'); p.rect(8, 4 + b, 1, 1, '#14121a'); p.px(5, 4 + b, '#6a7aa8'); p.px(9, 4 + b, '#6a7aa8'); }
+      else { p.rect(dir === 1 ? 5 : 9, 4 + b, 3, 2, '#14121a'); p.px(dir === 1 ? 5 : 11, 4 + b, '#6a7aa8'); }
+    } else if (ex === 9) {                              // aranylánc
+      if (!back) { p.px(6, 8 + b, '#e8c040'); p.px(7, 9 + b, '#e8c040'); p.px(8, 10 + b, '#fff0a0'); p.px(9, 9 + b, '#e8c040'); p.px(10, 8 + b, '#e8c040'); }
+      else p.rect(6, 8 + b, 5, 1, '#e8c040');
+    } else if (ex === 10 && !back) {                    // kendőmaszk
+      if (front) { p.rect(5, 5 + b, 7, 3, '#2a3a6a'); p.px(6, 6 + b, '#f2efe6'); p.px(10, 6 + b, '#f2efe6'); }
+      else p.rect(dir === 1 ? 4 : 8, 5 + b, 5, 3, '#2a3a6a');
+    } else if (ex === 11 && !back) {                    // sebhely
+      if (front) { p.px(9, 3 + b, '#a83a3a'); p.px(10, 4 + b, '#a83a3a'); p.px(9, 5 + b, '#a83a3a'); p.px(10, 6 + b, '#a83a3a'); }
+      else p.px(dir === 1 ? 7 : 9, 4 + b, '#a83a3a');
+    } else if (ex === 12 && !back) {                    // bohócorr
+      if (front) { p.rect(8, 5 + b, 1, 2, '#ff3a2a'); p.px(7, 6 + b, '#ff3a2a'); p.px(9, 6 + b, '#ff3a2a'); }
+      else p.rect(dir === 1 ? 4 : 11, 5 + b, 2, 2, '#ff3a2a');
     }
 
     // kalap
@@ -1370,26 +2397,300 @@
       p.rect(5, -4 + b, 7, 5, '#1c1c22');
       p.rect(5, -1 + b, 7, 1, '#8e3b2e');
       p.rect(3, 1 + b, 11, 1, '#1c1c22');
+    } else if (hat === 6) {                             // arany korona
+      p.rect(5, -1 + b, 7, 3, '#e8c040');
+      for (const x of [5, 8, 11]) p.px(x, -2 + b, '#e8c040');
+      p.px(6, b, '#c0443a'); p.px(8, b, '#3f78c4'); p.px(10, b, '#3e9a5a'); p.rect(5, 1 + b, 7, 1, '#a8862a');
+    } else if (hat === 7) {                             // kalózkalap (háromszögletű)
+      p.rect(3, 0 + b, 11, 2, '#1c1a20'); p.rect(5, -2 + b, 7, 2, '#1c1a20'); p.px(2, -1 + b, '#1c1a20'); p.px(14, -1 + b, '#1c1a20');
+      p.rect(3, 1 + b, 11, 1, '#c9a23a');
+      if (!back) { p.px(8, -1 + b, '#e8e4d8'); p.px(7, 0 + b, '#e8e4d8'); p.px(9, 0 + b, '#e8e4d8'); }
+    } else if (hat === 8) {                             // boszorkánysüveg
+      p.rect(3, 1 + b, 11, 1, '#3a1a5a'); p.rect(5, -1 + b, 7, 2, '#4a2a6a'); p.rect(6, -3 + b, 5, 2, '#4a2a6a');
+      p.rect(7, -5 + b, 3, 2, '#4a2a6a'); p.px(dir === 1 ? 6 : 10, -6 + b, '#4a2a6a'); p.rect(5, 0 + b, 7, 1, '#e8c860');
+    } else if (hat === 9) {                             // vikingsisak
+      p.rect(5, -1 + b, 7, 3, '#8a909a'); p.rect(5, 1 + b, 7, 1, '#6a5a3a'); p.px(8, -2 + b, '#8a909a');
+      p.rect(3, -2 + b, 2, 2, '#f2efe6'); p.px(3, -3 + b, '#f2efe6'); p.rect(12, -2 + b, 2, 2, '#f2efe6'); p.px(13, -3 + b, '#f2efe6');
+      if (front) p.rect(8, 2 + b, 1, 3, '#8a909a');
+    } else if (hat === 10) {                            // baseballsapka
+      p.rect(5, -1 + b, 7, 3, '#c0443a'); p.px(8, -1 + b, '#f2efe6');
+      if (front) p.rect(5, 2 + b, 7, 1, '#9a2f28');
+      else if (side) p.rect(dir === 1 ? 2 : 11, 1 + b, 4, 1, '#9a2f28');
+    } else if (hat === 11) {                            // farkasfül
+      p.rect(5, 1 + b, 7, 1, '#6e6a72');
+      p.rect(5, -2 + b, 2, 3, '#6e6a72'); p.px(6, -1 + b, '#e8a0a0'); p.rect(10, -2 + b, 2, 3, '#6e6a72'); p.px(10, -1 + b, '#e8a0a0');
+    } else if (hat === 12) {                            // lovagi sisak tollal
+      p.rect(4, -1 + b, 9, 8, '#b8bec8'); p.rect(4, -1 + b, 9, 1, '#e4e8ee'); p.rect(12, 0 + b, 1, 7, '#7d838e');
+      if (front) { p.rect(5, 4 + b, 7, 1, '#14121a'); p.rect(8, 5 + b, 1, 2, '#14121a'); for (const x of [6, 10]) p.px(x, 6 + b, '#14121a'); }
+      else if (side) p.rect(dir === 1 ? 4 : 8, 4 + b, 5, 1, '#14121a');
+      p.rect(7, -4 + b, 3, 3, '#c0443a'); p.px(8, -5 + b, '#e0605a'); p.px(back ? 8 : dir === 1 ? 10 : 6, -3 + b, '#c0443a');
+    } else if (hat === 13) {                            // szamurájsisak aranyszarvval
+      p.rect(4, 0 + b, 9, 3, '#1c1a20'); p.rect(3, 2 + b, 2, 3, '#1c1a20'); p.rect(12, 2 + b, 2, 3, '#1c1a20');
+      p.rect(4, 0 + b, 9, 1, '#3a3842'); p.px(8, 1 + b, '#c0443a');
+      if (!back) { p.px(5, -1 + b, '#e8c040'); p.px(4, -2 + b, '#e8c040'); p.px(4, -3 + b, '#e8c040'); p.px(11, -1 + b, '#e8c040'); p.px(12, -2 + b, '#e8c040'); p.px(12, -3 + b, '#e8c040'); }
+    } else if (hat === 14) {                            // varázslósüveg csillagokkal
+      p.rect(3, 1 + b, 11, 1, '#1e2a6a'); p.rect(5, -1 + b, 7, 2, '#2a3a9a'); p.rect(6, -3 + b, 5, 2, '#2a3a9a');
+      p.rect(7, -5 + b, 3, 2, '#2a3a9a'); p.px(8, -6 + b, '#2a3a9a'); p.px(7, -2 + b, '#f6d04a'); p.px(10, 0 + b, '#f6d04a'); p.px(8, -4 + b, '#ffffff');
+    } else if (hat === 15) {                            // glória
+      p.rect(5, -3 + b, 7, 1, '#ffe060'); p.px(4, -2 + b, '#ffe060'); p.px(12, -2 + b, '#ffe060'); p.rect(5, -1 + b, 7, 1, '#ffe060');
+      p.rect(6, -2 + b, 5, 1, 'rgba(255,240,160,0.35)');
+    } else if (hat === 16) {                            // ördögszarv
+      for (const [x, d] of [[5, -1], [11, 1]]) { p.px(x, 0 + b, '#c0201a'); p.px(x, -1 + b, '#c0201a'); p.px(x + d, -2 + b, '#e0402e'); }
+    } else if (hat === 17) {                            // fejhallgató
+      p.rect(5, 0 + b, 7, 1, '#2b2a2e'); p.px(4, 1 + b, '#2b2a2e'); p.px(12, 1 + b, '#2b2a2e');
+      if (!side) { p.rect(3, 3 + b, 2, 3, '#c0443a'); p.rect(12, 3 + b, 2, 3, '#c0443a'); }
+      else p.rect(dir === 1 ? 8 : 7, 3 + b, 2, 3, '#c0443a');
+    } else if (hat === 18) {                            // kalózkendő
+      p.rect(5, 0 + b, 7, 2, '#c0443a'); p.px(6, 0 + b, '#f2efe6'); p.px(9, 1 + b, '#f2efe6'); p.px(11, 0 + b, '#f2efe6');
+      if (back) { p.rect(7, 2 + b, 3, 2, '#c0443a'); p.px(7, 4 + b, '#c0443a'); p.px(9, 4 + b, '#c0443a'); }
+      else if (side) p.rect(dir === 1 ? 11 : 4, 1 + b, 2, 3, '#c0443a');
+    } else if (hat === 19) {                            // szakácssapka
+      p.rect(5, -4 + b, 7, 4, '#f6f6f2'); p.rect(4, -3 + b, 9, 2, '#f6f6f2'); p.px(6, -4 + b, '#ffffff'); p.rect(5, 0 + b, 7, 2, '#e8e4d8');
+    } else if (hat === 20) {                            // cowboykalap
+      p.rect(2, 1 + b, 13, 1, '#8a5a30'); p.px(2, 0 + b, '#8a5a30'); p.px(14, 0 + b, '#8a5a30');
+      p.rect(5, -2 + b, 7, 3, '#9a6a3a'); p.px(8, -2 + b, '#7a4a20'); p.rect(5, 0 + b, 7, 1, '#3a2a1c');
+    } else if (hat === 21) {                            // mikulássapka
+      p.rect(4, 1 + b, 9, 1, '#f2efe6'); p.rect(5, -1 + b, 7, 2, '#c0201a'); p.rect(7, -3 + b, 4, 2, '#c0201a');
+      p.rect(10, -3 + b, 2, 2, '#c0201a'); p.disc(12, -2 + b, 1, '#ffffff');
+    } else if (hat === 22) {                            // lángkorona
+      p.rect(5, 0 + b, 7, 2, '#e8c040');
+      for (const x of [5, 7, 9, 11]) { p.px(x, -1 + b, '#ff7a1a'); p.px(x, -2 + b, f ? '#ffd040' : '#ff5a1a'); }
+      for (const x of [6, 8, 10]) { p.px(x, -1 + b, '#ffd040'); p.px(x, -3 + b, f ? '#ff5a1a' : '#ffd040'); }
+    } else if (hat === 23) {                            // tökfej
+      p.rect(4, 0 + b, 9, 8, '#d8641e'); p.rect(4, 0 + b, 9, 1, '#e8823a'); p.rect(7, -1 + b, 2, 1, '#3e6a2a');
+      for (const x of [6, 9]) p.rect(x, 0 + b, 1, 8, '#b8501a');
+      if (front) { p.px(6, 3 + b, '#ffd040'); p.px(10, 3 + b, '#ffd040'); p.rect(6, 5 + b, 5, 1, '#ffd040'); p.px(7, 6 + b, '#ffd040'); p.px(9, 6 + b, '#ffd040'); }
+      else if (side) p.px(dir === 1 ? 5 : 11, 3 + b, '#ffd040');
+    } else if (hat === 24) {                            // űrhajós sisak
+      p.rect(3, -1 + b, 11, 9, 'rgba(190,225,255,0.45)');
+      p.rect(3, -1 + b, 11, 1, '#e8e8f0'); p.rect(3, -1 + b, 1, 9, '#e8e8f0'); p.rect(13, -1 + b, 1, 9, '#b8b8c4'); p.rect(3, 7 + b, 11, 1, '#b8b8c4');
+      p.px(5, 0 + b, '#ffffff'); p.px(6, 1 + b, '#ffffff');
+    } else if (hat === 25) {                            // nyuszifül
+      for (const x of [6, 9]) { p.rect(x, -4 + b, 2, 5, '#f6f6f2'); p.px(x + (back ? 0 : 1), -3 + b, '#f0a0b8'); p.px(x + (back ? 0 : 1), -2 + b, '#f0a0b8'); }
     }
   }
 
-  /** Vérfarkas-kocka: görnyedt, szürke bunda, hegyes fül, vörös szem. */
-  function drawWolf(c, dir, f) {
+  // Nadrágszínek és cipők (a bolt shop.js sorrendjében); null cipő = mezítláb.
+  const PANTS = ['#3b302a', '#1e1c22', '#3a5a8a', '#3e5a2e', '#9a2f28', '#d8d2c4', '#4a3a6a', '#2a2240',
+                 '#5a6a3a', '#4a4e56', '#9aa0aa', '#1c1c22', '#4a6a9a', '#2a6a3a'];
+  const SHOES = ['#241b16', '#5a3a22', '#c0443a', '#f2efe6', '#e8c040', null, '#9aa0aa', '#f2efe6', '#5aff5a', '#5a2a8a'];
+
+  /**
+   * Kisállat: 12×16 képkockák (fölül 4 sor hely a kalapnak), 4 irány × 2 kocka, a gazdája mögött kocog.
+   * Maga az állat a keret alsó 12×12-es részébe kerül.
+   */
+  const PET_W = 12, PET_H = 16, PET_TOP = 4;
+  function drawPet(c, kind, dir, f) {
+    const p = painter(c, 0, PET_TOP);
+    const up = f ? 1 : 0;
+    const side = dir === 1 || dir === 2, flip = dir === 1;
+    const X = x => (flip ? 11 - x : x);
+    const px = (x, y, col) => p.px(X(x), y, col), rect = (x, y, w, h, col) => { for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) px(x + i, y + j, col); };
+    if (kind === 1 || kind === 2) {                     // macska / kutya
+      const fur = kind === 1 ? '#1c1a20' : '#b07c48', furD = kind === 1 ? '#0e0c12' : '#8a5f35', eye = kind === 1 ? '#f3d36b' : '#1c1a20';
+      rect(2, 6 - up, 7, 3, fur); rect(2, 9, 1, 2, furD); rect(7, 9, 1, 2, furD); rect(3 + up, 9, 1, 2, furD); rect(6 - up, 9, 1, 2, furD);
+      if (side) { rect(7, 3 - up, 4, 4, fur); px(10, 4 - up, eye); px(11, 5 - up, kind === 2 ? '#1c1a20' : fur); px(7, 2 - up, fur); px(9, 2 - up, fur); if (kind === 2) rect(8, 2 - up, 2, 2, furD); rect(0, kind === 1 ? 3 : 5, 2, kind === 1 ? 4 : 2, fur); }
+      else { rect(3, 2 - up, 6, 5, fur); px(3, 1 - up, fur); px(8, 1 - up, fur); if (dir === 0) { px(4, 4 - up, eye); px(7, 4 - up, eye); px(5, 5 - up, '#e8a0a0'); } }
+    } else if (kind === 3 || kind === 4) {              // denevér / holló (repül)
+      const body = kind === 3 ? '#4a3a5a' : '#14121a', wing = kind === 3 ? '#6a5484' : '#2a2834';
+      const fl = f ? 2 : 0;
+      rect(4, 4, 4, 3, body); px(4, 3, body); px(7, 3, body);
+      rect(0, 3 + fl, 4, 2, wing); rect(8, 3 + fl, 4, 2, wing); px(0, 2 + fl, wing); px(11, 2 + fl, wing);
+      px(5, 5, kind === 3 ? '#ff4a3a' : '#f3d36b'); px(6, 5, kind === 3 ? '#ff4a3a' : '#f3d36b');
+      if (kind === 4) { px(side ? 8 : 6, 6, '#e8c040'); rect(5, 7, 2, 2, wing); }
+    } else if (kind === 5) {                            // béka
+      rect(3, 6 - up, 6, 4, '#4a8a2a'); rect(2, 9, 2, 1, '#3a6a22'); rect(8, 9, 2, 1, '#3a6a22');
+      px(3, 5 - up, '#4a8a2a'); px(8, 5 - up, '#4a8a2a'); px(3, 5 - up, '#f2efe6'); px(8, 5 - up, '#f2efe6'); px(4, 5 - up, '#1c1a20'); px(7, 5 - up, '#1c1a20');
+      rect(4, 8 - up, 4, 1, '#8aca5a');
+    } else if (kind === 7 || kind === 16 || kind === 14) {   // róka / farkaskölyök / csontkutya
+      const fur = kind === 7 ? '#e07a2a' : kind === 16 ? '#7a7680' : '#e8e4d8', furD = kind === 7 ? '#a8501a' : kind === 16 ? '#55525c' : '#b8b4a8';
+      const eye = kind === 16 ? '#ffd040' : kind === 14 ? '#1c1a20' : '#1c1a20';
+      rect(2, 6 - up, 7, 3, fur); rect(2, 9, 1, 2, furD); rect(7, 9, 1, 2, furD); rect(3 + up, 9, 1, 2, furD); rect(6 - up, 9, 1, 2, furD);
+      if (kind === 14) { for (let x = 3; x < 8; x += 2) px(x, 7 - up, '#8a867c'); }
+      if (side) {
+        rect(7, 3 - up, 4, 4, fur); px(10, 4 - up, eye); px(11, 5 - up, '#1c1a20'); px(7, 2 - up, fur); px(8, 1 - up, fur); px(9, 2 - up, fur);
+        rect(0, 4, 2, 3, fur); if (kind === 7) px(0, 4, '#f6f1e6');
+        if (kind === 7) rect(8, 6 - up, 2, 1, '#f6f1e6');
+      } else {
+        rect(3, 2 - up, 6, 5, fur); px(3, 0 - up, fur); px(3, 1 - up, fur); px(8, 0 - up, fur); px(8, 1 - up, fur);
+        if (dir === 0) { px(4, 4 - up, eye); px(7, 4 - up, eye); px(5, 5 - up, '#1c1a20'); px(6, 5 - up, '#1c1a20'); if (kind === 7) rect(4, 6 - up, 4, 1, '#f6f1e6'); }
+      }
+    } else if (kind === 8) {                            // bagoly (repül)
+      const fl = f ? 1 : 0;
+      rect(3, 3, 6, 6, '#8a5a30'); rect(4, 5, 4, 3, '#c8a070'); px(3, 2, '#8a5a30'); px(8, 2, '#8a5a30');
+      if (dir !== 3) { rect(3, 3, 2, 2, '#f6f1e6'); rect(7, 3, 2, 2, '#f6f1e6'); px(4, 4, '#1c1a20'); px(7, 4, '#1c1a20'); px(5, 5, '#e8c040'); px(6, 5, '#e8c040'); }
+      rect(0, 4 + fl, 3, 3, '#6a4220'); rect(9, 4 + fl, 3, 3, '#6a4220');
+    } else if (kind === 9) {                            // nyuszi (ugrál)
+      const hop = f ? 2 : 0;
+      rect(3, 6 - hop, 6, 4, '#f6f6f2'); px(2, 8 - hop, '#f6f6f2');
+      rect(side ? 6 : 4, 3 - hop, 4, 4, '#f6f6f2');
+      rect(side ? 7 : 4, 0 - hop, 1, 3, '#f6f6f2'); rect(side ? 8 : 7, 0 - hop, 1, 3, '#f6f6f2'); px(side ? 7 : 4, 1 - hop, '#f0a0b8');
+      if (dir !== 3) { px(side ? 9 : 5, 4 - hop, '#1c1a20'); if (!side) px(6, 4 - hop, '#1c1a20'); px(side ? 10 : 5, 5 - hop, '#f088a8'); }
+    } else if (kind === 10) {                           // kis szellem (lebeg)
+      const w = 'rgba(240,244,255,0.85)';
+      rect(3, 2, 6, 7, w); rect(2, 4, 8, 4, w); px(3, 9 + (f ? 1 : 0), w); px(6, 9 + (f ? 0 : 1), w); px(8, 9 + (f ? 1 : 0), w);
+      if (dir !== 3) { rect(4, 4, 1, 2, '#1c1a20'); rect(7, 4, 1, 2, '#1c1a20'); px(5, 7, '#1c1a20'); px(6, 7, '#1c1a20'); }
+    } else if (kind === 11) {                           // pingvin (totyog)
+      rect(3, 2 + up, 6, 8, '#1c1c22'); rect(4, 4 + up, 4, 5, '#f6f6f2');
+      if (dir !== 3) { px(4, 3 + up, '#f6f6f2'); px(7, 3 + up, '#f6f6f2'); px(5, 3 + up, '#1c1a20'); rect(5, 4 + up, 2, 1, '#f08a2a'); }
+      rect(2, 5 + up, 1, 3, '#1c1c22'); rect(9, 5 + up, 1, 3, '#1c1c22'); rect(3, 10, 2, 1, '#f08a2a'); rect(7, 10, 2, 1, '#f08a2a');
+    } else if (kind === 12) {                           // főnix (repül, lángfarok)
+      const fl = f ? 2 : 0;
+      rect(4, 4, 4, 3, '#e0402e'); rect(side ? 7 : 5, 2, 3, 3, '#f08a2a'); px(side ? 9 : 6, 3, '#1c1a20'); px(side ? 10 : 7, 3, '#ffd040');
+      rect(0, 3 + fl, 4, 2, '#f08a2a'); rect(8, 3 + fl, 4, 2, '#f08a2a'); px(0, 2 + fl, '#ffd040'); px(11, 2 + fl, '#ffd040');
+      px(side ? 3 : 5, 7, '#ffd040'); px(side ? 2 : 6, 8, '#f08a2a'); px(side ? 1 : 5, 9, '#e0402e'); px(side ? 2 : 7, 9 + (f ? 1 : 0), '#ffd040');
+    } else if (kind === 13) {                           // teknős
+      rect(2, 5, 8, 4, '#3e7a2e'); rect(3, 4, 6, 1, '#3e7a2e'); for (const [x, y] of [[4, 5], [7, 5], [5, 7]]) rect(x, y, 2, 1, '#2a5a1e');
+      rect(side ? 9 : 4, side ? 6 : (dir === 0 ? 8 : 3), 3, 2, '#8aba5a'); if (dir === 0) { px(4, 9, '#1c1a20'); px(6, 9, '#1c1a20'); }
+      px(2 + up, 9, '#8aba5a'); px(9 - up, 9, '#8aba5a');
+    } else if (kind === 15) {                           // egyszarvú (kis póni)
+      rect(2, 5 - up, 7, 4, '#f6f6f2'); rect(2, 9, 1, 2, '#e0dcd0'); rect(8, 9, 1, 2, '#e0dcd0'); rect(4 + up, 9, 1, 2, '#e0dcd0'); rect(6 - up, 9, 1, 2, '#e0dcd0');
+      rect(side ? 8 : 4, 2 - up, 3, 4, '#f6f6f2'); px(side ? 10 : 5, 0 - up, '#e8c040'); px(side ? 10 : 5, 1 - up, '#e8c040');
+      px(side ? 7 : 3, 2 - up, '#e0402e'); px(side ? 7 : 3, 3 - up, '#f6d04a'); px(side ? 7 : 3, 4 - up, '#5ab84a'); px(side ? 7 : 3, 5 - up, '#3a7ad8'); px(1, 5, '#a866e0'); px(0, 6, '#e0402e');
+      if (dir !== 3) px(side ? 10 : 5, 3 - up, '#1c1a20');
+    } else if (kind === 6) {                            // kis sárkány
+      rect(3, 5 - up, 6, 4, '#3e9a5a'); rect(4, 8, 4, 1, '#e8c860');
+      rect(side ? 7 : 4, 2 - up, 4, 4, '#3e9a5a'); px(side ? 10 : 5, 3 - up, '#ff4a3a'); if (!side) px(8, 3 - up, '#ff4a3a');
+      px(side ? 7 : 4, 1 - up, '#e8c860'); px(side ? 9 : 7, 1 - up, '#e8c860');
+      rect(0, 3 + (f ? 1 : 0), 3, 2, '#2e7a46'); rect(9, 3 + (f ? 1 : 0), 3, 2, '#2e7a46');
+      rect(1, 8, 2, 1, '#3e9a5a'); px(0, 7, '#3e9a5a');
+      rect(4, 9, 1, 2, '#2e7a46'); rect(7, 9, 1, 2, '#2e7a46');
+    }
+  }
+  // Oldalnézetben a fej közepe (x) fajtánként; szemből mind középen van. NECK: a nyakörv sora a fejtetőhöz képest.
+  const PET_SIDE_CX = { 1: 8.5, 2: 8.5, 3: 5.5, 4: 5.5, 5: 5.5, 6: 8.5, 7: 8.5, 8: 5.5, 9: 9.5, 10: 5.5, 11: 5.5, 12: 8, 13: 10, 14: 8.5, 15: 9, 16: 8.5 };
+  const PET_NECK = { 1: 4, 2: 4, 3: 2, 4: 2, 5: 1, 6: 3, 7: 4, 8: 3, 9: 3, 10: 5, 11: 3, 12: 2, 13: 4, 14: 4, 15: 5, 16: 4 };
+  // Színváltozatok: a világosságot egy új színskálára vetítjük (sötét → világos), a = átlátszóság.
+  const PET_VARIANTS = [null,
+    { lo: [30, 70, 120], hi: [236, 252, 255] },                           // jeges
+    { lo: [96, 58, 8], mid: [232, 176, 48], hi: [255, 246, 190] },        // arany
+    { lo: [96, 130, 170], hi: [244, 252, 255], a: 0.62 },                 // szellemjárta
+    { lo: [14, 8, 24], hi: [110, 60, 150], glow: [255, 90, 255] }         // árnyék
+  ];
+  function recolorPet(ctx, pv) {
+    const V = PET_VARIANTS[pv];
+    if (!V) return;
+    const img = ctx.getImageData(0, 0, PET_W, PET_H), d = img.data;
+    const mix = (a, b, t) => a + (b - a) * t;
+    // Ami ritka, élénk szín a képen (szem, csőr), az izzik; a nagy színes foltok (rókabunda) nem.
+    const count = {};
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { const k = d[i] + ',' + d[i + 1] + ',' + d[i + 2]; count[k] = (count[k] || 0) + 1; }
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const l = Math.min(1, (0.3 * r + 0.59 * g + 0.11 * b) / 255 * 1.25);
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      let c;
+      if (V.glow && sat > 120 && l > 0.45 && count[r + ',' + g + ',' + b] <= 3) c = V.glow;                     // izzó szem
+      else if (V.mid) c = l < 0.5 ? V.lo.map((v, k) => mix(v, V.mid[k], l * 2)) : V.mid.map((v, k) => mix(v, V.hi[k], (l - 0.5) * 2));
+      else c = V.lo.map((v, k) => mix(v, V.hi[k], l));
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+      if (V.a) d[i + 3] = d[i + 3] * V.a;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  // Kalapkák: soronként, középre igazítva; a betűk színek. A legalsó sor a fejtetőre ül.
+  const PACC_COL = { r: '#d83a3a', R: '#8a1a1a', k: '#1c1a22', y: '#f2c94c', Y: '#fff2a0', b: '#4a8ae8', p: '#f07ab0', v: '#6a3aa8', w: '#f6f6f2', g: '#5ac85a' };
+  const PACC_HATS = {
+    3: { rows: ['pp.pp', '.prp.'] },
+    4: { rows: ['.kkk.', '.kkk.', '.krk.', 'kkkkk'] },
+    5: { rows: ['y.Y.y', 'yyyyy', 'yryby'] },
+    6: { rows: ['..Y..', '..b..', '.bpb.', 'bpbpb'] },
+    7: { rows: ['...v.', '..vv.', '.vYv.', 'vvvvv'] },
+    8: { rows: ['.YYY.', 'y...y', '.yyy.'], gap: 2 },
+    10: { rows: ['....w', '..rr.', '.rrr.', 'wwwww'] }
+  };
+  const PACC_COLLAR = { 1: ['#d83a3a'], 2: ['#3a6ad8', '#f2c94c'], 9: ['#2a2830', null, '#d8d8e0'] };
+  function petAccessory(ctx, kind, dir, pacc) {
+    if (!pacc) return;
+    const img = ctx.getImageData(0, 0, PET_W, PET_H), d = img.data;
+    const side = dir === 1 || dir === 2;
+    let cx = side ? PET_SIDE_CX[kind] || 8.5 : 5.5;
+    if (dir === 1) cx = 11 - cx;
+    const c0 = Math.round(cx - 0.5), c1 = c0 + 1;
+    const solid = (x, y) => x >= 0 && x < PET_W && y >= 0 && y < PET_H && d[(y * PET_W + x) * 4 + 3] > 0;
+    let top = PET_H;
+    for (let y = 0; y < PET_H && top === PET_H; y++) if (solid(c0, y) || solid(c1, y)) top = y;
+    if (top === PET_H) return;
+    const put = (x, y, col) => { if (x >= 0 && x < PET_W && y >= 0 && y < PET_H) { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); } };
+    const hat = PACC_HATS[pacc];
+    if (hat) {
+      const rows = hat.rows, w = rows[0].length, x0 = Math.round(cx - w / 2 + 0.01);
+      const base = top - (hat.gap || 0);
+      rows.forEach((row, j) => {
+        const y = base - (rows.length - 1 - j);
+        for (let i = 0; i < w; i++) {
+          const ch = row[dir === 1 ? w - 1 - i : i];
+          if (PACC_COL[ch]) put(x0 + i, y, PACC_COL[ch]);
+        }
+      });
+      return;
+    }
+    const col = PACC_COLLAR[pacc];
+    if (!col) return;
+    const ny = top + (PET_NECK[kind] || 4);
+    let band = 0;
+    for (let x = c0 - 2; x <= c1 + 2; x++) if (solid(x, ny)) { put(x, ny, col[0]); band++; }
+    if (!band) return;
+    if (col[1] && dir !== 3) { put(Math.round(cx - 0.5), ny + 1, col[1]); }                        // csengő
+    if (col[2]) for (let x = c0 - 2; x <= c1 + 2; x += 2) if (solid(x, ny)) put(x, ny, col[2]);                // szegecsek
+  }
+  /** A kisállat lapja: kind fajta, pv színváltozat, pacc kellék. */
+  function petSheet(kind, pv, pacc) {
+    const c = document.createElement('canvas');
+    c.width = PET_W * 2; c.height = PET_H * 4;
+    const ctx = c.getContext('2d');
+    for (const dir of [0, 1, 2, 3]) for (const f of [0, 1]) {
+      const cc = document.createElement('canvas'); cc.width = PET_W; cc.height = PET_H;
+      const g = cc.getContext('2d');
+      drawPet(g, kind, dir, f);
+      recolorPet(g, pv | 0);
+      petAccessory(g, kind, dir, pacc | 0);
+      ctx.drawImage(cc, f * PET_W, dir * PET_H);
+    }
+    return c;
+  }
+
+  /**
+   * Vérfarkas-bundák (a bolt fur sorrendjében): alap, sötét, világos, has, szem, és a különleges minták.
+   * mark: csíkok / rúnák / sebhelyek / öltések / jégtüskék rajzolója.
+   */
+  const FURS = [
+    { f: '#6e6a72', d: '#4d4a52', l: '#8f8a94', b: '#a39ea6', e: '#ff4a3a' },
+    { f: '#26232c', d: '#16141a', l: '#3a3642', b: '#4a4652', e: '#ffd040' },
+    { f: '#a8adb8', d: '#7a808c', l: '#d0d4dc', b: '#e6e8ee', e: '#4ab8ff' },
+    { f: '#9a3a22', d: '#6a2414', l: '#c05a34', b: '#d88a5a', e: '#ffd040' },
+    { f: '#e8e4dc', d: '#bcb6ac', l: '#f8f6f0', b: '#ffffff', e: '#ff3a5a' },
+    { f: '#7a5434', d: '#563a22', l: '#9a7048', b: '#c0a078', e: '#ffb02a' },
+    { f: '#5e5a62', d: '#3e3b42', l: '#7e7984', b: '#948f98', e: '#ff4a3a', mark: 'scar' },
+    { f: '#8ac4e4', d: '#4a84a8', l: '#c8eaff', b: '#eaf8ff', e: '#3affff', mark: 'ice' },
+    { f: '#2a1a16', d: '#1a0e0a', l: '#4a2a1e', b: '#5a3424', e: '#ffd040', mark: 'flame' },
+    { f: '#1e1c26', d: '#0e0c14', l: '#34303e', b: '#3e3a4a', e: '#5affd0', mark: 'rune' },
+    { f: '#d8a830', d: '#a87a18', l: '#f6d870', b: '#fff0b0', e: '#ffffff', mark: 'shine' },
+    { f: '#6a7a5a', d: '#4a5a3e', l: '#8a9a72', b: '#9aa884', e: '#d0ff3a', mark: 'stitch' },
+    { f: '#3a2450', d: '#24143a', l: '#5a3a7a', b: '#6a4a8a', e: '#ff3aff', mark: 'wisp' }
+  ];
+  const FUR_NAMES = ['Szürke', 'Éjfekete', 'Ezüst', 'Vörös', 'Albínó', 'Erdei barna', 'Sebhelyes veterán', 'Fagyos', 'Lángoló', 'Ősfarkas', 'Arany', 'Zombi', 'Árnyék'];
+
+  /** Vérfarkas-kocka: görnyedt, bundás, hegyes fül, izzó szem. A bunda a boltban vehető. */
+  function drawWolf(c, dir, f, furIdx) {
     const p = painter(c, 0, OY);
-    const fur = '#6e6a72', furD = '#4d4a52', furL = '#8f8a94', eye = '#ff4a3a';
+    const F = FURS[furIdx | 0] || FURS[0];
+    const fur = F.f, furD = F.d, furL = F.l, eye = F.e;
     const b = f === 0 ? 0 : 1;
     const lUp = f === 1 ? 1 : 0, rUp = f === 2 ? 1 : 0;
     const side = dir === 1 || dir === 2, front = dir === 0, back = dir === 3;
+    const claw = F.mark === 'shine' ? '#fff6c8' : '#e8e0d0';
     // lábak
     p.rect(5, 12 - lUp, 3, 3, furD); p.rect(9, 12 - rUp, 3, 3, furD);
-    p.px(5, 14 - lUp, '#e8e0d0'); p.px(11, 14 - rUp, '#e8e0d0');
+    p.px(5, 14 - lUp, claw); p.px(11, 14 - rUp, claw);
     // test
     p.rect(3, 6 + b, 11, 7 - b, fur);
     p.rect(4, 7 + b, 9, 2, furL);
-    if (front) p.rect(6, 8 + b, 5, 4, '#a39ea6');
+    if (front) p.rect(6, 8 + b, 5, 4, F.b);
     // karok, karmok
     p.rect(2, 7 + b, 2, 5, furD); p.rect(13, 7 + b, 2, 5, furD);
-    p.px(2, 12 + b, '#e8e0d0'); p.px(14, 12 + b, '#e8e0d0');
+    p.px(2, 12 + b, claw); p.px(14, 12 + b, claw);
     // fej
     p.rect(4, 1 + b, 9, 6, fur);
     p.px(4, b, furD); p.px(5, -1 + b, furD); p.px(11, -1 + b, furD); p.px(12, b, furD);
@@ -1407,6 +2708,37 @@
       p.px(dir === 1 ? 2 : 14, 7 + b, '#f2efe6');
     } else if (back) {
       p.rect(6, 7 + b, 5, 6, furD);
+    }
+    // különleges minták
+    const m = F.mark;
+    if (m === 'scar') {
+      const s = '#d88a8a';
+      if (front) { p.px(10, 2 + b, s); p.px(11, 3 + b, '#e8e0d0'); p.px(12, 4 + b, s); }
+      else if (side) { const x = dir === 1 ? 8 : 8; p.px(x, 2 + b, s); p.px(x + 1, 3 + b, s); }
+      p.px(5, 8 + b, s); p.px(6, 9 + b, s); p.px(7, 10 + b, s); p.px(10, 9 + b, s); p.px(11, 10 + b, s);
+    } else if (m === 'ice') {
+      for (const x of [4, 7, 10, 13]) p.px(x - 1, 5 + b, '#ffffff');
+      p.px(6, 0 + b, '#eaffff'); p.px(10, 0 + b, '#eaffff');
+      p.px(5, 10 + b, '#ffffff'); p.px(11, 10 + b, '#ffffff');
+    } else if (m === 'flame') {
+      const o = '#ff8a2a', y = '#ffd040';
+      p.px(5, 8 + b, o); p.px(6, 9 + b, o); p.px(5, 10 + b, y); p.px(11, 8 + b, o); p.px(10, 9 + b, o); p.px(11, 10 + b, y);
+      p.px(8, 11 + b, o); if (!front) { p.px(7, 2 + b, o); p.px(9, 2 + b, o); p.px(8, 1 + b, y); }
+      p.px(3, 9 + b, o); p.px(13, 9 + b, o);
+    } else if (m === 'rune') {
+      const r = '#5affd0';
+      p.px(5, 9 + b, r); p.px(5, 10 + b, r); p.px(6, 10 + b, r); p.px(11, 9 + b, r); p.px(11, 10 + b, r); p.px(10, 10 + b, r);
+      if (!back) { p.px(8, 2 + b, r); p.px(8, 1 + b, r); } else { p.px(8, 8 + b, r); p.px(8, 10 + b, r); }
+      p.px(2, 9 + b, r); p.px(14, 9 + b, r);
+    } else if (m === 'shine') {
+      p.px(5, 2 + b, '#fff6c8'); p.px(6, 7 + b, '#fff6c8'); p.px(12, 8 + b, '#fff6c8'); p.px(4, 11 + b, '#fff6c8');
+    } else if (m === 'stitch') {
+      for (let x = 5; x <= 11; x += 2) p.px(x, 7 + b, '#2a2a22');
+      p.px(11, 10 + b, '#e8e0d0'); p.px(11, 11 + b, '#e8e0d0'); p.px(12, 10 + b, '#c8b8a8');
+      if (front) { p.px(9, 2 + b, '#2a2a22'); p.px(9, 3 + b, '#2a2a22'); }
+    } else if (m === 'wisp') {
+      p.px(3, 5 + b, '#8a5aba'); p.px(13, 4 + b, '#8a5aba'); p.px(2, 6 + b, '#5a3a7a'); p.px(14, 5 + b, '#5a3a7a');
+      p.px(6, 10 + b, '#8a5aba'); p.px(10, 11 + b, '#8a5aba');
     }
   }
 
@@ -1430,7 +2762,7 @@
 
   /** 4 irány × 3 kocka; a keret bal felső sarka: (kocka * 16, irány * 20). */
   function characterSheet(look) { return sheet((c, dir, f) => drawHuman(c, look, dir, f)); }
-  function wolfSheet() { return sheet(drawWolf); }
+  function wolfSheet(fur) { return sheet((c, dir, f) => drawWolf(c, dir, f, fur)); }
 
   /** Apró kellékek: mancsnyom, csapda, deszka, betört ajtó. */
   function propTextures() {
@@ -1510,6 +2842,17 @@
       }),
       butterfly: make(5, 3, p => { p.rect(0, 0, 2, 2, '#ffffff'); p.rect(3, 0, 2, 2, '#ffffff'); p.px(2, 1, '#3b2a1c'); p.px(2, 2, '#3b2a1c'); }),
       // Akasztófa: 24×40, a talppontja a csempe alja. A kötél a 16. oszlopban lóg.
+      // Hajón: árbocrúdról lógó hurok, kötélcsévével (ugyanazok a méretek, mint az akasztófáé)
+      gallowsShip: make(24, 40, p => {
+        p.rect(0, 33, 24, 7, '#4a2e1a'); p.rect(0, 33, 24, 2, '#7a4e28');
+        p.rect(3, 2, 4, 31, '#5e3c22'); p.rect(3, 2, 1, 31, '#8a5f35');
+        for (const y of [8, 18, 28]) p.rect(3, y, 4, 1, '#2b2a2e');
+        p.rect(3, 2, 20, 3, '#5e3c22'); p.rect(3, 2, 20, 1, '#8a5f35'); p.disc(22, 3, 1, '#2b2a2e');
+        p.rect(16, 5, 1, 9, '#c9b48a');
+        p.rect(15, 14, 3, 1, '#c9b48a'); p.px(14, 15, '#c9b48a'); p.px(18, 15, '#c9b48a');
+        p.px(14, 16, '#c9b48a'); p.px(18, 16, '#c9b48a'); p.rect(15, 17, 3, 1, '#c9b48a');
+        p.disc(5, 30, 3, '#c9b48a'); p.disc(5, 30, 2, '#a8905e'); p.disc(5, 30, 1, '#c9b48a');
+      }),
       gallows: make(24, 40, p => {
         const wood = '#6b4a2b', dark = '#4a321e', light = '#8a5f35';
         p.rect(0, 33, 24, 7, dark); p.rect(0, 33, 24, 2, light);
@@ -1603,12 +2946,77 @@
         p.px(2, 2, '#c0443a'); p.px(5, 5, '#c0443a'); p.px(5, 1, '#f3d36b');
         p.rect(3, 6, 2, 2, '#c0443a');
       }),
+      // Árboc vitorlákkal (a talpa a csempe közepén): alsó és felső vitorla, árbockosár. A fővitorlán koponya.
+      mastSails: shipMastTexture(false),
+      mastMain: shipMastTexture(true),
+      jolly: make(14, 9, p => {
+        p.rect(0, 0, 14, 9, '#14121a');
+        p.disc(6, 3, 2, '#e8e4d8'); p.rect(5, 5, 3, 1, '#e8e4d8'); p.px(5, 3, '#14121a'); p.px(7, 3, '#14121a');
+        for (let i = 0; i < 4; i++) { p.px(3 + i * 2, 7, '#e8e4d8'); p.px(9 - i * 2, 7, '#e8e4d8'); }
+      }),
+      bowsprit: make(64, 34, p => {
+        for (let i = 0; i < 60; i++) { const y = 30 - Math.round(i * 0.42); p.rect(i, y, 2, 3, '#5e3c22'); p.px(i, y, '#8a5f35'); }
+        for (let y = 6; y < 28; y++) { const w = Math.round((y - 6) * 1.5); p.rect(56 - w, y, w, 1, y % 5 ? '#e8dcc0' : '#d6c8a8'); }
+        for (let i = 0; i < 30; i++) p.px(56 - i, 6 + Math.round(i * 0.73), '#c9b48a');
+      }),
+      gull: make(9, 5, p => {
+        p.px(0, 1, '#d8dce2'); p.px(1, 0, '#ffffff'); p.px(2, 0, '#ffffff'); p.px(3, 1, '#ffffff'); p.px(4, 2, '#5a5f66');
+        p.px(5, 1, '#ffffff'); p.px(6, 0, '#ffffff'); p.px(7, 0, '#ffffff'); p.px(8, 1, '#d8dce2');
+      }),
+      fin: make(9, 8, p => {
+        for (let y = 0; y < 6; y++) p.rect(4 - Math.floor(y / 3), y, 1 + Math.floor(y * 0.9), 1, y < 2 ? '#7a8a96' : '#5a6a76');
+        p.rect(0, 6, 9, 1, '#cfe6f4'); p.rect(1, 7, 7, 1, '#9cc9e6');
+      }),
+      // A kastély oszlopa: bordázott törzs, faragott fejezet — a talapzatcsempéből magasodik fel.
+      column: make(14, 40, p => {
+        p.rect(0, 0, 14, 5, '#7d7588'); p.rect(0, 0, 14, 1, '#a39bb0'); p.rect(1, 5, 12, 2, '#625a6e'); p.rect(0, 4, 14, 1, '#57505f');
+        p.rect(2, 7, 10, 30, '#6e6679');
+        for (const x of [3, 6, 9]) p.rect(x, 7, 1, 30, '#5a5266');
+        for (const x of [4, 7, 10]) p.rect(x, 7, 1, 30, '#857d90');
+        p.rect(2, 7, 1, 30, '#4a4354'); p.rect(11, 7, 1, 30, '#433c4d');
+        p.rect(1, 36, 12, 2, '#625a6e'); p.rect(0, 38, 14, 2, '#57505f');
+      }),
       cobweb: make(7, 7, p => {
         const c = 'rgba(230,230,240,0.75)';
         for (let i = 0; i < 7; i++) { p.px(i, 0, c); p.px(0, i, c); p.px(i, i, c); }
         p.px(3, 1, c); p.px(1, 3, c); p.px(5, 2, c); p.px(2, 5, c); p.px(4, 4, c);
       })
     };
+  }
+
+  /** Árboc két vitorlával (a fő árbocon koponyás vitorla és árbockosár). A kép alja az árboc töve. */
+  function shipMastTexture(main) {
+    const c = document.createElement('canvas');
+    c.width = 88; c.height = 128;
+    const p = painter(c.getContext('2d'), 0, 0);
+    const cx = 44;
+    const sail = (y0, y1, half, seed) => {
+      for (let y = y0; y <= y1; y++) {
+        const k = (y - y0) / (y1 - y0);
+        const w = Math.round(half * (1 - 0.12 * k));
+        const belly = Math.round(Math.sin(k * Math.PI) * 2);
+        p.rect(cx - w, y + 0, w * 2, 1, '#e8dcc0');
+        p.rect(cx + w - 6 - belly, y, 6 + belly, 1, '#cbbd9c');
+        p.rect(cx - w, y, 2, 1, '#d6c8a8');
+        for (let x = cx - w + 8; x < cx + w; x += 9) p.px(x, y, '#d6c8a8');
+      }
+      p.rect(cx - half, y1, half * 2, 2, '#b8a888');
+      for (let i = 0; i < 2; i++) { const px = cx - half + 6 + Math.floor(hash(seed, i, 3) * (half * 2 - 16)), py = y0 + 4 + Math.floor(hash(seed, i, 4) * (y1 - y0 - 10)); p.rect(px, py, 5, 4, '#d4c49c'); p.rect(px, py, 5, 1, '#b8a888'); }
+    };
+    p.rect(cx - 2, 0, 4, 128, '#5e3c22'); p.rect(cx - 2, 0, 1, 128, '#8a5f35');
+    p.rect(cx - 30, 22, 60, 3, '#4a2e1a'); p.rect(cx - 30, 22, 60, 1, '#7a4e28');
+    sail(25, 52, 28, main ? 3 : 7);
+    p.rect(cx - 40, 64, 80, 3, '#4a2e1a'); p.rect(cx - 40, 64, 80, 1, '#7a4e28');
+    sail(67, 100, 38, main ? 5 : 9);
+    if (main) {                                      // koponya és keresztbe tett csontok a fővitorlán
+      const sx = cx, sy = 80;
+      p.disc(sx, sy, 6, '#1c1a20'); p.rect(sx - 4, sy + 5, 9, 3, '#1c1a20');
+      p.disc(sx - 2, sy - 1, 1, '#e8dcc0'); p.disc(sx + 2, sy - 1, 1, '#e8dcc0'); p.px(sx, sy + 2, '#e8dcc0');
+      for (let i = -9; i <= 9; i++) { p.rect(sx + i, sy + 11 + Math.round(i * 0.35), 2, 2, '#1c1a20'); p.rect(sx + i, sy + 11 - Math.round(i * 0.35), 2, 2, '#1c1a20'); }
+      p.rect(cx - 9, 56, 18, 5, '#5e3c22'); p.rect(cx - 9, 56, 18, 1, '#8a5f35'); p.rect(cx - 9, 60, 18, 1, '#3a2414');   // árbockosár
+    }
+    p.rect(cx - 1, 104, 2, 24, '#5e3c22');
+    return c;
   }
 
   /** Puha füstpamacs a kéményekhez és effektekhez. */
@@ -1640,7 +3048,8 @@
 
   root.FALU_ART = {
     flameSheet,
+    wallDecor, moonbeamTexture, roofTexture, wheelTextures,
     T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures,
-    TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES
+    TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

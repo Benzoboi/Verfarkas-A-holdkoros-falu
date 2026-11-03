@@ -11,6 +11,11 @@ const os = require('os');
 const crypto = require('crypto');
 
 const { now, rid, rnd, clamp, cleanName } = require('./util.js');
+const accounts = require('./accounts.js');
+
+// Fiókok adatbázisa. Tesztből behúzva (require) memóriában fut, hogy ne nyúljon a valódi adatokhoz.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const ACC = accounts.create({ file: process.env.DB_FILE || (require.main === module ? path.join(DATA_DIR, 'verfarkas.db') : ':memory:') });
 
 /* Játékmódok. Mindegyik ugyanazt a felületet adja: defaultSettings/suggest/tick/view/action/reset. */
 const MODES = {
@@ -19,6 +24,8 @@ const MODES = {
 };
 const DEFAULT_MODE = 'classic';
 const modeOf = lobby => MODES[lobby.mode] || MODES[DEFAULT_MODE];
+// A 2D falu ebből fizeti a jutalmakat és ebből tudja, mit vehet fel valaki.
+if (MODES.falu.useAccounts) MODES.falu.useAccounts(ACC);
 
 const PORT = Number(process.env.PORT) || 4600;
 // Egyedi azonosító ehhez a folyamathoz — az indulási önellenőrzéshez kell.
@@ -100,10 +107,11 @@ function newLobby(modeKey) {
   return lobby;
 }
 
-function addPlayer(lobby, name) {
+function addPlayer(lobby, name, uid) {
   const p = {
     id: rid(8),
     token: rid(16),
+    uid: uid || null,
     name: uniqueName(lobby, name),
     connected: false,
     ready: false,
@@ -267,16 +275,85 @@ function auth(body) {
   return p ? { lobby, p } : null;
 }
 
-function handleApi(pathname, body, res) {
+/* --------------------------------------------------------------- fiókok */
+
+const SECURE_COOKIE = /^https:/.test(PUBLIC_URL);
+function setSession(res, token) {
+  const v = token ? encodeURIComponent(token) : '';
+  const age = token ? 30 * 86400 : 0;
+  res.setHeader('Set-Cookie', ACC.COOKIE + '=' + v + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (SECURE_COOKIE ? '; Secure' : ''));
+}
+const userOf = req => ACC.fromToken(accounts.cookieOf(req, ACC.COOKIE));
+
+// Belépési kísérletek korlátja IP-nként (10 hibás próba után 5 perc szünet).
+const loginFails = new Map();
+const ipOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+function throttled(req) {
+  const f = loginFails.get(ipOf(req));
+  return f && f.n >= 10 && f.until > now();
+}
+function failed(req) {
+  const ip = ipOf(req), f = loginFails.get(ip) || { n: 0, until: 0 };
+  if (f.until < now()) f.n = 0;
+  f.n++; f.until = now() + 5 * 60e3;
+  loginFails.set(ip, f);
+}
+
+function handleAccountApi(pathname, body, req, res) {
+  if (pathname === '/api/register') {
+    const r = ACC.register(body.name, body.pass);
+    if (r.error) return sendJson(res, 400, { error: r.error });
+    setSession(res, r.token);
+    return sendJson(res, 200, { user: r.user });
+  }
+  if (pathname === '/api/login') {
+    if (throttled(req)) return sendJson(res, 429, { error: 'Túl sok próbálkozás. Várj pár percet!' });
+    const r = ACC.login(body.name, body.pass);
+    if (r.error) { failed(req); return sendJson(res, 401, { error: r.error }); }
+    setSession(res, r.token);
+    return sendJson(res, 200, { user: r.user });
+  }
+  if (pathname === '/api/logout') {
+    ACC.logout(accounts.cookieOf(req, ACC.COOKIE));
+    setSession(res, null);
+    return sendJson(res, 200, { ok: true });
+  }
+  const user = userOf(req);
+  if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+  if (pathname === '/api/buy') {
+    const r = ACC.buy(user.id, String(body.item || ''));
+    return sendJson(res, r.error ? 400 : 200, r);
+  }
+  if (pathname === '/api/look') {
+    const r = ACC.setLook(user.id, body.look || {});
+    return sendJson(res, r.error ? 400 : 200, r);
+  }
+  if (pathname === '/api/egg') {
+    const r = ACC.openEgg(user.id, String(body.egg || ''));
+    return sendJson(res, r.error ? 400 : 200, r);
+  }
+  if (pathname === '/api/petname') {
+    const r = ACC.setPetName(user.id, body.pet, body.name);
+    return sendJson(res, r.error ? 400 : 200, r);
+  }
+  return null;
+}
+
+function handleApi(pathname, body, res, req) {
   if (!body) return sendJson(res, 400, { error: 'Hibás kérés.' });
+  if (['/api/register', '/api/login', '/api/logout', '/api/buy', '/api/look', '/api/egg', '/api/petname'].includes(pathname)) return handleAccountApi(pathname, body, req, res);
+  // A 2D faluba csak fiókkal lehet belépni: a neved és a kinézeted a fiókodé.
+  const user = req ? userOf(req) : null;
 
   if (pathname === '/api/create') {
-    const name = cleanName(body.name);
+    const falu = body.mode === 'falu';
+    if (falu && !user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    const name = falu ? user.name : cleanName(body.name);
     if (!name) return sendJson(res, 400, { error: 'Adj meg egy nevet!' });
     if (lobbies.size > 500) return sendJson(res, 503, { error: 'Túl sok aktív szoba, próbáld később.' });
     const lobby = newLobby(body.mode);
     lobbies.set(lobby.code, lobby);
-    const p = addPlayer(lobby, name);
+    const p = addPlayer(lobby, name, falu ? user.id : null);
     return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token });
   }
 
@@ -284,14 +361,21 @@ function handleApi(pathname, body, res) {
     const code = String(body.code || '').toUpperCase().trim();
     const lobby = lobbies.get(code);
     if (!lobby) return sendJson(res, 404, { error: 'Nincs ilyen szobakód.' });
-    const name = cleanName(body.name);
+    const falu = lobby.mode === 'falu';
+    if (falu && !user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    // Fiókkal ugyanaz a játékos marad, ha újra belép (másik eszközről is).
+    if (falu) {
+      const again = lobby.players.find(x => x.uid === user.id);
+      if (again) return sendJson(res, 200, { code: lobby.code, pid: again.id, token: again.token });
+    }
+    const name = falu ? user.name : cleanName(body.name);
     if (!name) return sendJson(res, 400, { error: 'Adj meg egy nevet!' });
     const max = modeOf(lobby).meta.maxPlayers;
     // Futó játékba csak ott lehet belépni, ahol a mód engedi a nézőket (a következő körtől játszanak).
     const spectator = lobby.phase !== 'lobby';
     if (spectator && !modeOf(lobby).meta.spectators) return sendJson(res, 409, { error: 'Ebben a szobában már folyik a játék.' });
     if (lobby.players.length >= max + (spectator ? 6 : 0)) return sendJson(res, 409, { error: 'A szoba megtelt (max. ' + max + ' játékos).' });
-    const p = addPlayer(lobby, name);
+    const p = addPlayer(lobby, name, falu ? user.id : null);
     if (spectator) {
       p.spectator = true;
       lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' nézőként csatlakozott.', at: now() });
@@ -453,6 +537,10 @@ const server = http.createServer((req, res) => {
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400).end(); return; }
 
   if (url.pathname === '/api/whoami') return sendJson(res, 200, { app: 'verfarkas', instance: INSTANCE });
+  if (url.pathname === '/api/me') {
+    const user = userOf(req);
+    return user ? sendJson(res, 200, { user }) : sendJson(res, 401, { error: 'Nem vagy bejelentkezve.' });
+  }
 
   if (url.pathname === '/api/modes') {
     return sendJson(res, 200, { modes: Object.keys(MODES).map(k => MODES[k].meta) });
@@ -491,7 +579,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
-    return readBody(req, body => handleApi(url.pathname, body, res));
+    return readBody(req, body => handleApi(url.pathname, body, res, req));
   }
   if (req.method !== 'GET') { res.writeHead(405).end(); return; }
   return serveStatic(url.pathname, res);
@@ -509,8 +597,16 @@ require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
   modeOf(a.lobby).connect(a.lobby, a.p, ws);
 });
 
+/* A Holdkóros Fogadó (a belépés utáni közös tér): jelenlét, csapatok, párosítás. A sütiből azonosít. */
+const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies });
+require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
+  const user = userOf(req);
+  if (!user) { ws.close(4001); return; }
+  HUB.connect(ws, req, user);
+});
+
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
-module.exports = { lobbies, MODES, viewFor, makeLobby: newLobby, addPlayer, handleAction };
+module.exports = { lobbies, MODES, viewFor, makeLobby: newLobby, addPlayer, handleAction, handleApi, ACC, HUB };
 
 if (require.main !== module) return;
 
@@ -518,7 +614,7 @@ if (require.main !== module) return;
 
 // A szobák lemezre kerülnek, így egy újraindítás után a játékok ott folytatódnak, ahol abbamaradtak.
 const persist = require('./persist.js').create({
-  file: process.env.DATA_FILE || path.join(__dirname, 'data', 'szobak.json'),
+  file: process.env.DATA_FILE || path.join(DATA_DIR, 'szobak.json'),
   lobbies,
   modeOf,
   log: m => console.log('  ' + m)

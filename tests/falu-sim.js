@@ -1016,7 +1016,33 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(!H.Ottó.a.alive, 'kattintásra a farkas megölte Ottót');
     const kfx = H.Ottó.ws.all('fx').find(m => m.kind === 'attack');
     ok(kfx && kfx.v >= 0 && kfx.v <= 2 && !kfx.by, 'halálanimáció jár hozzá, és nem árulja el a farkas nevét');
+    say(H.Lili, { t: 'act', k: 'R', on: true }); await sleep(60);
+    G.event = null;   // ködben Nóra nem látná messziről
+    const bloody = MODE._internal.snapshotFor(LH, H.Nóra.id).p.find(r => r[0] === H.Lili.id);
+    ok(!H.Lili.a.wolfForm && bloody && (bloody[5] & 8192), 'a farkas azonnal visszaváltozott, de friss vér van rajta');
+    H.Lili.a.bloodyUntil = Date.now() + 5000;
+    const dried = MODE._internal.snapshotFor(LH, H.Nóra.id).p.find(r => r[0] === H.Lili.id);
+    ok(dried && (dried[5] & 16384) && !(dried[5] & 8192), 'később a vér megszárad');
+    H.Lili.a.bloodyUntil = 0;
+    await hold(H.Lili, 'R');
     ok(MODE._internal.actionsFor(LH, H.Lili.a).E === null || !MODE._internal.actionsFor(LH, H.Lili.a).E.id, 'a farkasnak utána pihennie kell');
+    // Sötétedés után is azonnal kiderül a halál (vadászatkor nincs hajnal, amikor bejelentenék)
+    {
+      const c = LH.g.clock, dur = c.end - c.start;
+      c.start = Date.now() - dur * 0.5; c.end = c.start + dur;
+      ok(MODE._internal.isNight(LH), 'beesteledett');
+      G.hunt.cd[H.Lili.id] = 0;
+      scatter(H);
+      place(H.Panni, ...plaza(0, 0)); place(H.Lili, ...plaza(10, 0));
+      H.Nóra.ws.clear();
+      say(H.Lili, { t: 'claw', target: H.Panni.id }); await sleep(80);
+      const corpse = (H.Nóra.ws.last('corpses') || { list: [] }).list.find(k => k.id === H.Panni.id);
+      ok(!H.Panni.a.alive && corpse && H.Nóra.ws.all('death').some(m => m.id === H.Panni.id), 'éjjel megölt áldozat: holtteste ott fekszik, a halála kiderül');
+      G.hunt.cd[H.Lili.id] = 0;
+      // a teszt többi része nappal megy tovább, élő Pannival
+      H.Panni.a.alive = true; G.corpses = G.corpses.filter(k => k.id !== H.Panni.id); G.publicDead.delete(H.Panni.id);
+      c.start = Date.now(); c.end = c.start + dur;
+    }
     // a vadász ártatlant lő: mindketten meghalnak, a puska leesik
     scatter(H);
     place(H.Misi, ...plaza(0, 30)); place(H.Nóra, ...plaza(40, 30));
@@ -1058,6 +1084,44 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(H.Lili, { t: 'start' });
     LH.g.clock.end = Date.now(); await sleep(120);
     ok(LH.g.game.result && /Felvirradt/.test(LH.g.game.result.headline), 'ha lejár az idő, a falu győz');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- vadászpályák: házak nélkül */
+  {
+    const { lobby: LV, P: V } = setup(['Gyula', 'Hédi', 'Imre']);
+    say(V.Gyula, { t: 'opts', map: 'vasar' });
+    ok(LV.settings.map !== 'vasar', 'falu módban a csak-vadász vásár nem választható');
+    say(V.Gyula, { t: 'opts', variant: 'hunt', map: 'vasar' });
+    ok(LV.settings.map === 'vasar', 'vadászatkor a vásár választható');
+    const W = FALU.get('vasar', 3, true);
+    ok(W.HOMES.length === 0 && W.STARTS.length >= 3 && W.ROOFS.length === 2, 'a vásáron nincs ház, vannak kezdőhelyek és sátortetők');
+    say(V.Gyula, { t: 'start' });
+    ok(LV.phase === 'play', 'a vásáron elindult a vadászat');
+    const spots = new Set(Object.values(LV.g.avatars).map(a => Math.round(a.x) + ',' + Math.round(a.y)));
+    ok(spots.size === 3 && Object.values(LV.g.avatars).every(a => !W.blocked(a.x, a.y)), 'mindenki külön kezdőhelyről, szabad helyről indul');
+    say(V.Gyula, { t: 'toLobby' });
+    say(V.Gyula, { t: 'opts', variant: 'village' });
+    ok(LV.settings.map === FALU.DEFAULT_MAP, 'falu módra váltva a térkép visszaáll az alapra');
+    ok(FALU.get('kastely', 4, true).HOMES.length === 0 && FALU.get('kastely', 4, false).HOMES.length > 0, 'a kastélynak külön vadász- és faluváltozata van');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- vámpírkastély: titkos átjáró */
+  {
+    const { lobby: LK, P: K } = setup(['Vera', 'Zoli', 'Ábel', 'Edit']);
+    say(K.Vera, { t: 'opts', map: 'kastely' });
+    FALU.select('kastely', LK.settings.houses);
+    say(K.Vera, { t: 'start' });
+    setRoles(LK, K, { Vera: 'werewolf', Zoli: 'villager', Ábel: 'villager', Edit: 'villager' });
+    const [lib, crypt] = FALU.get('kastely', LK.settings.houses).SECRETS[0];
+    place(K.Zoli, lib.x, lib.y);
+    const pa = MODE._internal.actionsFor(LK, K.Zoli.a).E;
+    ok(pa && pa.id === 'secret' && /könyv/.test(pa.label), 'a könyvtár különös polcánál titkos átjáró nyílik');
+    await hold(K.Zoli, 'E');
+    ok(Math.hypot(K.Zoli.a.x - crypt.x, K.Zoli.a.y - crypt.y) < 1 && K.Zoli.ws.last('fix'), 'Zoli a kriptában bukkant elő');
+    const back = MODE._internal.actionsFor(LK, K.Zoli.a).E;
+    ok(back && back.id === 'secret' && /koponyát/.test(back.label), 'a kripta felől is vissza lehet jutni');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 

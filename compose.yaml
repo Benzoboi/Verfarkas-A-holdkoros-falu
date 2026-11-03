@@ -1,0 +1,16 @@
+# Indítás:  docker compose up -d --build     Leállítás:  docker compose down
+# A fiókok, az arany és a mentett szobák a "verfarkas-data" kötetben maradnak meg.
+services:
+  verfarkas:
+    build: .
+    container_name: verfarkas
+    restart: unless-stopped
+    ports:
+      - "4600:4600"
+    environment:
+      # Éles domainen állítsd be (https esetén a süti is Secure lesz):
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    volumes:
+      - verfarkas-data:/data
+volumes:
+  verfarkas-data:

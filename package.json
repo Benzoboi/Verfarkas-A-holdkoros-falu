@@ -6,9 +6,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test:falu": "node tests/falu-sim.js"
+    "test:falu": "node tests/falu-sim.js",
+    "test:accounts": "node tests/accounts-sim.js",
+    "test": "node tests/falu-sim.js && node tests/accounts-sim.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   }
 }

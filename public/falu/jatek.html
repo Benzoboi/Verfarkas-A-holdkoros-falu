@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a0912">
+<title>A holdkóros falu — 2D</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐺</text></svg>">
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="falu.css">
+</head>
+<body>
+<div id="game"></div>
+
+<section id="join" class="panel">
+  <h1>A holdkóros falu</h1>
+  <p class="sub" id="joinMsg">Csatlakozás a szobához…</p>
+  <p id="err" class="err" role="alert"></p>
+  <p class="back"><a href="/falu/">← vissza a fogadóba</a></p>
+</section>
+
+<div id="hud" hidden>
+  <div class="bar">
+    <span class="room">Szoba <b id="roomCode"></b></span>
+    <button id="inviteBtn" title="Meghívó link másolása">🔗 Meghívó</button>
+    <span id="count"></span>
+    <button id="soundBtn" class="ghost" title="Hang be/ki">🔊</button>
+    <button id="musicBtn" class="ghost" title="Zene be/ki">🎵</button>
+    <button id="abortBtn" class="ghost" title="Játék megszakítása (vissza az előszobába)" hidden>⏹</button>
+    <button id="fsBtn" class="ghost" title="Teljes képernyő">⛶</button>
+    <button id="leaveBtn" class="ghost">Kilépés</button>
+  </div>
+  <div id="clock"></div>
+  <div id="toast" hidden></div>
+  <div id="status" hidden></div>
+
+  <!-- Előszoba -->
+  <button id="lobbyToggle" class="lobby-toggle" hidden></button>
+  <aside id="lobbyPanel" class="side" hidden>
+    <header>
+      <h2>Előszoba</h2>
+      <span id="lpCount" class="muted"></span>
+    </header>
+    <div id="lpPlayers" class="lp-players"></div>
+    <button id="editBtn" class="wide">🎨 Karakterem szerkesztése</button>
+
+    <h3>Játék</h3>
+    <div class="lp-presets lp-variants" id="lpVariants">
+      <button data-variant="village" class="lp-preset"><b>🐺 Vérfarkas falu</b><small>Szerepek, nappal és éjszaka, szavazás, bíróság.</small></button>
+      <button data-variant="hunt" class="lp-preset"><b>🎯 Vadászat</b><small>Gyors kör: 1 farkas, 1 puskás vadász, aranygyűjtés.</small></button>
+    </div>
+    <div class="hunt-only">
+      <p class="muted small">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
+        A vadásznál egylövetű puska van (egérrel céloz, kattintásra lő): ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
+        A falusiak közben aranyat 🪙 gyűjtenek. A kör közepén besötétedik: kell a lámpás, és jöhet telihold, köd vagy vihar. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
+      <div class="opts"><label>Kör hossza (mp) <input id="optHunt" type="number" min="60" max="900"></label></div>
+    </div>
+
+    <h3>Térkép</h3>
+    <div id="lpMaps" class="lp-maps"></div>
+
+    <div class="village-only">
+    <h3>Szerepek a játékban</h3>
+    <p class="muted small">Kattints egy szerep nevére: megmutatja, hogyan működik.</p>
+    <div id="lpRoles"></div>
+    <p id="lpSummary" class="summary"></p>
+    <p id="lpError" class="err"></p>
+
+    <div class="rec">
+      <p id="lpRec"></p>
+      <button id="lpRecBtn" class="mini">↺ Ajánlott összeállítás</button>
+      <button id="lpRecToggle" class="mini ghost">Ajánlások 3–18 főig</button>
+      <table id="lpRecTable" hidden></table>
+    </div>
+
+    <h3>Játékmód</h3>
+    <div class="lp-presets" id="lpPresets">
+      <button data-preset="simple" class="lp-preset"><b>🌱 Egyszerű</b><small>Csak mozgás, beszélgetés, szavazás. Könnyű szerepek.</small></button>
+      <button data-preset="normal" class="lp-preset"><b>🌾 Normál</b><small>Evés (horgászat), ivás (kút), favágás, lámpásolaj, éjjeli feladatok.</small></button>
+      <button data-preset="full" class="lp-preset"><b>🔥 Teljes</b><small>+ alvás és kialvatlanság (furcsa látomások).</small></button>
+    </div>
+    <p id="lpPresetNote" class="muted small"></p>
+    <details class="lp-more">
+    <summary>Részletes beállítások</summary>
+    <div class="opts">
+      <label>Nappal (mp) <input id="optDay" type="number" min="30" max="600"></label>
+      <label>Szavazás (mp) <input id="optVote" type="number" min="15" max="180"></label>
+      <label>Éjszaka (mp) <input id="optNight" type="number" min="30" max="600"></label>
+      <label class="wide-opt">Éhség (erő)
+        <select id="optNeeds">
+          <option value="0">Ki</option>
+          <option value="1">Laza</option>
+          <option value="2">Normál</option>
+          <option value="3">Kemény</option>
+        </select>
+      </label>
+      <label class="wide-opt">Farkas neve farkasalakban
+        <select id="optWolfName">
+          <option value="hidden">Rejtett</option>
+          <option value="close">Közelről felismerhető</option>
+          <option value="always">Mindig látható (kezdő mód)</option>
+        </select>
+      </label>
+      <label class="wide-opt">Holttestek
+        <select id="optCorpses">
+          <option value="inspect">A halál okát meg kell vizsgálni</option>
+          <option value="icon">A halál oka ikonként látszik</option>
+        </select>
+      </label>
+      <label class="cb"><input id="optEvents" type="checkbox"> Véletlen események (telihold, vihar, vásárnap, köd)</label>
+      <label class="cb"><input id="optSleep" type="checkbox"> Alvás és kialvatlanság (furcsa látomások)</label>
+      <label class="cb"><input id="optCollide" type="checkbox"> A játékosok nem léphetnek egymásba</label>
+      <label class="cb"><input id="optFirstVote" type="checkbox"> Az első napon is legyen szavazás</label>
+      <label class="cb"><input id="optNeedsAll" type="checkbox"> Víz, hideg és lámpásolaj is (az éhség mellett)</label>
+      <label class="cb"><input id="optTrial" type="checkbox"> Bíróság: a vádlott védekezhet, utána bűnös / ártatlan szavazás</label>
+      <label class="cb"><input id="optNightTasks" type="checkbox"> Éjjeli ✦ feladatok (nyomokért ki kell menni éjjel)</label>
+    </div>
+    </details>
+    </div>
+
+    <button id="startBtn" class="primary wide">▶ Játék indítása</button>
+    <p id="startWait" class="muted center">A szobagazda indítja a játékot. Addig sétálj nyugodtan!</p>
+  </aside>
+
+  <!-- Játék közben -->
+  <button id="roleChip" class="role-chip" hidden></button>
+  <button id="journalBtn" class="journal-btn">📓 Napló</button>
+  <aside id="journal" class="side small-side" hidden>
+    <header><h2>Napló</h2><button id="jrClose" class="mini ghost">✕</button></header>
+    <div class="jr-will">
+      <h3>📜 Végrendeleted</h3>
+      <textarea id="willText" maxlength="300" rows="3" placeholder="Pl.: Látnok vagyok. 1. éjjel: Béla falusi…"></textarea>
+      <div class="jr-will-row"><small class="muted">Ha meghalsz, kikerül a főtéri hirdetőtáblára.</small><button id="willSave" class="mini">Mentés</button></div>
+    </div>
+    <div id="jrList"></div>
+  </aside>
+
+  <div id="needs" hidden>
+    <div class="nd-row" id="ndFood" title="Jóllakottság — horgássz, szedj bogyót, kérj kenyeret. [Q]: enni"><span>🍖</span><div class="nd-bar"><i></i></div></div>
+    <div class="nd-row" id="ndWater" title="Víz — a kútnál megtöltheted a kulacsod. [T]: inni"><span>💧</span><div class="nd-bar"><i></i></div></div>
+    <div class="nd-row" id="ndWarm" title="Meleg — éjjel kint vagy hideg házban fázol. Rakj fát a kandallóba!"><span>🌡️</span><div class="nd-bar"><i></i></div></div>
+    <div class="nd-row" id="ndRest" title="Kipihentség — otthon az ágyban alhatsz. Ha kimerülsz, furcsa dolgokat látsz."><span>😴</span><div class="nd-bar"><i></i></div></div>
+    <div class="nd-row" id="ndOil" title="Lámpásolaj — nappal a templomban kaphatsz. [F]: lámpás be/ki"><span>🏮</span><div class="nd-bar"><i></i></div></div>
+    <div class="nd-warn" id="ndWarn"></div>
+  </div>
+  <!-- eszköztár: a kosár tartalma, kulacs, tűzifa, lámpás (+ a kandalló és a kamra, ha ott vagy) -->
+  <div id="invBar" hidden>
+    <button class="inv-slot" data-slot="b0"><span class="ic"></span><span class="key">Q</span></button>
+    <button class="inv-slot" data-slot="b1"><span class="ic"></span></button>
+    <button class="inv-slot" data-slot="b2"><span class="ic"></span></button>
+    <span class="inv-sep"></span>
+    <button class="inv-slot" data-slot="flask"><span class="ic">🫗</span><span class="key">T</span><span class="pips"></span></button>
+    <button class="inv-slot" data-slot="lantern"><span class="ic">🏮</span><span class="key">F</span><i class="meter"><b></b></i></button>
+    <button class="inv-slot" data-slot="logs"><span class="ic">🪵</span><span class="cnt"></span></button>
+    <span class="inv-sep ctx-sep"></span>
+    <button class="inv-slot ctx" data-slot="fuel"><span class="ic">🔥</span><i class="meter"><b></b></i></button>
+    <button class="inv-slot ctx" data-slot="pantry"><span class="ic">🥫</span><span class="cnt"></span></button>
+  </div>
+  <div id="invTip" hidden></div>
+  <div id="huntHud" hidden></div>
+  <div id="huntInv" hidden></div>
+  <canvas id="killCut" hidden></canvas>
+  <div id="fishBox" hidden></div>
+  <div id="sleepBox" hidden></div>
+  <div id="hints">
+    <div id="hintE" class="hint" hidden><kbd>E</kbd><span></span></div>
+    <div id="hintR" class="hint" hidden><kbd>R</kbd><span></span></div>
+  </div>
+  <div id="holdBar" hidden><span id="holdLabel"></span><div class="track"><div id="holdFill"></div></div></div>
+
+  <div id="votePanel" class="side vote" hidden>
+    <header><h2>🔔 Kit akasszunk fel?</h2></header>
+    <p id="vpWhere" class="warn">Állj a főtérre, hogy szavazhass!</p>
+    <div id="vpList"></div>
+    <button id="vpSkip" class="wide ghost">Tartózkodom</button>
+  </div>
+
+  <div id="shootPanel" class="modal-box" hidden>
+    <h2>🏹 Utolsó lövés</h2>
+    <p>Meghaltál — de még elsüthetted a puskád. Kire lősz?</p>
+    <div id="spList"></div>
+  </div>
+
+  <!-- bíróság: vádlott, ítélet -->
+  <div id="trialBanner" class="banner trial" hidden></div>
+  <div id="judgePanel" class="side vote" hidden>
+    <header><h2>⚖️ Ítélet</h2></header>
+    <p id="jpWho"></p>
+    <div class="jp-btns">
+      <button data-v="guilty" class="jp-btn guilty">👎 Bűnös</button>
+      <button data-v="innocent" class="jp-btn innocent">👍 Ártatlan</button>
+    </div>
+    <button data-v="skip" class="wide ghost jp-btn">Tartózkodom</button>
+    <p id="jpNote" class="muted small"></p>
+  </div>
+  <!-- a főtéri hirdetőtábla -->
+  <div id="boardPanel" class="modal-box wide-box" hidden>
+    <h2>📜 Hirdetőtábla</h2>
+    <div id="bdList"></div>
+    <button id="bdClose" class="primary wide">Bezár</button>
+  </div>
+  <div id="dyingBox" class="banner danger" hidden>🩸 Haldokolsz… <b id="dyingLeft"></b> mp — talán valaki még megment.</div>
+  <div id="specBanner" class="banner spec" hidden>👁 Nézőként figyeled a játékot — mindent látsz, de csak a halottak és a többi néző hall. A következő körben már játszhatsz!</div>
+  <div id="deadBanner" class="banner" hidden>☠ Meghaltál. Szellemként bejárhatod a falut és mindent látsz. 👻 A többi halottal beszélgethetsz — az élők nem hallanak.</div>
+
+  <div id="overPanel" class="modal-box wide-box" hidden>
+    <h2 id="ovHead"></h2>
+    <p id="ovExplain"></p>
+    <div id="ovList"></div>
+    <details id="ovReplay" class="ov-replay" open>
+      <summary>🎬 Mi történt valójában?</summary>
+      <div id="ovTimeline"></div>
+    </details>
+    <div class="row-btns">
+      <button id="overHost" class="primary">↺ Vissza az előszobába</button>
+      <button id="ovClose" class="ghost">Bezár</button>
+    </div>
+  </div>
+
+  <!-- Érintőképernyős vezérlés (telefonon, tableten) -->
+  <div id="touch" hidden>
+    <div id="joy"><div id="knob"></div></div>
+    <div class="tbtns">
+      <button data-k="R" class="tb big r" aria-label="R">R</button>
+      <button data-k="E" class="tb big e" aria-label="E">E</button>
+      <button data-k="Q" class="tb" aria-label="Enni">🍖</button>
+      <button data-k="T" class="tb" aria-label="Inni">💧</button>
+      <button data-k="F" class="tb" aria-label="Lámpás">🏮</button>
+      <button data-k="G" class="tb" aria-label="Kaját adni">🎁</button>
+    </div>
+    <div class="tside">
+      <button id="tPing" class="tb" aria-label="Jelzés">📍</button>
+      <div id="pingMenu">
+        <button data-p="1" class="tb" aria-label="Gyanús">❗</button>
+        <button data-p="2" class="tb" aria-label="Ide gyertek">👉</button>
+        <button data-p="3" class="tb" aria-label="Veszély">⚠️</button>
+        <button data-p="4" class="tb" aria-label="Segítség">🆘</button>
+      </div>
+      <button id="tChat" class="tb" aria-label="Beszéd">💬</button>
+      <button id="tJournal" class="tb" aria-label="Napló">📓</button>
+      <button id="tZoomIn" class="tb" aria-label="Nagyítás">＋</button>
+      <button id="tZoomOut" class="tb" aria-label="Kicsinyítés">－</button>
+    </div>
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+  <form id="chatForm" autocomplete="off">
+    <input id="chatInput" maxlength="120" placeholder="Írj valamit, csak a közelben állók hallják… (Enter)">
+  </form>
+  <div class="help"><span class="village-help">WASD: mozgás · E / R: cselekvés · Q: enni · T: inni · F: lámpás · G: kaját adni · 1–4: jelzés · J: napló · +/−: nagyítás · Enter: beszéd</span><span class="hunt-help">WASD: mozgás · egér + kattintás / E: lövés · Q: puska elő / el · F: lámpás · E: felvenni · R: átváltozás (farkas) · 1–4: jelzés · +/−: nagyítás · Enter: beszéd</span></div>
+</div>
+
+<!-- Karakterszerkesztő -->
+<div id="editor" class="modal" hidden>
+  <div class="modal-box editor-box">
+    <h2>🎨 A karaktered</h2>
+    <div class="ed-grid">
+      <div class="ed-left">
+        <canvas id="edPreview" width="128" height="160"></canvas>
+        <div class="row-btns">
+          <button id="edTurn" class="mini">↻ Forgatás</button>
+          <button id="edRandom" class="mini">🎲 Véletlen</button>
+        </div>
+      </div>
+      <div class="ed-right">
+        <label class="ed-name">Név <input id="edName" maxlength="18"></label>
+        <div id="edRows"></div>
+      </div>
+    </div>
+    <div class="row-btns">
+      <button id="edSave" class="primary">Mentés</button>
+      <button id="edCancel" class="ghost">Mégse</button>
+    </div>
+  </div>
+</div>
+
+<!-- Szerepkártya -->
+<div id="roleCard" class="modal" hidden>
+  <div class="modal-box role-card">
+    <div class="rc-top"><span id="rcEmoji"></span></div>
+    <h2 id="rcName"></h2>
+    <p id="rcTeam" class="muted"></p>
+    <p id="rcShort" class="rc-short"></p>
+    <p id="rcHow"></p>
+    <p id="rcExtra" class="rc-extra"></p>
+    <div id="rcIntro" class="rc-intro" hidden></div>
+    <button id="rcClose" class="primary wide">Értem</button>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="vendor/phaser.min.js"></script>
+<script src="world.js"></script>
+<script src="shop.js"></script>
+<script src="roles-falu.js"></script>
+<script src="art.js"></script>
+<script src="sound.js"></script>
+<script src="banner.js"></script>
+<script src="music.js"></script>
+<script src="killcut.js"></script>
+<script src="fx.js"></script>
+<script src="ui.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

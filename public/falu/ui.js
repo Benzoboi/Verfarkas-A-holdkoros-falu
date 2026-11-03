@@ -83,7 +83,13 @@
           maps.appendChild(b);
         }
       }
+      const hunting = m.settings.variant === 'hunt';
       for (const b of maps.children) {
+        // A csak vadászatra való pályák falu módban nem látszanak; vadászatkor a saját vadászpályás térképek jelölést kapnak.
+        b.hidden = !hunting && F.huntOnly(b.dataset.key);
+        b.classList.toggle('hunt', hunting && (F.hasHunt(b.dataset.key) || F.huntOnly(b.dataset.key)));
+        const md = F.MAPS[b.dataset.key];
+        b.querySelector('small').textContent = hunting && md.huntDesc ? md.huntDesc : md.desc;
         b.classList.toggle('on', b.dataset.key === (m.settings.map || F.DEFAULT_MAP));
         b.disabled = !host && b.dataset.key !== m.settings.map;
       }
@@ -434,23 +440,30 @@
 
     /* ================================================= karakterszerkesztő */
 
-    let draft = null, draftName = '', previewDir = 0;
+    let draft = null, previewDir = 0, owned = [];
+    const SHOP = window.FALU_SHOP;
+    const named = slot => SHOP.ITEMS.filter(i => i.slot === slot);
     const PARTS = [
       { key: 'skin', label: 'Bőrszín', swatch: ART.SKINS },
       { key: 'hair', label: 'Haj színe', swatch: ART.HAIRS },
       { key: 'style', label: 'Hajfazon', names: ART.STYLE_NAMES },
-      { key: 'tunic', label: 'Tunika', swatch: ART.TUNICS },
-      { key: 'hat', label: 'Kalap', names: ART.HAT_NAMES },
-      { key: 'extra', label: 'Kiegészítő', names: ART.EXTRA_NAMES }
+      { key: 'tunic', label: 'Szín', swatch: ART.TUNICS },
+      { key: 'shirt', label: 'Felső', items: named('shirt') },
+      { key: 'pants', label: 'Nadrág', items: named('pants') },
+      { key: 'shoes', label: 'Cipő', items: named('shoes') },
+      { key: 'hat', label: 'Fejfedő', items: named('hat') },
+      { key: 'extra', label: 'Kiegészítő', items: named('extra') },
+      { key: 'pet', label: 'Kisállat', items: named('pet') }
     ];
 
     $('editBtn').onclick = openEditor;
-    function openEditor() {
+    async function openEditor() {
       const mine = S.roster.find(p => p.id === S.myId);
       if (!mine) return;
-      draft = Object.assign({}, mine.look);
-      draftName = mine.name;
-      $('edName').value = draftName;
+      draft = SHOP.cleanLook(mine.look);
+      try { const r = await fetch('/api/me'); if (r.ok) owned = (await r.json()).user.owned; } catch (e) { /* offline: csak az ingyenesek */ }
+      $('edName').value = mine.name;
+      $('edName').disabled = true;
       $('editor').hidden = false;
       renderEditor();
     }
@@ -477,6 +490,17 @@
             b.onclick = () => { draft[part.key] = i; renderEditor(); };
             ctl.appendChild(b);
           });
+        } else if (part.items) {
+          // Csak a ruhatárad darabjai között lapozol (ingyenes + megvett); a többi a fogadó boltjában kapható.
+          const mineOf = part.items.filter(it => SHOP.wearable(part.key, it.v, owned));
+          const idx = Math.max(0, mineOf.findIndex(it => it.v === draft[part.key]));
+          const l = el('button', 'mini', '◀'), r = el('button', 'mini', '▶');
+          l.onclick = () => { draft[part.key] = mineOf[(idx + mineOf.length - 1) % mineOf.length].v; renderEditor(); };
+          r.onclick = () => { draft[part.key] = mineOf[(idx + 1) % mineOf.length].v; renderEditor(); };
+          const it = mineOf[idx];
+          ctl.append(l, el('span', 'nm', it ? it.name : '—'), r);
+          const more = part.items.length - mineOf.length;
+          if (more) ctl.appendChild(el('small', 'ed-more', '+' + more + ' a boltban'));
         } else {
           const l = el('button', 'mini', '◀'), r = el('button', 'mini', '▶');
           const n = part.names.length;
@@ -490,12 +514,14 @@
     }
 
     $('edTurn').onclick = () => { previewDir = [0, 2, 3, 1][[0, 1, 2, 3].indexOf(previewDir)]; renderEditor(); };
-    $('edRandom').onclick = () => { draft = F.randomLook(Math.floor(Math.random() * 1e9)); renderEditor(); };
+    $('edRandom').onclick = () => {
+      const r = SHOP.randomFreeLook(Math.floor(Math.random() * 1e9));
+      for (const k of ['skin', 'hair', 'style', 'tunic']) draft[k] = r[k];
+      renderEditor();
+    };
     $('edCancel').onclick = () => { $('editor').hidden = true; };
     $('edSave').onclick = () => {
-      ctx.send({ t: 'look', look: draft, name: $('edName').value.trim() });
-      ctx.saveLook(draft);
-      if ($('edName').value.trim()) localStorage.setItem('falu-name', $('edName').value.trim());
+      ctx.send({ t: 'look', look: draft });
       $('editor').hidden = true;
     };
 

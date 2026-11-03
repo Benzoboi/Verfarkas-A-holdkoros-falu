@@ -124,26 +124,36 @@ class Conn extends EventEmitter {
  * A `pathname` címre érkező WebSocket-kéréseket elfogadja, és minden új
  * kapcsolatot átad az `onConnect(conn, url)` függvénynek.
  */
+/** Végpontok szerverenként: több útvonal (pl. /ws és /hub) is ráköthető ugyanarra a szerverre. */
+const routesOf = new WeakMap();
+
 function attach(server, pathname, onConnect) {
-  server.on('upgrade', (req, socket) => {
-    socket.on('error', () => socket.destroy());
-    let url;
-    try { url = new URL(req.url, 'http://localhost'); } catch (e) { socket.destroy(); return; }
-    const key = req.headers['sec-websocket-key'];
-    if (url.pathname !== pathname || !key || String(req.headers.upgrade).toLowerCase() !== 'websocket') {
-      socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-      return;
-    }
-    const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
-    socket.write(
-      'HTTP/1.1 101 Switching Protocols\r\n' +
-      'Upgrade: websocket\r\n' +
-      'Connection: Upgrade\r\n' +
-      'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n'
-    );
-    socket.setNoDelay(true);
-    onConnect(new Conn(socket), url);
-  });
+  let routes = routesOf.get(server);
+  if (!routes) {
+    routes = new Map();
+    routesOf.set(server, routes);
+    server.on('upgrade', (req, socket) => {
+      socket.on('error', () => socket.destroy());
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); } catch (e) { socket.destroy(); return; }
+      const key = req.headers['sec-websocket-key'];
+      const handler = routes.get(url.pathname);
+      if (!handler || !key || String(req.headers.upgrade).toLowerCase() !== 'websocket') {
+        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n'
+      );
+      socket.setNoDelay(true);
+      handler(new Conn(socket), url, req);
+    });
+  }
+  routes.set(pathname, onConnect);
 }
 
 module.exports = { attach };

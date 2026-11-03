@@ -1,0 +1,251 @@
+'use strict';
+/**
+ * Fiókok: regisztráció, belépés, munkamenet, arany, bolt, ruhatár.
+ * Adatbázis: a Node beépített SQLite-ja (node:sqlite) — továbbra sincs npm-függőség.
+ * Jelszó: scrypt, sóval; a munkamenet egy véletlen token egy HttpOnly sütiben.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const SHOP = require('./public/falu/shop.js');
+
+const SESSION_DAYS = 30;
+const START_GOLD = 150;
+const COOKIE = 'vf_sid';
+
+function open(file) {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS users (
+      id       INTEGER PRIMARY KEY AUTOINCREMENT,
+      name     TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      pass     TEXT NOT NULL,
+      salt     TEXT NOT NULL,
+      gold     INTEGER NOT NULL DEFAULT ${START_GOLD},
+      look     TEXT NOT NULL DEFAULT '{}',
+      owned    TEXT NOT NULL DEFAULT '[]',
+      games    INTEGER NOT NULL DEFAULT 0,
+      wins     INTEGER NOT NULL DEFAULT 0,
+      created  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token    TEXT PRIMARY KEY,
+      user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ledger (
+      id       INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      delta    INTEGER NOT NULL,
+      reason   TEXT NOT NULL,
+      at       INTEGER NOT NULL
+    );
+  `);
+  // Később jött oszlopok (a régi adatbázisokhoz is hozzáadja).
+  const cols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+  if (!cols.includes('pets')) db.exec("ALTER TABLE users ADD COLUMN pets TEXT NOT NULL DEFAULT '{}'");
+  return db;
+}
+
+function create(opts) {
+  const db = open(opts.file);
+  const q = {
+    byName: db.prepare('SELECT * FROM users WHERE name = ?'),
+    byId: db.prepare('SELECT * FROM users WHERE id = ?'),
+    insert: db.prepare('INSERT INTO users (name, pass, salt, look, owned, created) VALUES (?, ?, ?, ?, ?, ?)'),
+    session: db.prepare('INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)'),
+    sessionGet: db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?'),
+    sessionDel: db.prepare('DELETE FROM sessions WHERE token = ?'),
+    sessionsGc: db.prepare('DELETE FROM sessions WHERE expires <= ?'),
+    gold: db.prepare('UPDATE users SET gold = gold + ? WHERE id = ? AND gold + ? >= 0'),
+    ledger: db.prepare('INSERT INTO ledger (user_id, delta, reason, at) VALUES (?, ?, ?, ?)'),
+    setOwned: db.prepare('UPDATE users SET owned = ? WHERE id = ?'),
+    setLook: db.prepare('UPDATE users SET look = ? WHERE id = ?'),
+    stats: db.prepare('UPDATE users SET games = games + 1, wins = wins + ? WHERE id = ?'),
+    setPets: db.prepare('UPDATE users SET pets = ? WHERE id = ?')
+  };
+
+  const hash = (pass, salt) => crypto.scryptSync(String(pass), salt, 64).toString('hex');
+  const now = () => Date.now();
+  const listeners = new Set();
+  /** Valakinek változott az aranya / a ruhatára: a nyitott oldalai frissítsenek. */
+  const changed = uid => { for (const fn of listeners) fn(uid); };
+
+  function profile(u) {
+    if (!u) return null;
+    return { id: u.id, name: u.name, gold: u.gold, look: SHOP.cleanLook(JSON.parse(u.look || '{}')), owned: JSON.parse(u.owned || '[]'), games: u.games, wins: u.wins,
+             pets: JSON.parse(u.pets || '{}') };
+  }
+  /** A felvett kisállat neve és hűségszintje (a játékban a feje fölött látszik). */
+  function petInfo(user) {
+    const k = user && user.look && user.look.pet;
+    if (!k) return null;
+    const p = (user.pets || {})[k] || {};
+    return { name: p.n || '', lv: SHOP.loyaltyOf(p.g) };
+  }
+
+  function newSession(uid) {
+    const token = crypto.randomBytes(24).toString('base64url');
+    q.session.run(token, uid, now() + SESSION_DAYS * 864e5);
+    return token;
+  }
+
+  /** Új fiók. Hibánál { error }. */
+  function register(name, pass) {
+    name = String(name || '').trim();
+    if (!/^[\p{L}\p{N}_.-]{3,16}$/u.test(name)) return { error: 'A név 3–16 karakter legyen (betű, szám, _ . -).' };
+    if (String(pass || '').length < 6) return { error: 'A jelszó legalább 6 karakter legyen.' };
+    if (q.byName.get(name)) return { error: 'Ez a név már foglalt.' };
+    const salt = crypto.randomBytes(16).toString('hex');
+    const look = SHOP.randomFreeLook(crypto.randomInt(1e9));
+    const r = q.insert.run(name, hash(pass, salt), salt, JSON.stringify(look), '[]', now());
+    const uid = Number(r.lastInsertRowid);
+    q.ledger.run(uid, START_GOLD, 'kezdő arany', now());
+    return { user: profile(q.byId.get(uid)), token: newSession(uid) };
+  }
+
+  function login(name, pass) {
+    const u = q.byName.get(String(name || '').trim());
+    // Ugyanannyi ideig tart akkor is, ha nincs ilyen fiók (ne lehessen neveket kitalálni).
+    const salt = u ? u.salt : 'x'.repeat(32);
+    const h = Buffer.from(hash(pass, salt), 'hex');
+    const ok = u && crypto.timingSafeEqual(h, Buffer.from(u.pass, 'hex'));
+    if (!ok) return { error: 'Hibás név vagy jelszó.' };
+    return { user: profile(u), token: newSession(u.id) };
+  }
+
+  function logout(token) { if (token) q.sessionDel.run(token); }
+
+  function fromToken(token) {
+    if (!token) return null;
+    return profile(q.sessionGet.get(token, now()));
+  }
+
+  function byId(uid) { return profile(q.byId.get(uid)); }
+
+  /** Arany jóváírása (vagy levonása). Igazzal tér vissza, ha sikerült (nem mehet mínuszba). */
+  function addGold(uid, delta, reason) {
+    delta = Math.round(delta);
+    if (!uid || !delta) return false;
+    const r = q.gold.run(delta, uid, delta);
+    if (!r.changes) return false;
+    q.ledger.run(uid, delta, String(reason || ''), now());
+    changed(uid);
+    return true;
+  }
+
+  /** Vásárlás: egy tranzakcióban vonja le az árat és adja a tárgyat a ruhatárhoz. */
+  function buy(uid, itemId) {
+    const item = SHOP.ITEMS.find(i => i.id === itemId);
+    if (!item) return { error: 'Nincs ilyen tárgy.' };
+    const u = q.byId.get(uid);
+    if (!u) return { error: 'Nincs ilyen fiók.' };
+    const owned = JSON.parse(u.owned || '[]');
+    if (item.price === 0 || owned.includes(itemId)) return { error: 'Ez már a tiéd.' };
+    if (u.gold < item.price) return { error: 'Nincs elég aranyad (' + item.price + ' 🪙 kell).' };
+    db.exec('BEGIN');
+    try {
+      q.gold.run(-item.price, uid, -item.price);
+      q.ledger.run(uid, -item.price, 'vásárlás: ' + item.name, now());
+      owned.push(itemId);
+      q.setOwned.run(JSON.stringify(owned), uid);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    changed(uid);
+    return { user: byId(uid) };
+  }
+
+  /** Öltözés: csak olyat vehetsz fel, ami ingyenes vagy megvetted. */
+  function setLook(uid, raw) {
+    const u = q.byId.get(uid);
+    if (!u) return { error: 'Nincs ilyen fiók.' };
+    const owned = JSON.parse(u.owned || '[]');
+    const look = SHOP.cleanLook(raw, JSON.parse(u.look || '{}'));
+    if (!SHOP.lookAllowed(look, owned)) return { error: 'Ezt még meg kell venned a boltban.' };
+    q.setLook.run(JSON.stringify(look), uid);
+    changed(uid);
+    return { user: byId(uid) };
+  }
+
+  /**
+   * Tojás feltörése: levonja az árát, kisorsolja az állatot (a szerveren, hogy ne lehessen csalni),
+   * és a ruhatárhoz adja. Ha már megvolt pont ez a változat, az ár egy részét visszakapod.
+   */
+  function openEgg(uid, eggId, rand) {
+    const egg = SHOP.EGGS.find(e => e.id === eggId);
+    if (!egg) return { error: 'Nincs ilyen tojás.' };
+    const u = q.byId.get(uid);
+    if (!u) return { error: 'Nincs ilyen fiók.' };
+    if (u.gold < egg.price) return { error: 'Nincs elég aranyad (' + egg.price + ' 🪙 kell).' };
+    const roll = SHOP.rollEgg(eggId, rand || (() => crypto.randomInt(1e9) / 1e9));
+    const owned = JSON.parse(u.owned || '[]');
+    const base = 'pet:' + roll.pet, vid = SHOP.variantId(roll.pet, roll.pv);
+    const dup = owned.includes(roll.pv ? vid : base);
+    db.exec('BEGIN');
+    try {
+      q.gold.run(-egg.price, uid, -egg.price);
+      q.ledger.run(uid, -egg.price, 'tojás: ' + egg.name, now());
+      if (dup) { q.gold.run(egg.refund, uid, egg.refund); q.ledger.run(uid, egg.refund, 'tojás: duplikátum', now()); }
+      else {
+        if (!owned.includes(base)) owned.push(base);
+        if (roll.pv) owned.push(vid);
+        q.setOwned.run(JSON.stringify(owned), uid);
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    changed(uid);
+    return { user: byId(uid), roll: Object.assign(roll, { dup, refund: dup ? egg.refund : 0 }) };
+  }
+
+  /** Kisállat elnevezése (csak a sajátodat). */
+  function setPetName(uid, pet, name) {
+    const u = byId(uid);
+    if (!u) return { error: 'Nincs ilyen fiók.' };
+    pet = pet | 0;
+    if (!pet || !SHOP.wearable('pet', pet, u.owned)) return { error: 'Ez a kisállat nem a tiéd.' };
+    const pets = u.pets;
+    pets[pet] = Object.assign({ g: 0 }, pets[pet], { n: SHOP.cleanPetName(name) });
+    q.setPets.run(JSON.stringify(pets), uid);
+    changed(uid);
+    return { user: byId(uid) };
+  }
+
+  /** Egy lejátszott kör: statisztika, és a felvett kisállat hűsége nő. */
+  function recordGame(uid, won) {
+    if (!uid) return;
+    q.stats.run(won ? 1 : 0, uid);
+    const u = byId(uid);
+    const k = u && u.look.pet;
+    if (k) {
+      const pets = u.pets;
+      pets[k] = Object.assign({ g: 0, n: '' }, pets[k]);
+      pets[k].g++;
+      q.setPets.run(JSON.stringify(pets), uid);
+    }
+  }
+
+  setInterval(() => q.sessionsGc.run(now()), 3600e3).unref();
+
+  return {
+    COOKIE, register, login, logout, fromToken, byId, addGold, buy, setLook, recordGame, openEgg, setPetName, petInfo,
+    onChange: fn => listeners.add(fn),
+    close: () => db.close()
+  };
+}
+
+/** A süti értéke a kérés fejlécéből. */
+function cookieOf(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+module.exports = { create, cookieOf, START_GOLD };

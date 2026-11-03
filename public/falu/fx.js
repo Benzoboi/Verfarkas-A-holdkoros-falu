@@ -66,7 +66,7 @@
       const L = c.listener, snd = (n, o) => SND.play(n, Object.assign({ dx: m.x - L.x, dy: m.y - L.y, muffled: m.area !== L.area }, o || {}));
       if (mine) {
         const e = c.ents && c.ents.get(m.victim);
-        if (window.FALU_KILLCUT) window.FALU_KILLCUT.play({ look: e && e.look, v: m.v });
+        if (window.FALU_KILLCUT) window.FALU_KILLCUT.play({ look: e && e.look, v: m.v, fur: m.fur });
         scene.cameras.main.shake(300, 0.01);
         return;
       }
@@ -87,8 +87,131 @@
         onComplete: () => { snd('thud', { vol: 0.8 }); splat(puppet.x, puppet.y - 3, 9, 6); later(140, () => puppet.destroy()); } });
     }
 
+    /* ------------------------------------------- bolti ölési és halál-effektek */
+
+    function tex(key, w, h, draw) {
+      if (!scene.textures.exists(key)) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); scene.textures.addCanvas(key, c); }
+      return key;
+    }
+    const whiteGlow = () => { if (!scene.textures.exists('fxGlowW')) scene.textures.addCanvas('fxGlowW', window.FALU_ART.glowTexture(24, '255,255,255')); return 'fxGlowW'; };
+    const heartTex = () => tex('fxHeart', 5, 4, g => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 2, 2); g.fillRect(3, 0, 2, 2); g.fillRect(0, 1, 5, 1); g.fillRect(1, 2, 3, 1); g.fillRect(2, 3, 1, 1); });
+    const starTex = () => tex('fxStar', 5, 5, g => { g.fillStyle = '#ffffff'; g.fillRect(2, 0, 1, 5); g.fillRect(0, 2, 5, 1); g.fillRect(1, 1, 3, 3); });
+    const petalTex = () => tex('fxPetal', 3, 2, g => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 2, 1); g.fillRect(1, 1, 2, 1); });
+    const shardTex = () => tex('fxShard', 2, 4, g => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 1, 4); g.fillRect(1, 1, 1, 2); });
+    const stoneTex = () => tex('fxStone', 10, 12, g => {
+      g.fillStyle = '#1a161e'; g.fillRect(1, 1, 8, 11); g.fillRect(2, 0, 6, 1);
+      g.fillStyle = '#8a8694'; g.fillRect(2, 1, 6, 10); g.fillRect(3, 0, 4, 1);
+      g.fillStyle = '#a8a4b0'; g.fillRect(2, 1, 2, 9);
+      g.fillStyle = '#4a4652'; g.fillRect(4, 3, 2, 5); g.fillRect(3, 4, 4, 1);
+      g.fillStyle = '#3e6a2e'; g.fillRect(0, 11, 10, 1);
+    });
+    /** Felfelé szálló / szétrebbenő képecskék (denevér, galamb, pillangó…). */
+    function flock(n, x, y, key, o) {
+      for (let i = 0; i < n; i++) {
+        const img = scene.add.image(x + rnd(-4, 4), y + rnd(-4, 2), key).setDepth(o.depth || DARK_DEPTH + 3).setScale(o.scale || 1);
+        if (o.tint != null) img.setTint(Array.isArray(o.tint) ? o.tint[i % o.tint.length] : o.tint);
+        if (o.blend) img.setBlendMode(o.blend);
+        const ang = (o.up ? -Math.PI / 2 : 0) + rnd(-(o.spread || Math.PI), o.spread || Math.PI);
+        const d = rnd(o.dist[0], o.dist[1]);
+        const dur = o.life * rnd(0.7, 1.2);
+        scene.tweens.add({ targets: img, x: img.x + Math.cos(ang) * d, y: img.y + Math.sin(ang) * d - (o.rise || 0), alpha: 0, duration: dur, delay: rnd(0, o.stagger || 0), ease: o.ease || 'Sine.easeOut', onComplete: () => img.destroy() });
+        if (o.flap) scene.tweens.add({ targets: img, scaleY: (o.scale || 1) * 0.4, duration: 90, yoyo: true, repeat: Math.floor(dur / 180) });
+        if (o.spin) scene.tweens.add({ targets: img, angle: rnd(-360, 360), duration: dur });
+      }
+    }
+    function bolt(x, y) {
+      const g = scene.add.graphics().setDepth(DARK_DEPTH + 4).setBlendMode('ADD');
+      let px = x + rnd(-10, 10), py = y - 110;
+      g.lineStyle(2, 0xd8e8ff, 1);
+      g.beginPath(); g.moveTo(px, py);
+      while (py < y - 4) { px += rnd(-7, 7); py += rnd(8, 16); g.lineTo(px, Math.min(py, y - 4)); }
+      g.strokePath();
+      scene.tweens.add({ targets: g, alpha: 0, duration: 380, ease: 'Expo.easeIn', onComplete: () => g.destroy() });
+    }
+    function ring(x, y, color, maxR, life, depth) {
+      const g = scene.add.graphics().setDepth(depth || DARK_DEPTH + 3).setBlendMode('ADD');
+      const o = { r: 2 };
+      scene.tweens.add({ targets: o, r: maxR, duration: life, ease: 'Cubic.easeOut',
+        onUpdate: tw => { g.clear(); g.lineStyle(2, color, 1 - tw.progress); g.strokeEllipse(x, y, o.r * 2, o.r); },
+        onComplete: () => g.destroy() });
+    }
+    /** A farkas bolti ölési effektje, az áldozat helyén. Hangokat ad vissza. */
+    function killFx(k, x, y) {
+      switch (k) {
+        case 1: flock(14, x, y - 10, 'bat', { dist: [30, 70], life: 1300, flap: true, stagger: 150 }); return ['whoosh'];
+        case 2: {
+          const beam = scene.add.image(x, y - 4, whiteGlow()).setTint(0xa8c8ff).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setOrigin(0.5, 1).setScale(0.9, 6).setAlpha(0);
+          scene.tweens.add({ targets: beam, alpha: 0.95, duration: 140, yoyo: true, hold: 500, onComplete: () => beam.destroy() });
+          spray(14, x, y - 8, { color: [0xd8e8ff, 0xa8c8ff], angle: -Math.PI / 2, spread: 0.6, speed: [10, 30], life: 1100, blend: 'ADD', depth: DARK_DEPTH + 3 });
+          return ['chime'];
+        }
+        case 3:
+          spray(22, x, y - 8, { key: 'puff', color: [0x3a3248, 0x5a5068, 0x24202e], speed: [10, 28], grow: 3.4, scale: 0.7, life: 1700, alpha: 0.95, depth: DARK_DEPTH + 2 });
+          spray(8, x, y - 8, { color: [0xb07cf0, 0x8a55c4], speed: [6, 18], life: 900, blend: 'ADD', depth: DARK_DEPTH + 3 });
+          return ['smoke'];
+        case 4: flock(22, x, y - 14, petalTex(), { tint: [0xc0142a, 0x8a0a1a, 0xe03a4a], dist: [10, 30], rise: -18, life: 1800, spin: true, stagger: 300, ease: 'Quad.easeIn' }); return ['rustle'];
+        case 5:
+          for (let i = 0; i < 7; i++) {
+            const f = scene.add.image(x + rnd(-5, 5), y - 2, whiteGlow()).setTint(i % 2 ? 0xff7a1a : 0xffc040).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(rnd(0.3, 0.55));
+            scene.tweens.add({ targets: f, y: y - rnd(18, 34), scale: 0.05, alpha: 0, delay: i * 60, duration: rnd(600, 900), ease: 'Quad.easeOut', onComplete: () => f.destroy() });
+          }
+          spray(22, x, y - 4, { color: [0xff8a2a, 0xffd040, 0xe0402e], angle: -Math.PI / 2, spread: 0.5, speed: [12, 34], life: 900, blend: 'ADD', depth: DARK_DEPTH + 3, grow: 1.6 });
+          spray(8, x, y - 14, { key: 'puff', color: 0x2a2228, angle: -Math.PI / 2, spread: 0.4, speed: [8, 18], grow: 2.5, scale: 0.4, life: 1300, alpha: 0.6 });
+          return ['fire'];
+        case 6:
+          bolt(x, y); later(70, () => bolt(x + rnd(-3, 3), y));
+          scene.cameras.main.flash(160, 200, 220, 255);
+          spray(12, x, y - 2, { color: [0xd8e8ff, 0xffffff], speed: [8, 22], life: 400, blend: 'ADD', depth: DARK_DEPTH + 3 });
+          return ['thunder'];
+        case 7: flock(9, x, y - 8, 'gull', { tint: 0x1c1a22, up: true, spread: 1.1, dist: [50, 90], life: 1700, flap: true, stagger: 200 }); return ['whoosh', 'birds'];
+        case 8:
+          ring(x, y - 2, 0xff2a2a, 46, 1100); later(160, () => ring(x, y - 2, 0xc0142a, 32, 900));
+          spray(16, x, y - 6, { color: [0xff3a3a, 0x8a0d0d], speed: [14, 30], life: 800, blend: 'ADD', depth: DARK_DEPTH + 3 });
+          return ['heartbeat', 'toll'];
+      }
+      return [];
+    }
+    /** A halott bolti halál-effektje. */
+    function soulFx(k, x, y) {
+      switch (k) {
+        case 1: {
+          const ic = window.FALU_ICONS && window.FALU_ICONS.texture(scene, 'ghost');
+          const img = scene.add.image(x, y - 8, ic || 'puff').setDepth(DARK_DEPTH + 3).setScale(0.8).setAlpha(0.85);
+          const aura = scene.add.image(x, y - 8, whiteGlow()).setTint(0xa8d8ff).setBlendMode('ADD').setDepth(DARK_DEPTH + 2).setScale(0.6).setAlpha(0.6);
+          scene.tweens.add({ targets: aura, y: y - 70, alpha: 0, duration: 2600, ease: 'Sine.easeIn', onComplete: () => aura.destroy() });
+          scene.tweens.add({ targets: img, y: y - 70, alpha: 0, scaleX: 0.4, duration: 2600, ease: 'Sine.easeIn', onComplete: () => img.destroy() });
+          scene.tweens.add({ targets: img, x: x + 4, duration: 500, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
+          return ['ghost'];
+        }
+        case 2: flock(18, x, y - 8, starTex(), { tint: [0xfff2a0, 0xffffff, 0xa8d8ff], blend: 'ADD', dist: [6, 26], rise: 14, life: 1800, stagger: 400, scale: 0.8 }); return ['chime'];
+        case 3: flock(6, x, y - 6, 'gull', { tint: 0xffffff, up: true, spread: 1, dist: [50, 90], life: 1900, flap: true, stagger: 250 }); return ['whoosh'];
+        case 4: flock(10, x, y - 6, 'butterfly', { tint: [0xf3d36b, 0xe88fb4, 0x9cc3e6, 0xa8f0a0], up: true, spread: 1.4, dist: [30, 60], life: 2400, flap: true, stagger: 300 }); return ['rustle'];
+        case 5: {
+          const st = scene.add.image(x + 6, y + 1, stoneTex()).setOrigin(0.5, 1).setDepth(y + 1).setScale(1, 0);
+          scene.tweens.add({ targets: st, scaleY: 1, duration: 300, ease: 'Back.easeOut' });
+          scene.tweens.add({ targets: st, alpha: 0, delay: 9000, duration: 1500, onComplete: () => st.destroy() });
+          spray(6, x + 6, y, { key: 'puff', color: 0x7a6a58, speed: [3, 9], grow: 1.8, scale: 0.3, life: 700, alpha: 0.6 });
+          return ['thud'];
+        }
+        case 6: flock(34, x, y - 10, petalTex(), { tint: [0xff4a6a, 0x4ad0ff, 0xffd040, 0x7aff7a, 0xc07aff], up: true, spread: 1.2, dist: [14, 34], rise: -26, life: 1700, spin: true, depth: DARK_DEPTH + 3, ease: 'Quad.easeOut', scale: 1.2 }); return ['fanfare'];
+        case 7:
+          flock(18, x, y - 8, shardTex(), { tint: [0xd8f4ff, 0x8ad0f0, 0xffffff], dist: [10, 32], rise: -6, life: 1400, spin: true, scale: 1.3, ease: 'Cubic.easeOut' });
+          { const fl = scene.add.image(x, y - 8, whiteGlow()).setTint(0xa8e8ff).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(0.9);
+            scene.tweens.add({ targets: fl, alpha: 0, scale: 1.4, duration: 500, onComplete: () => fl.destroy() }); }
+          spray(8, x, y - 6, { key: 'puff', color: 0xd8f4ff, speed: [4, 10], grow: 2, scale: 0.4, life: 900, alpha: 0.5, depth: DARK_DEPTH + 2 });
+          return ['snap'];
+      }
+      return [];
+    }
+    /** Kisállat-csillanás (arany változat) vagy szívecske (teljes hűség). */
+    function petSpark(x, y, kind) {
+      if (kind === 'heart') flock(1, x, y, heartTex(), { tint: 0xff7a9a, up: true, spread: 0.3, dist: [6, 10], life: 1200, depth: DARK_DEPTH - 2, scale: 0.8 });
+      else flock(1, x, y, starTex(), { tint: 0xfff2a0, blend: 'ADD', dist: [0, 2], life: 600, depth: DARK_DEPTH - 2, scale: 0.6 });
+    }
+
     const EFFECTS = {
       attack(m, mine, c) {
+        if (m.kfx && !mine) later(m.v != null ? 160 : 0, () => { for (const s of killFx(m.kfx, m.x, m.y)) SND.play(s, { dx: m.x - c.listener.x, dy: m.y - c.listener.y, muffled: m.area !== c.listener.area }); });
         if (m.v != null) { killAnim(m, mine, c); return []; }
         claws(m.x, m.y);
         spray(16, m.x, m.y - 8, { color: [0x8a0d0d, 0xb01a1a, 0x5e0808], speed: [6, 18], gravity: 8, life: 700 });
@@ -150,6 +273,16 @@
       gunDraw() { return ['reload']; },
       gunStow() { return ['tick']; },
       dryFire() { return ['tick']; },
+      // Titkos átjáró: por száll, nyikorog a kő
+      secret(m) {
+        spray(10, m.x, m.y, { key: 'puff', color: [0x8a8296, 0x6e6679], speed: [4, 12], grow: 2, scale: 0.4, life: 1000, alpha: 0.7 });
+        return ['creak', 'thud'];
+      },
+      // A halott bolti halál-effektje (késleltetve, hogy előbb összeessen).
+      soul(m, mine, c) {
+        later(m.delay || 0, () => { for (const s of soulFx(m.dfx, m.x, m.y)) SND.play(s, { dx: m.x - c.listener.x, dy: m.y - c.listener.y, muffled: m.area !== c.listener.area }); });
+        return [];
+      },
       coin(m) {
         spray(8, m.x, m.y - 4, { color: [0xffe9a0, 0xf2c94c], angle: -Math.PI / 2, spread: 1.6, speed: [8, 18], life: 450, blend: 'ADD', depth: DARK_DEPTH + 3 });
         return ['coin'];
@@ -392,7 +525,7 @@
     const spots = [];
     for (let y = 0; y < F.H; y++) for (let x = 0; x < F.MAIN_W; x++) if (F.GRID[y][x] === ',') spots.push([x * T + 8, y * T + 8]);
     const wild = spots.filter(([x, y]) => y > 26 * T || x < 4 * T || x > 43 * T || y < 4 * T);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < (theme0.indoor ? 0 : 28); i++) {
       const [x, y] = (wild.length ? wild : spots)[Math.floor(Math.random() * (wild.length || spots.length))];
       const img = scene.add.image(x, y, 'dot').setTint(0xd8ff7a).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(0.8).setVisible(false);
       fireflies.push({ img, hx: x, hy: y, ph: rnd(0, 10), sp: rnd(0.4, 1) });
@@ -405,7 +538,7 @@
     }
 
     // Kémények: a tető jobb felső részén
-    const chimneys = F.HOMES.filter(h => h.kind !== 'church').map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
+    const chimneys = theme0.indoor || theme0.noChimney ? [] : F.HOMES.filter(h => h.kind !== 'church').map(h => ({ id: h.id, x: h.chimney ? h.chimney[0] : (h.door.x + 1) * T + 6, y: h.chimney ? h.chimney[1] - 4 : (h.door.y - 2) * T + 2, next: 0 }));
 
     const voteGfx = scene.add.graphics().setDepth(100002);
 
@@ -425,6 +558,13 @@
         flakes.push({ img, fx: Math.random(), fy: Math.random(), sp: leaves ? rnd(8, 14) : rnd(10, 22), ph: rnd(0, 10), leaves });
       }
     }
+    // Porszemek a kastély állott levegőjében: lassan lebegnek, a fényben csillannak.
+    if (theme.weather === 'dust') {
+      for (let i = 0; i < 40; i++) {
+        const img = scene.add.image(0, 0, 'dot').setTint(i % 3 ? 0xd8cfe0 : 0xffe2a8).setDepth(DARK_DEPTH + 4).setScale(rnd(0.3, 0.6)).setAlpha(rnd(0.25, 0.6));
+        flakes.push({ img, fx: Math.random(), fy: Math.random(), sp: rnd(1.5, 4), ph: rnd(0, 10), dust: true });
+      }
+    }
     // Köd a hegyekben (reggel és este erősebb)
     const mist = [];
     if (theme.weather === 'mist') {
@@ -439,6 +579,25 @@
       // Halloweenkor lepkék helyett denevérek: nappal is röpköd néhány, éjjel mind.
       for (let i = 0; i < 9; i++) bats.push({ img: scene.add.image(0, 0, 'bat').setDepth(DARK_DEPTH + 4).setVisible(false), ph: rnd(0, 10), r: rnd(40, 140), sp: rnd(0.4, 0.9), day: i < 4 });
     }
+    // A hajó körül: sirályok nappal, egy cápauszony köröz a vízben, a tat mögött hullámnyom.
+    const gulls = [], fins = [];
+    let nextWake = 0, nextWave = 0, nextCreak = 0;
+    if (theme.ship) {
+      for (let i = 0; i < 4; i++) gulls.push({ img: scene.add.image(0, 0, 'gull').setDepth(DARK_DEPTH + 4).setVisible(false), ph: rnd(0, 10), r: rnd(60, 160), sp: rnd(0.15, 0.3) });
+      fins.push({ img: scene.add.image(0, 0, 'fin').setOrigin(0.5, 1).setDepth(0.3), ph: rnd(0, 6), cx: 24 * T, cy: 17.5 * T, rx: 25 * T, ry: 16.5 * T, sp: 0.05 });
+    }
+    // Lidércfények a mocsárban: éjjel kékes fénypamacsok imbolyognak a víz fölött.
+    const wisps = [];
+    if (theme.swamp) {
+      const water = [];
+      for (let y = 3; y < F.H - 3; y++) for (let x = 3; x < F.MAIN_W - 3; x++) if (F.GRID[y][x] === '~') water.push([x * T + 8, y * T + 8]);
+      for (let i = 0; i < 7 && water.length; i++) {
+        const [hx, hy] = water[Math.floor(Math.random() * water.length)];
+        wisps.push({ img: scene.add.image(hx, hy, 'glow').setTint(0x7ad8ff).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(0.6).setVisible(false),
+          core: scene.add.image(hx, hy, 'dot').setTint(0xd8f4ff).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setVisible(false), hx, hy, ph: rnd(0, 10), sp: rnd(0.2, 0.5) });
+      }
+    }
+    let nextFrog = 0;
     // Karácsonyi égősorok az ereszek alatt
     const bulbs = [];
     if (theme.lights) {
@@ -539,7 +698,9 @@
         for (const f of flakes) {
           f.fy += (f.sp / Math.max(1, v.height)) * 0.016;
           if (f.fy > 1) { f.fy = 0; f.fx = Math.random(); }
-          const sway = Math.sin(time / (f.leaves ? 700 : 900) + f.ph) * (f.leaves ? 10 : 6);
+          if (f.dust) f.fy -= (f.sp / Math.max(1, v.height)) * 0.024;   // a por inkább felfelé száll
+          if (f.fy < 0) { f.fy = 1; f.fx = Math.random(); }
+          const sway = Math.sin(time / (f.leaves ? 700 : 900) + f.ph) * (f.leaves ? 10 : f.dust ? 14 : 6);
           f.img.setVisible(outside).setPosition(v.x + f.fx * v.width + sway, v.y + f.fy * v.height);
           if (f.leaves) f.img.setAngle((time / 8 + f.ph * 50) % 360);
         }
@@ -558,6 +719,31 @@
             .setPosition(v.centerX + Math.cos(t) * b.r * 1.6, v.y + v.height * 0.3 + Math.sin(t * 2.1) * b.r * 0.4)
             .setScale(1, Math.abs(Math.sin(time / 70 + b.ph)) * 0.8 + 0.4);
         }
+      }
+      for (const w of wisps) {
+        const t = time / 1000 * w.sp + w.ph;
+        const x = w.hx + Math.sin(t) * 40 + Math.sin(t * 2.3) * 10, y = w.hy + Math.cos(t * 0.8) * 24 - 6;
+        const a = env.level * (0.55 + 0.45 * Math.sin(t * 3.1));
+        w.img.setVisible(outside && env.level > 0.4).setPosition(x, y).setAlpha(a);
+        w.core.setVisible(outside && env.level > 0.4).setPosition(x, y).setAlpha(a);
+      }
+      if (theme.swamp && outside && time > nextFrog) { nextFrog = time + rnd(1500, 5000); SND.play('frog', { vol: 0.6, dx: rnd(-200, 200), dy: rnd(-120, 120) }); }
+      for (const g of gulls) {
+        if (!cam) break;
+        const v = cam.worldView;
+        const t = time / 1000 * g.sp + g.ph;
+        g.img.setVisible(outside && env.level < 0.4).setPosition(v.centerX + Math.cos(t) * g.r * 1.5, v.y + v.height * 0.35 + Math.sin(t * 1.7) * g.r * 0.5)
+          .setScale(1, 0.6 + Math.abs(Math.sin(time / 260 + g.ph)) * 0.5).setFlipX(Math.sin(t) > 0);
+      }
+      for (const f of fins) {
+        const t = time / 1000 * f.sp + f.ph;
+        const x = f.cx + Math.cos(t) * f.rx, y = f.cy + Math.sin(t) * f.ry;
+        f.img.setVisible(outside).setPosition(x, y).setFlipX(Math.sin(t) > 0);
+        if (outside && time > (f.next || 0)) { f.next = time + 220; spray(1, x, y, { color: 0xe9f4fb, speed: [1, 3], life: 900, scale: 0.8, alpha: 0.7, depth: 0.29 }); }
+      }
+      if (theme.ship && outside && time > nextWake) {           // hullámnyom a tat mögött
+        nextWake = time + 160;
+        spray(2, 2 * T, 17.5 * T + rnd(-14, 14), { color: [0xe9f4fb, 0xcfe6f4], angle: Math.PI, spread: 0.25, speed: [6, 14], life: 2600, scale: 1, alpha: 0.75, depth: 0.29 });
       }
       for (const b of bulbs) {
         const on = Math.floor(time / 600 + b.i) % 3 !== 0;
@@ -633,7 +819,11 @@
       }
 
       // Háttérhangok
-      if (phase === 'play' && outside) {
+      if (theme.ship && outside) {                               // a hajón: hullámverés és a fa nyikorgása, éjjel tücsök helyett
+        if (time > nextWave) { nextWave = time + rnd(2600, 4200); SND.play('waves', { vol: 0.6, dx: rnd(-200, 200), dy: rnd(-120, 120) }); }
+        if (time > nextCreak) { nextCreak = time + rnd(6000, 14000); SND.play('creak', { vol: 0.35, dx: rnd(-150, 150), dy: 20 }); }
+      }
+      if (phase === 'play' && outside && !theme.indoor && !theme.ship) {
         if (night && time > nextCricket) { nextCricket = time + rnd(600, 2200); SND.play('cricket', { vol: 0.8, dx: rnd(-150, 150), dy: 40 }); }
         if (night && time > nextOwl) { nextOwl = time + rnd(25000, 50000); if (nextOwl - time < 60000) SND.play('owl', { vol: 0.7, dx: rnd(-200, 200), dy: 60 }); }
         if (level < 0.1 && time > nextBird) { nextBird = time + rnd(7000, 15000); SND.play('birds', { vol: 0.8, dx: rnd(-180, 180), dy: 40 }); }
@@ -783,7 +973,8 @@
     /** Kis ikon száll fel valaki feje fölött (evés, ivás). */
     function emote(e, emoji) {
       if (!e || !e.sprite || !e.sprite.visible) return;
-      const t = scene.add.text(e.x, e.y - 24, emoji, { fontSize: '9px' }).setOrigin(0.5).setResolution(4).setDepth(100004);
+      const key = window.FALU_ICONS.texture(scene, emoji);
+      const t = key ? scene.add.image(e.x, e.y - 24, key).setScale(0.75).setDepth(100004) : scene.add.text(e.x, e.y - 24, emoji, { fontSize: '9px' }).setOrigin(0.5).setResolution(4).setDepth(100004);
       scene.tweens.add({ targets: t, y: t.y - 10, alpha: 0, duration: 1200, onComplete: () => t.destroy() });
     }
 
@@ -802,11 +993,12 @@
     function ping(m, color) {
       const ring = scene.add.circle(m.x, m.y - 6, 4).setStrokeStyle(1.5, color, 1).setDepth(100003);
       scene.tweens.add({ targets: ring, radius: 22, alpha: 0, duration: 900, repeat: 2, onComplete: () => ring.destroy() });
-      const icon = scene.add.text(m.x, m.y - 22, m.emoji, { fontSize: '12px' }).setOrigin(0.5, 1).setResolution(4).setDepth(100004);
+      const key = window.FALU_ICONS.texture(scene, m.emoji);
+      const icon = key ? scene.add.image(m.x, m.y - 22, key).setOrigin(0.5, 1).setDepth(100004) : scene.add.text(m.x, m.y - 22, m.emoji, { fontSize: '12px' }).setOrigin(0.5, 1).setResolution(4).setDepth(100004);
       scene.tweens.add({ targets: icon, y: icon.y - 4, duration: 300, yoyo: true, repeat: 5 });
       scene.tweens.add({ targets: icon, alpha: 0, delay: 3800, duration: 500, onComplete: () => icon.destroy() });
     }
 
-    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping, localShot, flashes, muzzleOf, corpseHeld };
+    return { effect, update, drawVotes, animate, forget: clearWork, emote, fishJump, ping, localShot, flashes, muzzleOf, corpseHeld, petSpark, killFx, soulFx };
   };
 })();

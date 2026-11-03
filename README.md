@@ -35,6 +35,37 @@ Helyi hálón:   http://192.168.x.x:4600     <- a te géped tényleges címe
 
 ---
 
+## Docker
+
+```
+docker compose up -d --build
+```
+
+A szerver a `4600`-as porton fut. A fiókok, az arany és a mentett szobák a `verfarkas-data`
+kötetben maradnak meg, újraindítás és frissítés után is. Éles domainen add meg a
+`PUBLIC_URL`-t (pl. `PUBLIC_URL=https://verfarkas.hu docker compose up -d`). https esetén a
+belépési süti is `Secure` lesz.
+
+## Fiókok, fogadó, bolt
+
+A 2D falu (`/falu/`) **fiókkal** játszható: regisztráció és belépés után a **Holdkóros Fogadóba**
+érkezel, egy bejárható kocsmába, ahol látod a többi bent lévő játékost.
+
+- **🪙 Arany:** minden fiókhoz tartozik. 150-nel indulsz. Kapsz a játék végén (részvétel, győzelem,
+  farkasként több), ha túléled, ha lelövöd a vérfarkast, és vadászatkor minden felszedett érméért.
+- **🛒 Bolt** (Bendegúz, a kocsmáros): fejfedők, felsők, nadrágok, cipők, kiegészítők. Vásárlás
+  előtt fel is próbálhatod. **🐾 Kisállatbolt** (Bori néni): a kisállat a játékban is követ
+  (farkasalakban eltűnik, hogy ne áruljon el).
+- **🪞 Ruhatár:** felveheted, amit megvettél. A kinézeted a fiókodban marad, és ezzel lépsz be a játékba.
+- **👥 Csapat:** hívd meg a barátaidat név szerint. A csapat lehet **zárt** (csak meghívóval) vagy
+  **nyitott** (bárki csatlakozhat a hirdetőtábláról).
+- **▶ Indulás** (a kijáratnál): **zárt játék** (csak a csapat, saját szobában) vagy **nyílt játék**:
+  a párosító idegenekkel tölti fel a szobát (6 főnél azonnal indul, 3 főtől 20 mp várakozás után).
+- A régi **szobakódos** belépés is megmaradt (🔑 Kód), és a meghívólink belépés után egyenesen a szobába visz.
+
+Az adatbázis a Node beépített SQLite-ja (`node:sqlite`), ezért továbbra sincs npm-függőség
+(Node 22.13+ kell). Jelszó: scrypt sóval, munkamenet: HttpOnly süti. Tesztek: `npm test`.
+
 ## 2D falu
 
 A `http://localhost:4600/falu/` címen a Vérfarkas egy bejárható, felülnézetes faluban zajlik.

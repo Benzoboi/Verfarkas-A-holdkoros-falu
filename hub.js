@@ -1,0 +1,264 @@
+'use strict';
+/**
+ * A Holdkóros Fogadó: a belépés után ide érkezel. Látod, ki van még bent (sétálnak, beszélgetnek),
+ * itt vásárolsz és öltözöl, csapatot alakítasz a barátaiddal, és innen indultok játszani —
+ * zártan (csak a csapat) vagy nyíltan (a párosító idegenekkel tölti fel a szobát).
+ */
+
+const { now, rid } = require('./util.js');
+const SHOP = require('./public/falu/shop.js');
+
+const HUB_W = 34 * 16, HUB_H = 22 * 16;     // a fogadó (hegyi falu) mérete képpontban — a kliens fogado.js-ével egyezik
+const PARTY_MAX = 12;
+const MATCH_MIN = 3, MATCH_TARGET = 6, MATCH_WAIT_MS = 20000;
+const MODES = ['village', 'hunt'];
+
+function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
+  const users = new Map();     // uid → online jelenlét
+  const parties = new Map();   // id → csapat
+  const queue = [];            // { party, mode, since }
+  let dirty = false;
+
+  const send = (ws, m) => { try { ws.send(JSON.stringify(m)); } catch (e) { /* lezárult */ } };
+  const toUser = (uid, m) => { const u = users.get(uid); if (u) for (const ws of u.socks) send(ws, m); };
+  const all = m => { for (const u of users.values()) for (const ws of u.socks) send(ws, m); };
+  const byName = name => [...users.values()].find(u => u.name.toLowerCase() === String(name || '').trim().toLowerCase());
+
+  function roster() {
+    return [...users.values()].map(u => ({ uid: u.uid, name: u.name, look: SHOP.publicLook(u.look), party: u.party, x: Math.round(u.x), y: Math.round(u.y) }));
+  }
+  function partyView(p) {
+    if (!p) return null;
+    return { id: p.id, leader: p.leader, open: p.open, mode: p.mode, map: p.map, queued: queue.some(q => q.party === p),
+      members: p.members.map(uid => ({ uid, name: (users.get(uid) || {}).name || '?' })) };
+  }
+  function sendParty(p) { for (const uid of p.members) toUser(uid, { t: 'party', party: partyView(p) }); }
+  function sendPartiesList() {
+    const list = [...parties.values()].filter(p => p.open && p.members.length < PARTY_MAX)
+      .map(p => ({ id: p.id, leader: (users.get(p.leader) || {}).name, n: p.members.length, mode: p.mode, queued: queue.some(q => q.party === p) }));
+    all({ t: 'parties', list });
+  }
+  const refresh = () => { all({ t: 'roster', users: roster() }); sendPartiesList(); };
+
+  /* ------------------------------------------------------------ csapat */
+
+  function partyOf(uid) { const u = users.get(uid); return u && u.party ? parties.get(u.party) : null; }
+
+  function newParty(leader, open) {
+    const p = { id: rid(6), leader, members: [leader], open: !!open, mode: 'hunt', map: null, invites: new Map() };
+    parties.set(p.id, p);
+    users.get(leader).party = p.id;
+    return p;
+  }
+
+  function joinParty(uid, p) {
+    leaveParty(uid);
+    if (p.members.length >= PARTY_MAX) { toUser(uid, { t: 'toast', text: 'A csapat megtelt.' }); return; }
+    p.members.push(uid);
+    users.get(uid).party = p.id;
+    unqueue(p);
+    sendParty(p);
+    refresh();
+  }
+
+  function leaveParty(uid) {
+    const p = partyOf(uid);
+    const u = users.get(uid);
+    if (u) u.party = null;
+    if (!p) return;
+    p.members = p.members.filter(x => x !== uid);
+    toUser(uid, { t: 'party', party: null });
+    unqueue(p);
+    if (!p.members.length) { parties.delete(p.id); return; }
+    if (p.leader === uid) p.leader = p.members[0];
+    sendParty(p);
+  }
+
+  function unqueue(p) {
+    const i = queue.findIndex(q => q.party === p);
+    if (i >= 0) queue.splice(i, 1);
+  }
+
+  /* -------------------------------------------------- játék indítása */
+
+  /** Szoba a megadott játékosokkal; mindegyikük megkapja a belépőjét, és átkerül a játékba. */
+  function startRoom(uids, mode, map) {
+    const lobby = newLobby('falu');
+    lobbies.set(lobby.code, lobby);
+    lobby.settings.variant = mode === 'hunt' ? 'hunt' : 'village';
+    const ok = k => FALU.MAPS[k] && (lobby.settings.variant === 'hunt' || !FALU.huntOnly(k));
+    const maps = FALU.MAP_KEYS.filter(ok);
+    lobby.settings.map = ok(map) ? map : maps[Math.floor(Math.random() * maps.length)];
+    for (const uid of uids) {
+      const u = users.get(uid) || ACC.byId(uid);
+      if (!u) continue;
+      const p = addPlayer(lobby, u.name, uid);
+      toUser(uid, { t: 'go', code: lobby.code, pid: p.id, token: p.token });
+    }
+    return lobby;
+  }
+
+  /** Párosító: a sorban álló csapatokat egy szobába rakja, ha elég sokan vannak (vagy már régóta várnak). */
+  function matchmake() {
+    for (const mode of MODES) {
+      const waiting = queue.filter(q => q.mode === mode);
+      const total = waiting.reduce((n, q) => n + q.party.members.length, 0);
+      for (const q of waiting) for (const uid of q.party.members) toUser(uid, { t: 'queue', mode, waiting: total, need: MATCH_TARGET });
+      if (!waiting.length) continue;
+      const oldest = Math.min(...waiting.map(q => q.since));
+      if (total < MATCH_TARGET && !(total >= MATCH_MIN && now() - oldest >= MATCH_WAIT_MS)) continue;
+      const take = [];
+      let n = 0;
+      for (const q of waiting) { if (n + q.party.members.length > PARTY_MAX) continue; take.push(q); n += q.party.members.length; }
+      for (const q of take) unqueue(q.party);
+      startRoom(take.flatMap(q => q.party.members), mode, null);
+      for (const q of take) sendParty(q.party);
+      sendPartiesList();
+    }
+  }
+  setInterval(matchmake, 1000).unref();
+
+  /* ------------------------------------------------------- üzenetek */
+
+  function onParty(u, m) {
+    const p = partyOf(u.uid);
+    const lead = p && p.leader === u.uid;
+    switch (m.op) {
+      case 'create':
+        if (p) return;
+        sendParty(newParty(u.uid, m.open));
+        refresh();
+        return;
+      case 'leave':
+        leaveParty(u.uid); refresh(); return;
+      case 'set':
+        if (!lead) return;
+        if (m.open != null) p.open = !!m.open;
+        if (MODES.includes(m.mode)) p.mode = m.mode;
+        if (m.map === null || FALU.MAPS[m.map]) p.map = m.map;
+        if (p.mode === 'village' && p.map && FALU.huntOnly(p.map)) p.map = null;
+        unqueue(p);
+        sendParty(p); sendPartiesList();
+        return;
+      case 'invite': {
+        const t = byName(m.name);
+        if (!t) { toUser(u.uid, { t: 'toast', text: 'Nincs ilyen nevű játékos a fogadóban.' }); return; }
+        if (t.uid === u.uid) return;
+        const party = p || newParty(u.uid, false);
+        party.invites.set(t.uid, now() + 60000);
+        toUser(t.uid, { t: 'invite', from: u.name, party: party.id });
+        toUser(u.uid, { t: 'toast', text: '📨 Meghívtad: ' + t.name });
+        sendParty(party); refresh();
+        return;
+      }
+      case 'accept': {
+        const party = parties.get(m.party);
+        if (!party || !((party.invites.get(u.uid) || 0) > now())) { toUser(u.uid, { t: 'toast', text: 'A meghívó lejárt.' }); return; }
+        party.invites.delete(u.uid);
+        joinParty(u.uid, party);
+        return;
+      }
+      case 'join': {
+        const party = parties.get(m.party);
+        if (!party || !party.open) { toUser(u.uid, { t: 'toast', text: 'Ez a csapat zárt — csak meghívóval lehet belépni.' }); return; }
+        joinParty(u.uid, party);
+        return;
+      }
+      case 'kick': {
+        if (!lead || m.uid === u.uid || !p.members.includes(m.uid)) return;
+        leaveParty(m.uid);
+        toUser(m.uid, { t: 'toast', text: 'Kikerültél a csapatból.' });
+        refresh();
+        return;
+      }
+      case 'play': {
+        // Egyedül is lehet: ilyenkor egyfős „csapatként” indulsz.
+        const party = p || newParty(u.uid, false);
+        if (party.leader !== u.uid) { toUser(u.uid, { t: 'toast', text: 'A csapat vezetője indítja a játékot.' }); return; }
+        const mode = MODES.includes(m.mode) ? m.mode : party.mode;
+        party.mode = mode;
+        if (m.match) {
+          if (!queue.some(q => q.party === party)) queue.push({ party, mode, since: now() });
+          sendParty(party); sendPartiesList();
+          matchmake();
+        } else {
+          unqueue(party);
+          startRoom(party.members.slice(), mode, m.map || party.map);
+          sendParty(party);
+        }
+        return;
+      }
+      case 'unqueue':
+        if (p) { unqueue(p); sendParty(p); sendPartiesList(); }
+        return;
+    }
+  }
+
+  function connect(ws, req, user) {
+    let u = users.get(user.id);
+    if (!u) {
+      u = { uid: user.id, name: user.name, look: user.look, x: 16.5 * 16 + (Math.random() * 30 - 15), y: 16.5 * 16, dir: 3, moving: false, socks: new Set(), party: null, lastSay: 0, gone: 0 };
+      users.set(user.id, u);
+    }
+    u.gone = 0;
+    u.socks.add(ws);
+    send(ws, { t: 'hello', uid: u.uid, me: ACC.byId(u.uid), x: u.x, y: u.y });
+    send(ws, { t: 'party', party: partyView(partyOf(u.uid)) });
+    refresh();
+
+    ws.on('message', raw => {
+      let m;
+      try { m = JSON.parse(raw); } catch (e) { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'mv') {
+        const x = Number(m.x), y = Number(m.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        u.x = Math.max(8, Math.min(HUB_W - 8, x)); u.y = Math.max(8, Math.min(HUB_H - 4, y));
+        u.dir = [0, 1, 2, 3].includes(m.d) ? m.d : u.dir; u.moving = !!m.m;
+        dirty = true;
+      } else if (m.t === 'say') {
+        const text = String(m.text || '').trim().slice(0, 140);
+        if (!text || now() - u.lastSay < 600) return;
+        u.lastSay = now();
+        all({ t: 'say', uid: u.uid, name: u.name, text });
+      } else if (m.t === 'party') onParty(u, m);
+    });
+    ws.on('close', () => {
+      u.socks.delete(ws);
+      if (u.socks.size) return;
+      // Kis türelmi idő: ha csak oldalt váltott (pl. a játékba ment, és visszajött), ne essen szét a csapat.
+      u.gone = now();
+      setTimeout(() => {
+        if (u.socks.size || !u.gone) return;
+        leaveParty(u.uid);
+        users.delete(u.uid);
+        refresh();
+      }, 15000);
+      refresh();
+    });
+  }
+
+  // Valakinek változott a ruhája vagy az aranya: frissül a fogadóban is.
+  ACC.onChange(uid => {
+    const u = users.get(uid);
+    if (!u) return;
+    const fresh = ACC.byId(uid);
+    if (!fresh) return;
+    const lookChanged = JSON.stringify(fresh.look) !== JSON.stringify(u.look);
+    u.look = fresh.look;
+    toUser(uid, { t: 'me', me: fresh });
+    if (lookChanged) all({ t: 'roster', users: roster() });
+  });
+
+  // Mozgás: 10-szer másodpercenként mindenki megkapja, ki hol áll.
+  setInterval(() => {
+    if (!dirty) return;
+    dirty = false;
+    const list = [...users.values()].filter(u => u.socks.size).map(u => [u.uid, Math.round(u.x), Math.round(u.y), u.dir, u.moving ? 1 : 0]);
+    all({ t: 's', p: list });
+  }, 100).unref();
+
+  return { connect, _state: { users, parties, queue }, matchmake };
+}
+
+module.exports = { create, HUB_W, HUB_H };

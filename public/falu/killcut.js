@@ -11,14 +11,15 @@
   const CW = ART.CH_W, CHH = ART.CH_H;
   const DUR = 2100;
 
-  let wolfSheet = null;
+  const wolfSheets = {};
   let running = null;
 
   function play(opts) {
     const cv = document.getElementById('killCut');
     if (!cv || running) return;
     if (opts.at != null) { cancelAnimationFrame(running); running = null; }
-    if (!wolfSheet) wolfSheet = ART.wolfSheet();
+    const fur = opts.fur | 0;
+    const wolfSheet = wolfSheets[fur] || (wolfSheets[fur] = ART.wolfSheet(fur));
     const human = ART.characterSheet(opts.look || { skin: 0, hair: 0, style: 0, tunic: 0, hat: 0, extra: 0 });
     cv.width = W; cv.height = H;
     cv.hidden = false;

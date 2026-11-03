@@ -193,6 +193,8 @@
     birds({ t, out }) {
       for (let i = 0; i < 5; i++) tone('sine', 2400 + Math.random() * 800, t + Math.random() * 1.2, 0.07, out, 0.06, 0.01, 4200);
     },
+    waves({ t, out }) { burst(t, 1.9, out, { type: 'lowpass', freq: 500, endFreq: 260, peak: 0.16, a: 0.9 }); burst(t + 0.6, 1.4, out, { type: 'bandpass', freq: 1400, endFreq: 700, q: 0.7, peak: 0.05, a: 0.5 }); },
+    frog({ t, out }) { for (let i = 0; i < 2; i++) tone('square', 110 + Math.random() * 30, t + i * 0.16, 0.09, out, 0.12, 0.005, 70); },
     cricket({ t, out }) { for (let i = 0; i < 3; i++) tone('sine', 4300, t + i * 0.06, 0.025, out, 0.035, 0.005); },
     door({ t, out }) {
       const o = ac.createOscillator();
@@ -208,6 +210,7 @@
       burst(t + 0.4, 0.1, out, { freq: 200, peak: 0.5 });
     },
     tick({ t, out }) { tone('square', 1200, t, 0.03, out, 0.06, 0.002); },
+    crack({ t, out }) { burst(t, 0.07, out, { type: 'highpass', freq: 2500, peak: 0.5 }); burst(t + 0.09, 0.05, out, { type: 'bandpass', freq: 1800, q: 2, peak: 0.4 }); },
     heartbeat({ t, out }) {
       tone('sine', 62, t, 0.12, out, 0.7, 0.01, 45);
       tone('sine', 58, t + 0.24, 0.15, out, 0.5, 0.01, 42);
