@@ -1749,8 +1749,13 @@
           if (a < loA) { loA = a; lo = [px, py]; }
           if (a > hiA) { hiA = a; hi = [px, py]; }
         }
-        const far = ([px, py]) => { const dx = px - ex, dy = py - ey, l = Math.hypot(dx, dy) || 1; return { x: px + dx / l * FAR, y: py + dy / l * FAR }; };
-        g.fillPoints([{ x: lo[0], y: lo[1] }, { x: hi[0], y: hi[1] }, far(hi), far(lo)], true);
+        // Az árnyék a két szélső sarokból kifelé: a távoli élét ívként rajzoljuk (több ponttal). Ha egyenes
+        // lenne, és a fal közvetlenül előtted van (közel 180°-os szög), a távoli él a szemed magasságában
+        // futna, és a fal mögötti terület egy éke kimaradna az árnyékból — át lehetne látni a falon.
+        const pts = [{ x: lo[0], y: lo[1] }, { x: hi[0], y: hi[1] }];
+        const aLo = base + loA, aHi = base + hiA, steps = Math.max(2, Math.ceil((aHi - aLo) / 0.35));
+        for (let k = 0; k <= steps; k++) { const a = aHi + (aLo - aHi) * k / steps; pts.push({ x: ex + Math.cos(a) * FAR, y: ey + Math.sin(a) * FAR }); }
+        g.fillPoints(pts, true);
       }
     }
     rt.clear();
