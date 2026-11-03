@@ -1103,6 +1103,16 @@
       return false;
     }
 
+    /**
+     * A szem magassága (a lábtól 6 képponttal feljebb) — de sosem falban: ha valaki egy fal alá áll,
+     * a szeme a fal alsó éle alá kerül, különben az a fal (mint a „saját” csempéje) nem takarna, és
+     * egy csempe vastag falon át lehetne látni.
+     */
+    function eyeY(x, y) {
+      const ey = y - 6, ty = Math.floor(ey / TILE);
+      return OCCLUDE.has(tileAt(Math.floor(x / TILE), ty)) ? Math.min(y - 0.5, (ty + 1) * TILE + 0.5) : ey;
+    }
+
     /** Takarja-e ház, szikla vagy fal a látóvonalat két pont között (a két végpont csempéje nem számít). */
     function wallBetween(x0, y0, x1, y1) {
       const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 4);
@@ -1238,7 +1248,9 @@
     return {
       MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, STARTS, ROOFS, PROPS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS, SECRETS, HUNT: !!hunt,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
-      tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween
+      tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween, eyeY,
+    /** Látják-e egymást (két játékos lába alapján, szemmagasságban) — a fal mindkét oldalon takar. */
+    eyesBlocked: (x0, y0, x1, y1) => wallBetween(x0, eyeY(x0, y0), x1, eyeY(x1, y1))
     };
   }
 

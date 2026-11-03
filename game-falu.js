@@ -2038,7 +2038,7 @@ function canSee(lobby, v, t) {
   if (vp.area === 0 && WD(lobby).sightBlocked(vp.x, vp.y, t.x, t.y)) return 0;
   const d = Math.hypot(vp.x - t.x, vp.y - t.y);
   // Házfal, szikla, várfal mögé nem látni be (aki karnyújtásnyira van, azt azért észreveszed).
-  if (vp.area === 0 && game && !over && d > T && WD(lobby).wallBetween(vp.x, vp.y - 6, t.x, t.y - 6)) return 0;
+  if (vp.area === 0 && game && !over && d > T && WD(lobby).eyesBlocked(vp.x, vp.y, t.x, t.y)) return 0;
   // Ködben nappal is csak a közelben látni.
   if (vp.area === 0 && !isNight(lobby) && eventIs(lobby, 'fog') && v.alive && GAME(lobby) && !GAME(lobby).result) return d <= 7 * T ? 1 : 0;
   if (vp.area !== 0 || !isNight(lobby)) return 1;

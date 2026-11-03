@@ -1146,6 +1146,26 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  // Egy csempe vastag fal: aki közvetlenül alá áll, az se lásson át rajta (a szeme nem kerülhet a falba)
+  {
+    const T = FALU.TILE;
+    let n = 0, blockedAll = true, eyeOut = true;
+    for (const key of FALU.MAP_KEYS) for (const hunt of [false, true]) {
+      if (hunt ? !(FALU.hasHunt(key) || FALU.huntOnly(key)) : FALU.huntOnly(key)) continue;
+      const W = FALU.get(key, 8, hunt);
+      for (let ty = 1; ty < FALU.H - 1; ty++) for (let tx = 1; tx < FALU.MAIN_W - 1; tx++) {
+        if (!FALU.OCCLUDE.has(W.tileAt(tx, ty)) || FALU.OCCLUDE.has(W.tileAt(tx, ty - 1)) || FALU.OCCLUDE.has(W.tileAt(tx, ty + 1))) continue;
+        const x = tx * T + 8, below = (ty + 1) * T + 3, above = (ty - 1) * T + 12;
+        if (W.solidTile(tx, ty + 1) || W.solidTile(tx, ty - 1) || W.blocked(x, below, 1) || W.blocked(x, above, 1)) continue;
+        n++;
+        if (!W.eyesBlocked(x, below, x, above)) blockedAll = false;
+        if (FALU.OCCLUDE.has(W.tileAt(Math.floor(x / T), Math.floor(W.eyeY(x, below) / T)))) eyeOut = false;
+      }
+    }
+    ok(n > 50 && blockedAll, 'egy csempe vastag fal alá állva sem látsz át rajta (' + n + ' helyzet, minden pályán)');
+    ok(eyeOut, 'a szem sosem kerül falba');
+  }
+
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);
   process.exit(fails ? 1 : 0);

@@ -1595,7 +1595,7 @@
 
   /** Fal mögött áll-e (a saját nézőpontodból). */
   function hiddenBehind(e, id, vp) {
-    return id !== S.myId && vp.area === 0 && S.alive && S.phase === 'play' && Math.hypot(e.x - vp.x, e.y - vp.y) > T && wallBetween(vp.x, vp.y - 6, e.x, e.y - 6);
+    return id !== S.myId && vp.area === 0 && S.alive && S.phase === 'play' && Math.hypot(e.x - vp.x, e.y - vp.y) > T && F.eyesBlocked(vp.x, vp.y, e.x, e.y);
   }
 
   /** Égő lámpás a kézben: a test mellett lóg, járás közben leng, körülötte meleg fény. */
@@ -1724,7 +1724,7 @@
     rt.setVisible(on);
     if (!on) { sc.shadowKey = ''; return; }
     rt.setAlpha(Math.min(0.92, 0.42 + 0.5 * level));
-    const ex = vp.x, ey = vp.y - 6;
+    const ex = vp.x, ey = F.eyeY(vp.x, vp.y);   // fal alá állva se kerüljön a szem a falba (különben átlátnál rajta)
     const view = sc.cameras.main.worldView;
     const key = Math.round(ex) + ',' + Math.round(ey) + ',' + Math.round(view.x / T) + ',' + Math.round(view.y / T) + ',' + Math.round(view.width / T);
     if (key === sc.shadowKey) return;
@@ -1741,7 +1741,7 @@
         er.fillRect(tx * T, ty * T, T, T);   // maga az épület látszik
         if (occ(tx - 1, ty) && occ(tx + 1, ty) && occ(tx, ty - 1) && occ(tx, ty + 1)) continue;
         const cx = tx * T + T / 2, cy = ty * T + T / 2;
-        if (Math.abs(cx - ex) < T / 2 + 1 && Math.abs(cy - ey) < T / 2 + 1) continue;
+        if (Math.abs(cx - ex) < T / 2 && Math.abs(cy - ey) < T / 2) continue;   // csak ha a szem tényleg benne van (a fal közvetlenül előtted is takar)
         const base = Math.atan2(cy - ey, cx - ex);
         let lo = null, hi = null, loA = 9, hiA = -9;
         for (const [px, py] of [[tx * T, ty * T], [tx * T + T, ty * T], [tx * T + T, ty * T + T], [tx * T, ty * T + T]]) {
@@ -1915,7 +1915,7 @@
 
       // Fal mögé nem látni: a szerver sem küldi, de amíg az utolsó helye megvan, itt is eltűnik.
       const hidden = id !== S.myId && vp.area === 0 && S.alive && visible && S.phase === 'play' &&
-        Math.hypot(e.x - vp.x, e.y - vp.y) > T && wallBetween(vp.x, vp.y - 6, e.x, e.y - 6);
+        Math.hypot(e.x - vp.x, e.y - vp.y) > T && F.eyesBlocked(vp.x, vp.y, e.x, e.y);
       if (hidden) { e.sprite.setVisible(false); if (e.gunSpr) e.gunSpr.setVisible(false); }
       const near = !hidden && (id === S.myId || !nightOut || Math.hypot(e.x - me.x, e.y - me.y) <= NAME_RANGE_NIGHT);
       let name = e.name || '';
