@@ -46,6 +46,19 @@ kötetben maradnak meg, újraindítás és frissítés után is. Éles domainen 
 `PUBLIC_URL`-t (pl. `PUBLIC_URL=https://verfarkas.hu docker compose up -d`). https esetén a
 belépési süti is `Secure` lesz.
 
+**Interneten mindig https mögött fusson** (a jelszó és a belépési süti különben titkosítatlanul
+utazik). A legegyszerűbb egy Caddy elé tenni, ami magától kér tanúsítványt:
+
+```
+verfarkas.hu {
+    reverse_proxy localhost:4600
+}
+```
+
+Beépített védelem: belépésnél 10 hibás próbálkozás után 5 perc szünet; IP-nként óránként legfeljebb
+6 új fiók (`REG_PER_HOUR`); a vásárlás, tojás, öltözés fiókonként legfeljebb 12 kérés / 4 mp.
+A fogadóban a profilodnál jelszót cserélhetsz (minden más eszközről kijelentkeztet) és törölheted a fiókodat.
+
 ## Fiókok, fogadó, bolt
 
 A 2D falu (`/falu/`) **fiókkal** játszható: regisztráció és belépés után a **Holdkóros Fogadóba**
@@ -62,6 +75,20 @@ A 2D falu (`/falu/`) **fiókkal** játszható: regisztráció és belépés utá
 - **▶ Indulás** (a kijáratnál): **zárt játék** (csak a csapat, saját szobában) vagy **nyílt játék**:
   a párosító idegenekkel tölti fel a szobát (6 főnél azonnal indul, 3 főtől 20 mp várakozás után).
 - A régi **szobakódos** belépés is megmaradt (🔑 Kód), és a meghívólink belépés után egyenesen a szobába visz.
+
+- **Tojások** (Bori néni): fürj-, erdei és holdtojás; rulett, mellette a pontos esélyek. Ritka
+  színváltozatok (jeges, arany, szellemjárta, árnyék) csak így szerezhetők. Duplikátumnál az ár egy része visszajár.
+- **Kisállat:** kellékek (nyakörv, kis korona, glória…), nevet adhatsz neki, és a közös játékokkal nő a hűsége
+  (5 szív). Ha meghalsz, a holttested mellett marad és gyászol.
+- **Farkasbunda, ölési és halál-effekt, lábnyom, emote-ok** (Bendegúz): a boltban élő előnézettel. A bunda
+  és az ölési effekt nem kapcsolható névhez (a többiek nem tudják, kié). Emote: **B** betű vagy az Emote gomb.
+- **XP és szintek:** minden kör tapasztalatot ad (részvétel, győzelem, túlélés, áldozatok, lelőtt farkas, érmék);
+  szintlépéskor arany jár. A nap első győzelméért +100 arany.
+- **Profil és Dicsőségfal:** részletes statisztika (győzelmek, farkasként nyert, áldozatok, lelőtt farkasok,
+  túlélések, érmék, leghosszabb sorozat); ranglisták a fogadó Dicsőségfalánál. Kattints egy játékosra a profiljáért.
+- **Botok** (csak vadászatban): ha kevesen vagytok, a szobagazda botokat tehet be; a zárt játék 3 fő alatt,
+  a párosító 30 mp várakozás után magától feltölti velük. A botok aranyat gyűjtenek, menekülnek, a puskás lő,
+  a farkas-bot elvegyül, aztán lecsap.
 
 Az adatbázis a Node beépített SQLite-ja (`node:sqlite`), ezért továbbra sincs npm-függőség
 (Node 22.13+ kell). Jelszó: scrypt sóval, munkamenet: HttpOnly süti. Tesztek: `npm test`.

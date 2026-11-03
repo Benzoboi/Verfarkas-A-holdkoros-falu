@@ -15,7 +15,8 @@ const FALU = require('./public/falu/world.js');
 const FR = require('./public/falu/roles-falu.js');
 const SHOP = require('./public/falu/shop.js');
 const NEEDS = require('./falu-needs.js');
-const { now, shuffle, pick, cleanName } = require('./util.js');
+const { now, shuffle, pick, cleanName, rid } = require('./util.js');
+const BOTS = require('./falu-bots.js');
 
 const T = FALU.TILE;
 /** A szoba térképe (a gazda választja az előszobában). */
@@ -250,8 +251,8 @@ function roster(lobby) {
     const a = avatarOf(lobby, p);
     return {
       // A bunda és az ölési effekt elárulná a farkast: azt senki más nem kapja meg.
-      id: p.id, name: p.name, look: SHOP.publicLook(a.look), pet: a.pet || null,
-      online: lobby.g.sockets.some(s => s.pid === p.id),
+      id: p.id, name: p.name, look: SHOP.publicLook(a.look), pet: a.pet || null, level: a.level || 0, bot: !!p.bot,
+      online: !!p.bot || lobby.g.sockets.some(s => s.pid === p.id),
       host: p.id === lobby.hostId,
       dead: !!(game && game.publicDead.has(p.id)),
       mayor: !!(game && game.mayor === p.id),
@@ -428,20 +429,33 @@ const uidOf = (lobby, pid) => { const p = lobby.players.find(x => x.id === pid);
 const goldOf = (lobby, pid) => { const uid = uidOf(lobby, pid); const u = uid && ACC ? ACC.byId(uid) : null; return u ? u.gold : null; };
 
 /** A játék végén mindenki aranyat kap: részvétel, győzelem, túlélés, és vadászatkor a lövés. */
+/** Farkasként szerzett áldozat (a jutalomhoz és a dicsőségfalhoz). */
+function countKill(game, pid) { if (game) { game.kills = game.kills || {}; game.kills[pid] = (game.kills[pid] || 0) + 1; } }
+
 function payRewards(lobby, result) {
   const game = GAME(lobby), R = SHOP.REWARDS;
   for (const p of lobby.players) {
-    if (!roleOf(lobby, p.id)) continue;
+    if (!roleOf(lobby, p.id) || p.bot) continue;
     const a = lobby.g.avatars[p.id], won = result.winners.includes(p.id), wolf = isWolf(lobby, p.id);
+    const kills = (game.kills && game.kills[p.id]) || 0, wolfShot = !!(game.hunt && game.hunt.wolfShotBy === p.id);
+    const coins = (game.hunt && game.hunt.got[p.id]) || 0, alive = !!(a && a.alive);
     const lines = [['Részvétel', R.play]];
     if (won) lines.push([wolf ? 'Győzelem farkasként' : 'Győzelem', wolf ? R.winWolf : R.win]);
-    if (a && a.alive) lines.push(['Túlélted', R.survive]);
-    if (game.hunt && game.hunt.wolfShotBy === p.id) lines.push(['Lelőtted a vérfarkast', R.wolfShot]);
-    if (game.hunt && game.hunt.got[p.id]) lines.push(['Felszedett érmék (már jóváírva)', 0, game.hunt.got[p.id]]);
+    if (alive) lines.push(['Túlélted', R.survive]);
+    if (kills) lines.push([kills + ' áldozat', R.kill * kills]);
+    if (wolfShot) lines.push(['Lelőtted a vérfarkast', R.wolfShot]);
+    if (coins) lines.push(['Felszedett érmék (már jóváírva)', 0, coins]);
+    // Tapasztalat, statisztika, napi bónusz, szintlépés (csak fiókkal)
+    const rec = p.uid && ACC ? ACC.recordGame(p.uid, { won, wolf, alive, kills, wolfShot, coins, mode: isHunt(lobby) ? 'hunt' : 'village' }) : null;
+    if (rec && rec.daily) lines.push(['Napi első győzelem', R.daily]);
+    if (rec && rec.levelGold) lines.push(['Szintlépés: ' + rec.level + '. szint', rec.levelGold]);
     const total = lines.reduce((t, l) => t + l[1], 0);
-    if (p.uid && ACC) { ACC.addGold(p.uid, total, 'játék vége'); ACC.recordGame(p.uid, won); }
-    sendTo(lobby, p.id, { t: 'reward', won, lines, total, gold: goldOf(lobby, p.id) });
+    if (p.uid && ACC) ACC.addGold(p.uid, total, 'játék vége');
+    const xp = rec && { gain: rec.xpGain, level: rec.level, prev: rec.prevLevel, xp: rec.xp, from: SHOP.xpToReach(rec.level), to: SHOP.xpToReach(rec.level + 1) };
+    sendTo(lobby, p.id, { t: 'reward', won, lines, total, gold: goldOf(lobby, p.id), xp });
+    if (rec && a) { a.level = rec.level; const u = ACC.byId(p.uid); if (u) a.pet = ACC.petInfo(u); }
   }
+  sendRoster(lobby);
 }
 
 function connect(lobby, p, ws) {
@@ -450,7 +464,7 @@ function connect(lobby, p, ws) {
 
   const a = avatarOf(lobby, p);
   // Amit a fogadóban felvettél, azzal jössz be (az előszobában frissül).
-  if (p.uid && ACC && (lobby.phase === 'lobby' || !a.look)) { const u = ACC.byId(p.uid); if (u) { a.look = u.look; a.pet = ACC.petInfo(u); } }
+  if (p.uid && ACC && (lobby.phase === 'lobby' || !a.look)) { const u = ACC.byId(p.uid); if (u) { a.look = u.look; a.pet = ACC.petInfo(u); a.level = u.level; } }
   a.lastMove = now();
   a.budget = 0;
   const sock = { pid: p.id, ws, count: 0, window: now(), hint: '' };
@@ -518,6 +532,7 @@ function handle(lobby, p, a, ws, msg) {
   switch (msg.t) {
     case 'mv': return onMove(lobby, a, ws, msg);
     case 'say': return onSay(lobby, p, a, msg);
+    case 'emote': return onEmote(lobby, p, a, msg);
     case 'door': return onDoor(lobby, a, ws, msg);
     case 'exit': return onExit(lobby, a, ws, msg);
     case 'act': return onAct(lobby, a, ws, msg);
@@ -549,6 +564,7 @@ function handle(lobby, p, a, ws, msg) {
       return;
     case 'start': if (isHost) startGame(lobby, ws); return;
     case 'kick': if (isHost) onKick(lobby, msg); return;
+    case 'bot': if (isHost) onBot(lobby, ws, msg); return;
     case 'toLobby':
       if (isHost && lobby.phase !== 'lobby') {
         reset(lobby);
@@ -567,11 +583,10 @@ function onLook(lobby, p, a, msg) {
   if (lobby.phase !== 'lobby') return;
   // Fiókkal: a ruhatárból öltözhetsz (amit megvettél), és a fiókodba mentődik.
   if (p.uid && ACC) {
-    // A játékbeli szerkesztő csak a ruhát állítja: a bunda, az effektek és a kisállat-holmik a fiókból jönnek.
+    // Amit a szerkesztő nem küld (régi kliens), az a fiókból marad; másik kisállatnál a színváltozat alapra áll.
     const u = ACC.byId(p.uid);
-    const look = Object.assign({}, msg.look || {});
-    if (u) for (const k of ['fur', 'kfx', 'dfx', 'pacc', 'pv']) look[k] = u.look[k];
-    if (u && look.pet !== u.look.pet) look.pv = 0;
+    const look = Object.assign({}, u ? u.look : {}, msg.look || {});
+    if (u && look.pet !== u.look.pet && !(msg.look && msg.look.pv)) look.pv = 0;
     const r = ACC.setLook(p.uid, look);
     if (r.error) { toast(lobby, p.id, r.error); return; }
     a.look = r.user.look;
@@ -626,6 +641,8 @@ function onOpts(lobby, msg) {
   // A csak vadászatra való térkép falu módban nem választható (és ha a mód vált, visszaáll az alapra).
   if (FALU.MAPS[msg.map] && (s.variant === 'hunt' || !FALU.huntOnly(msg.map))) s.map = msg.map;
   if (s.variant !== 'hunt' && FALU.huntOnly(s.map)) s.map = FALU.DEFAULT_MAP;
+  // Botok csak vadászatban játszanak: falu módra váltva hazamennek.
+  if (s.variant !== 'hunt' && lobby.players.some(p => p.bot)) { lobby.players = lobby.players.filter(p => !p.bot); sendRoster(lobby); }
   if (WD(lobby) !== before) {
     // Az új térképen a régi helyek falba eshetnek: mindenki az új főtérre kerül.
     relocate(lobby);
@@ -633,6 +650,63 @@ function onOpts(lobby, msg) {
   }
   sendLobby(lobby);
 }
+
+/* ================================================================== botok */
+
+/** Bot a szobába (csak vadászatban). Visszaadja az új játékost, vagy hibaszöveget. */
+function addBot(lobby) {
+  if (lobby.phase !== 'lobby') return 'Most nem lehet botot hozzáadni.';
+  if (!isHunt(lobby)) return 'Botok csak vadászatban játszanak.';
+  if (lobby.players.length >= FR.MAX_PLAYERS) return 'Megtelt a szoba.';
+  const p = { id: rid(8), token: rid(16), uid: null, bot: true, name: BOTS.botName(lobby), connected: true, ready: true, lastSeen: now() };
+  lobby.players.push(p);
+  const a = avatarOf(lobby, p);
+  // A botok is kiöltöznek: véletlen holmik a boltból, néha kisállattal.
+  const any = slot => { const l = SHOP.ITEMS.filter(i => i.slot === slot); return l[Math.floor(Math.random() * l.length)].v; };
+  a.look = SHOP.cleanLook({ skin: Math.floor(Math.random() * 4), hair: Math.floor(Math.random() * 8), style: Math.floor(Math.random() * 5), tunic: Math.floor(Math.random() * 12),
+    hat: Math.random() < 0.6 ? any('hat') : 0, shirt: any('shirt'), pants: any('pants'), shoes: any('shoes'), extra: Math.random() < 0.4 ? any('extra') : 0,
+    pet: Math.random() < 0.35 ? any('pet') : 0, fur: any('fur'), trail: Math.random() < 0.3 ? any('trail') : 0 });
+  const sp = WD(lobby).SPAWNS[lobby.players.length % WD(lobby).SPAWNS.length];
+  if (sp) { a.x = sp[0]; a.y = sp[1]; a.area = 0; }
+  lobby.g.dirty = true;
+  return p;
+}
+function onBot(lobby, ws, msg) {
+  if (msg.op === 'remove') {
+    const i = lobby.players.findLastIndex(p => p.bot && (!msg.id || p.id === msg.id));
+    if (i >= 0 && lobby.phase === 'lobby') lobby.players.splice(i, 1);
+  } else {
+    const r = addBot(lobby);
+    if (typeof r === 'string') { send(ws, { t: 'toast', text: r }); return; }
+  }
+  sendRoster(lobby);
+  sendLobby(lobby);
+}
+
+/** A botoknak átadott motor (ugyanazok a szabályok, mint az embereknek). */
+const botCtx = {
+  T, WD, GAME, isWolf, roleOf, canSee, perform,
+  onMove: (lobby, a, ws, msg) => onMove(lobby, a, ws, msg),
+  onAct: (lobby, a, ws, msg) => onAct(lobby, a, ws, msg),
+  fireGun, toggleGun, coinSpots, speedOf,
+  clearShot(lobby, a, b) {
+    const W = WD(lobby), d = Math.hypot(b.x - a.x, b.y - a.y), cx = (b.x - a.x) / d, cy = (b.y - a.y) / d;
+    if (d > SHOT_RANGE - 4) return false;
+    for (let s = 4; s < d - 4; s += 2) {
+      const c = W.tileAt(Math.floor((a.x + cx * s) / T), Math.floor((a.y + cy * s) / T));
+      if (FALU.SOLID.has(c) && !SHOT_PASS.has(c)) return false;
+    }
+    // ne lője le a közte álló ártatlant
+    for (const o of Object.values(lobby.g.avatars)) {
+      if (o === a || o === b || !o.alive || o.area !== a.area) continue;
+      const ox = o.x - a.x, oy = o.y - a.y, along = ox * cx + oy * cy;
+      if (along > 0 && along < d && Math.abs(ox * cy - oy * cx) <= BODY_R + 2) return false;
+    }
+    return true;
+  },
+  get SHOT_RANGE() { return SHOT_RANGE; },
+  get KILL_REACH() { return HUNT_KILL_REACH; }
+};
 
 function onKick(lobby, msg) {
   if (lobby.phase !== 'lobby' || msg.id === lobby.hostId) return;
@@ -653,6 +727,7 @@ function startGame(lobby, ws) {
   if (lobby.phase !== 'lobby') return;
   syncHouses(lobby);
   if (isHunt(lobby)) return startHunt(lobby, ws);
+  if (lobby.players.some(p => p.bot)) { send(ws, { t: 'toast', text: 'Botok csak vadászatban játszanak — vedd ki őket, vagy válts vadászatra.' }); return; }
   const n = lobby.players.length;
   const sel = lobby.settings.selected;
   const err = FR.validate(n, sel);
@@ -1429,6 +1504,7 @@ function huntPerform(lobby, a, act) {
     // v: melyik halálanimáció (fejleharapás, szétmarcangolás, torokharapás) — mindenkinél ugyanaz.
     fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid, v: Math.floor(Math.random() * 3), fx: Math.round(a.x), fy: Math.round(a.y), kfx: lookOf(a, 'kfx'), fur: lookOf(a, 'fur') });
     noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
+    countKill(game, me);
     note(lobby, '🐺 ' + nameOf(lobby, me) + ' (vérfarkas) megölte ' + nameOf(lobby, b.pid) + ' (' + roleLabel(roleOf(lobby, b.pid)) + ')' + ' ' + WD(lobby).placeName(b.x, b.y) + '.');
     die(lobby, b.pid, 'wolf');
   } else if (act.id === 'hpick') {
@@ -1730,6 +1806,17 @@ const PING_RANGE = 16 * T;
 const PING_COOLDOWN_MS = 2500;
 
 /** Gyorsjelzés: mint egy kiáltás — a környéken látják. A „Gyanús!” a melletted állóra mutat. */
+/** Emote (tánc, integetés…): akik a közelben látnak, látják. Farkasként, haldokolva, halottként nem. */
+function onEmote(lobby, p, a, msg) {
+  const k = msg.k | 0, t = now(), game = GAME(lobby);
+  if (t - (a.lastEmote || 0) < 900) return;
+  if (game && (!a.alive || a.wolfForm || a.dyingUntil || a.sleeping)) return;
+  const u = p.uid && ACC ? ACC.byId(p.uid) : null;
+  if (!SHOP.wearable('emote', k, u ? u.owned : [])) return;
+  a.lastEmote = t;
+  fx(lobby, 'emote', a.x, a.y, a.area, { id: p.id, k });
+}
+
 function onPing(lobby, p, a, msg) {
   const k = msg.k | 0;
   if (!PINGS[k]) return;
@@ -2394,6 +2481,7 @@ function wolfAttack(lobby, wolf, target) {
   }
 
   target.dyingUntil = t + DYING_MS;
+  countKill(game, wolf.pid);
   note(lobby, '🐺 ' + who(lobby, wolf.pid) + ' támadott ' + WD(lobby).placeName(target.x, target.y) + ' — áldozat: ' + who(lobby, target.pid) + '.');
   target.peek = false;
   NEEDS.wake(lobby, needsCtx(lobby), target);
@@ -2506,7 +2594,7 @@ setInterval(() => {
 
     if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
 
-    if (lobby.phase === 'play') tickPlay(lobby, t);
+    if (lobby.phase === 'play') { tickPlay(lobby, t); if (isHunt(lobby)) { try { BOTS.tick(lobby, t, botCtx); } catch (e) { console.error('[' + lobby.code + '] bothiba: ' + e.stack); } } }
 
     let gone = false;
     for (const pid of Object.keys(g.avatars)) {
@@ -2543,6 +2631,6 @@ setInterval(() => {
 
 module.exports = {
   PRESETS,
-  meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect, useAccounts,
+  meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect, useAccounts, addBot,
   _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent, isNight, perform }
 };

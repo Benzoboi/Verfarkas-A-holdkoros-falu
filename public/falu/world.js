@@ -1245,7 +1245,7 @@
   /* ------------------------------------------------------ karakter kinézet */
 
   // A kinézet mezői és változatainak száma (ugyanaz, mint a shop.js SLOTS-a; a boltban vehetők egy része).
-  const LOOK = { skin: 4, hair: 8, style: 5, tunic: 12, hat: 26, extra: 14, shirt: 18, pants: 14, shoes: 10, pet: 17, fur: 13, pv: 5, pacc: 11, kfx: 9, dfx: 8 };
+  const LOOK = { skin: 4, hair: 8, style: 5, tunic: 12, hat: 26, extra: 14, shirt: 18, pants: 14, shoes: 10, pet: 17, fur: 13, pv: 5, pacc: 11, kfx: 9, dfx: 8, trail: 10 };
   // A tunikaszínek neve (az art.js TUNICS sorrendjében) — a nyomok ezekre hivatkoznak.
   const TUNIC_NAMES = ['piros', 'kék', 'zöld', 'mustársárga', 'lila', 'türkiz',
                        'rózsaszín', 'szürke', 'barna', 'olajzöld', 'sötétkék', 'drapp'];

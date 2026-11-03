@@ -299,8 +299,31 @@ function failed(req) {
   loginFails.set(ip, f);
 }
 
+// Kéréskorlát a fiókos műveletekre: fiókonként (vagy IP-nként) legfeljebb RATE_N kérés RATE_MS alatt.
+const RATE_N = 12, RATE_MS = 4000;
+const rates = new Map();
+function limited(key) {
+  const t = now(), r = rates.get(key) || { n: 0, at: t };
+  if (t - r.at > RATE_MS) { r.n = 0; r.at = t; }
+  r.n++;
+  rates.set(key, r);
+  if (rates.size > 5000) for (const [k, v] of rates) if (t - v.at > RATE_MS) rates.delete(k);
+  return r.n > RATE_N;
+}
+// Regisztráció: IP-nként óránként legfeljebb REG_PER_HOUR új fiók (a tesztekben nincs korlát).
+const REG_PER_HOUR = Number(process.env.REG_PER_HOUR) || (require.main === module ? 6 : Infinity);
+const regs = new Map();
+function regLimited(req) {
+  const ip = ipOf(req), t = now(), list = (regs.get(ip) || []).filter(x => t - x < 3600e3);
+  regs.set(ip, list);
+  if (list.length >= REG_PER_HOUR) return true;
+  list.push(t);
+  return false;
+}
+
 function handleAccountApi(pathname, body, req, res) {
   if (pathname === '/api/register') {
+    if (regLimited(req)) return sendJson(res, 429, { error: 'Innen most túl sok fiók készült. Próbáld később!' });
     const r = ACC.register(body.name, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
     setSession(res, r.token);
@@ -320,6 +343,19 @@ function handleAccountApi(pathname, body, req, res) {
   }
   const user = userOf(req);
   if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+  if (limited('u' + user.id)) return sendJson(res, 429, { error: 'Lassabban! Túl sok kérés.' });
+  if (pathname === '/api/password') {
+    const r = ACC.changePassword(user.id, body.old, body.pass);
+    if (r.error) return sendJson(res, 400, { error: r.error });
+    setSession(res, r.token);
+    return sendJson(res, 200, { user: r.user });
+  }
+  if (pathname === '/api/delete') {
+    const r = ACC.deleteAccount(user.id, body.pass);
+    if (r.error) return sendJson(res, 400, { error: r.error });
+    setSession(res, null);
+    return sendJson(res, 200, { ok: true });
+  }
   if (pathname === '/api/buy') {
     const r = ACC.buy(user.id, String(body.item || ''));
     return sendJson(res, r.error ? 400 : 200, r);
@@ -339,9 +375,10 @@ function handleAccountApi(pathname, body, req, res) {
   return null;
 }
 
+const ACCOUNT_API = ['/api/register', '/api/login', '/api/logout', '/api/buy', '/api/look', '/api/egg', '/api/petname', '/api/password', '/api/delete'];
 function handleApi(pathname, body, res, req) {
   if (!body) return sendJson(res, 400, { error: 'Hibás kérés.' });
-  if (['/api/register', '/api/login', '/api/logout', '/api/buy', '/api/look', '/api/egg', '/api/petname'].includes(pathname)) return handleAccountApi(pathname, body, req, res);
+  if (ACCOUNT_API.includes(pathname)) return handleAccountApi(pathname, body, req, res);
   // A 2D faluba csak fiókkal lehet belépni: a neved és a kinézeted a fiókodé.
   const user = req ? userOf(req) : null;
 
@@ -542,6 +579,18 @@ const server = http.createServer((req, res) => {
     return user ? sendJson(res, 200, { user }) : sendJson(res, 401, { error: 'Nem vagy bejelentkezve.' });
   }
 
+  // Dicsőségfal és profilok (bejelentkezve)
+  if (url.pathname === '/api/top' || url.pathname === '/api/profile') {
+    const user = userOf(req);
+    if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    if (url.pathname === '/api/top') {
+      const list = ACC.leaderboard(url.searchParams.get('cat') || 'level', 10);
+      return list ? sendJson(res, 200, { list }) : sendJson(res, 400, { error: 'Nincs ilyen kategória.' });
+    }
+    const p = ACC.profileByName(url.searchParams.get('name') || user.name);
+    return p ? sendJson(res, 200, { profile: p }) : sendJson(res, 404, { error: 'Nincs ilyen játékos.' });
+  }
+
   if (url.pathname === '/api/modes') {
     return sendJson(res, 200, { modes: Object.keys(MODES).map(k => MODES[k].meta) });
   }
@@ -598,7 +647,7 @@ require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
 });
 
 /* A Holdkóros Fogadó (a belépés utáni közös tér): jelenlét, csapatok, párosítás. A sütiből azonosít. */
-const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies });
+const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies, addBot: lobby => MODES.falu.addBot(lobby) });
 require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
   const user = userOf(req);
   if (!user) { ws.close(4001); return; }

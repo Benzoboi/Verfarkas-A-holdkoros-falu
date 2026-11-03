@@ -11,9 +11,11 @@ const SHOP = require('./public/falu/shop.js');
 const HUB_W = 34 * 16, HUB_H = 22 * 16;     // a fogadó (hegyi falu) mérete képpontban — a kliens fogado.js-ével egyezik
 const PARTY_MAX = 12;
 const MATCH_MIN = 3, MATCH_TARGET = 6, MATCH_WAIT_MS = 20000;
+// Vadászatra: ha 30 mp után sincs meg a 3 ember, botokkal indul (legalább 4 fő legyen).
+const BOT_WAIT_MS = 30000, BOT_FILL = 4;
 const MODES = ['village', 'hunt'];
 
-function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
+function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
   const users = new Map();     // uid → online jelenlét
   const parties = new Map();   // id → csapat
   const queue = [];            // { party, mode, since }
@@ -25,7 +27,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
   const byName = name => [...users.values()].find(u => u.name.toLowerCase() === String(name || '').trim().toLowerCase());
 
   function roster() {
-    return [...users.values()].map(u => ({ uid: u.uid, name: u.name, look: SHOP.publicLook(u.look), party: u.party, x: Math.round(u.x), y: Math.round(u.y) }));
+    return [...users.values()].map(u => ({ uid: u.uid, name: u.name, look: SHOP.publicLook(u.look), level: u.level || 1, emote: u.emote || null, party: u.party, x: Math.round(u.x), y: Math.round(u.y) }));
   }
   function partyView(p) {
     if (!p) return null;
@@ -95,6 +97,8 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
       const p = addPlayer(lobby, u.name, uid);
       toUser(uid, { t: 'go', code: lobby.code, pid: p.id, token: p.token });
     }
+    // Vadászat kevesen: botok töltik fel (a szobagazda az előszobában ki is veheti őket).
+    if (lobby.settings.variant === 'hunt' && addBot && uids.length < MATCH_MIN) while (lobby.players.length < BOT_FILL) if (typeof addBot(lobby) === 'string') break;
     return lobby;
   }
 
@@ -106,7 +110,8 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
       for (const q of waiting) for (const uid of q.party.members) toUser(uid, { t: 'queue', mode, waiting: total, need: MATCH_TARGET });
       if (!waiting.length) continue;
       const oldest = Math.min(...waiting.map(q => q.since));
-      if (total < MATCH_TARGET && !(total >= MATCH_MIN && now() - oldest >= MATCH_WAIT_MS)) continue;
+      const botsOk = mode === 'hunt' && now() - oldest >= BOT_WAIT_MS;
+      if (total < MATCH_TARGET && !(total >= MATCH_MIN && now() - oldest >= MATCH_WAIT_MS) && !botsOk) continue;
       const take = [];
       let n = 0;
       for (const q of waiting) { if (n + q.party.members.length > PARTY_MAX) continue; take.push(q); n += q.party.members.length; }
@@ -197,7 +202,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
   function connect(ws, req, user) {
     let u = users.get(user.id);
     if (!u) {
-      u = { uid: user.id, name: user.name, look: user.look, x: 16.5 * 16 + (Math.random() * 30 - 15), y: 16.5 * 16, dir: 3, moving: false, socks: new Set(), party: null, lastSay: 0, gone: 0 };
+      u = { uid: user.id, name: user.name, look: user.look, level: user.level, x: 16.5 * 16 + (Math.random() * 30 - 15), y: 16.5 * 16, dir: 3, moving: false, socks: new Set(), party: null, lastSay: 0, gone: 0 };
       users.set(user.id, u);
     }
     u.gone = 0;
@@ -221,6 +226,12 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
         if (!text || now() - u.lastSay < 600) return;
         u.lastSay = now();
         all({ t: 'say', uid: u.uid, name: u.name, text });
+      } else if (m.t === 'emote') {
+        // Emote: csak ami ingyenes vagy megvetted; másodpercenként legfeljebb egy.
+        const k = m.k | 0, fresh = ACC.byId(u.uid);
+        if (!fresh || !SHOP.wearable('emote', k, fresh.owned) || now() - (u.lastEmote || 0) < 900) return;
+        u.lastEmote = now();
+        all({ t: 'emote', uid: u.uid, k });
       } else if (m.t === 'party') onParty(u, m);
     });
     ws.on('close', () => {
@@ -243,9 +254,9 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies }) {
     const u = users.get(uid);
     if (!u) return;
     const fresh = ACC.byId(uid);
-    if (!fresh) return;
-    const lookChanged = JSON.stringify(fresh.look) !== JSON.stringify(u.look);
-    u.look = fresh.look;
+    if (!fresh) { for (const ws of [...u.socks]) ws.close(4001); return; }   // törölte a fiókját
+    const lookChanged = JSON.stringify(fresh.look) !== JSON.stringify(u.look) || fresh.level !== u.level;
+    u.look = fresh.look; u.level = fresh.level;
     toUser(uid, { t: 'me', me: fresh });
     if (lookChanged) all({ t: 'roster', users: roster() });
   });

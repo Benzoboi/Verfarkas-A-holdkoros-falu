@@ -713,3 +713,35 @@ body.hunt-mode #touch .tb[data-k="T"], body.hunt-mode #touch .tb[data-k="G"], bo
 body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó súgósor */
 /* haláljelenet az áldozatnak (killcut.js) */
 #killCut { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; object-fit: contain; background: rgba(0, 0, 0, .75); }
+
+/* szint-jelvény a név előtt */
+.lvl { display: inline-block; min-width: 1.5em; padding: 0 .3em; border-radius: 4px; text-align: center; font-size: .75em; line-height: 1.5;
+  background: linear-gradient(180deg, #f6d36b, #b8862a); color: #241808; font-weight: 800; box-shadow: 0 0 0 1px #000; vertical-align: 1px; }
+
+/* tapasztalat-sáv a játék végén */
+#xpBar { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border-radius: 8px; background: rgba(12, 10, 24, .92); border: 2px solid #4a7ad8; box-shadow: 0 0 0 2px #000, 0 10px 30px rgba(0,0,0,.6);
+  animation: xpin .4s cubic-bezier(.2, 1.4, .4, 1); transition: opacity .6s, transform .6s; }
+#xpBar.out { opacity: 0; transform: translateX(-50%) translateY(20px); pointer-events: none; }
+#xpBar .lvl { font-size: 1rem; }
+.xp-track { width: min(260px, 50vw); height: 12px; border-radius: 6px; background: #1a1a2e; box-shadow: inset 0 0 0 1px #000; overflow: hidden; }
+.xp-track i { display: block; height: 100%; width: 0; background: linear-gradient(180deg, #8ad0ff, #3a7ad8); box-shadow: 0 0 10px #4a9aff; }
+.xp-num { font-size: .8rem; color: #a8b8d8; font-variant-numeric: tabular-nums; }
+.xp-gain { font-weight: 800; color: #8ad0ff; }
+@keyframes xpin { from { transform: translateX(-50%) translateY(30px); opacity: 0; } }
+
+/* emote-választó (játék és fogadó) */
+#emoteMenu { position: fixed; z-index: 55; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 10px;
+  background: rgba(14, 10, 24, .95); border: 2px solid var(--gold-dim, #8a6a30); border-radius: 8px; box-shadow: 0 0 0 2px #000, 0 16px 40px rgba(0,0,0,.6);
+  left: 50%; transform: translateX(-50%); bottom: 90px; }
+#emoteMenu[hidden] { display: none; }
+#emoteMenu button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; min-width: 76px; font-size: .75rem; border-radius: 6px; }
+#emoteMenu button .ic { width: 22px; height: 22px; }
+#emoteMenu button.locked { opacity: .35; }
+#emoteMenu button kbd { font-size: .65rem; opacity: .6; }
+#emoteMenu p { grid-column: 1 / -1; margin: 0; font-size: .75rem; color: var(--muted); text-align: center; }
+
+/* botok az előszobában */
+.bot-tag { font-size: .7rem; padding: 0 5px; border-radius: 4px; background: #3a4a6a; color: #c8d8ff; }
+.lp-bots { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.lp-bots small { flex-basis: 100%; font-size: .72rem; }

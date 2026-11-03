@@ -49,6 +49,8 @@ function open(file) {
   // Később jött oszlopok (a régi adatbázisokhoz is hozzáadja).
   const cols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
   if (!cols.includes('pets')) db.exec("ALTER TABLE users ADD COLUMN pets TEXT NOT NULL DEFAULT '{}'");
+  if (!cols.includes('stats')) db.exec("ALTER TABLE users ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
+  if (!cols.includes('xp')) db.exec('ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 
@@ -67,7 +69,11 @@ function create(opts) {
     setOwned: db.prepare('UPDATE users SET owned = ? WHERE id = ?'),
     setLook: db.prepare('UPDATE users SET look = ? WHERE id = ?'),
     stats: db.prepare('UPDATE users SET games = games + 1, wins = wins + ? WHERE id = ?'),
-    setPets: db.prepare('UPDATE users SET pets = ? WHERE id = ?')
+    setPets: db.prepare('UPDATE users SET pets = ? WHERE id = ?'),
+    setPass: db.prepare('UPDATE users SET pass = ?, salt = ? WHERE id = ?'),
+    sessionsOf: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
+    del: db.prepare('DELETE FROM users WHERE id = ?'),
+    setStats: db.prepare('UPDATE users SET stats = ?, xp = xp + ? WHERE id = ?')
   };
 
   const hash = (pass, salt) => crypto.scryptSync(String(pass), salt, 64).toString('hex');
@@ -79,7 +85,13 @@ function create(opts) {
   function profile(u) {
     if (!u) return null;
     return { id: u.id, name: u.name, gold: u.gold, look: SHOP.cleanLook(JSON.parse(u.look || '{}')), owned: JSON.parse(u.owned || '[]'), games: u.games, wins: u.wins,
-             pets: JSON.parse(u.pets || '{}') };
+             pets: JSON.parse(u.pets || '{}'), stats: JSON.parse(u.stats || '{}'), xp: u.xp | 0, level: SHOP.levelOf(u.xp | 0), created: u.created };
+  }
+  /** Amit másoknak is mutatunk (profil, dicsőségfal): jelszó, ruhatár, bunda nélkül. */
+  function publicProfile(u) {
+    if (!u) return null;
+    return { id: u.id, name: u.name, look: SHOP.publicLook(u.look), games: u.games, wins: u.wins, stats: u.stats, xp: u.xp, level: u.level, created: u.created,
+             pet: petInfo(u) };
   }
   /** A felvett kisállat neve és hűségszintje (a játékban a feje fölött látszik). */
   function petInfo(user) {
@@ -120,6 +132,29 @@ function create(opts) {
   }
 
   function logout(token) { if (token) q.sessionDel.run(token); }
+
+  function passOk(u, pass) {
+    const h = Buffer.from(hash(pass, u.salt), 'hex');
+    return crypto.timingSafeEqual(h, Buffer.from(u.pass, 'hex'));
+  }
+  /** Jelszócsere: a régi jelszóval; minden más eszközről kijelentkeztet, új munkamenetet ad. */
+  function changePassword(uid, oldPass, pass) {
+    const u = q.byId.get(uid);
+    if (!u || !passOk(u, oldPass)) return { error: 'Hibás a jelenlegi jelszó.' };
+    if (String(pass || '').length < 6) return { error: 'Az új jelszó legalább 6 karakter legyen.' };
+    const salt = crypto.randomBytes(16).toString('hex');
+    q.setPass.run(hash(pass, salt), salt, uid);
+    q.sessionsOf.run(uid);
+    return { user: byId(uid), token: newSession(uid) };
+  }
+  /** Fiók törlése (a jelszóval megerősítve): minden adata megy vele. */
+  function deleteAccount(uid, pass) {
+    const u = q.byId.get(uid);
+    if (!u || !passOk(u, pass)) return { error: 'Hibás jelszó.' };
+    q.del.run(uid);
+    changed(uid);
+    return { ok: true };
+  }
 
   function fromToken(token) {
     if (!token) return null;
@@ -215,24 +250,66 @@ function create(opts) {
     return { user: byId(uid) };
   }
 
-  /** Egy lejátszott kör: statisztika, és a felvett kisállat hűsége nő. */
-  function recordGame(uid, won) {
-    if (!uid) return;
-    q.stats.run(won ? 1 : 0, uid);
+  /**
+   * Egy lejátszott kör elszámolása. sum: { won, wolf, alive, kills, wolfShot, coins, mode }
+   * (régi hívás: recordGame(uid, won) is jó). Nő a statisztika, a tapasztalat (XP), a kisállat hűsége.
+   * Visszaad: { xpGain, level, prevLevel, xp, daily (napi első győzelem volt-e), levelGold }.
+   */
+  function recordGame(uid, sum) {
+    if (!uid) return null;
+    if (typeof sum !== 'object' || !sum) sum = { won: !!sum };
     const u = byId(uid);
-    const k = u && u.look.pet;
+    if (!u) return null;
+    q.stats.run(sum.won ? 1 : 0, uid);
+    const st = Object.assign({}, u.stats);
+    const inc = (k, n) => { st[k] = (st[k] | 0) + (n | 0); };
+    inc('games', 1);
+    if (sum.won) inc('wins', 1);
+    if (sum.wolf) { inc('wolfGames', 1); if (sum.won) inc('wolfWins', 1); }
+    if (sum.alive) inc('survived', 1); else inc('deaths', 1);
+    inc('kills', sum.kills); inc('wolfShots', sum.wolfShot ? 1 : 0); inc('coins', sum.coins);
+    inc(sum.mode === 'hunt' ? 'huntGames' : 'villageGames', 1);
+    st.streak = sum.won ? (st.streak | 0) + 1 : 0;
+    st.bestStreak = Math.max(st.bestStreak | 0, st.streak);
+    // Napi első győzelem (magyar idő szerint)
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Budapest' });
+    const daily = !!sum.won && st.winDay !== today;
+    if (daily) st.winDay = today;
+    const xpGain = SHOP.xpFor(sum);
+    const prevLevel = SHOP.levelOf(u.xp), level = SHOP.levelOf(u.xp + xpGain);
+    let levelGold = 0;
+    for (let l = prevLevel + 1; l <= level; l++) levelGold += SHOP.levelReward(l);
+    q.setStats.run(JSON.stringify(st), xpGain, uid);
+    const k = u.look.pet;
     if (k) {
       const pets = u.pets;
       pets[k] = Object.assign({ g: 0, n: '' }, pets[k]);
       pets[k].g++;
       q.setPets.run(JSON.stringify(pets), uid);
     }
+    return { xpGain, level, prevLevel, xp: u.xp + xpGain, daily, levelGold };
   }
+
+  // A dicsőségfal kategóriái: [kulcs, SQL kifejezés]
+  const BOARD_SQL = {
+    level: 'xp', wins: 'wins', games: 'games',
+    wolfWins: "json_extract(stats, '$.wolfWins')", kills: "json_extract(stats, '$.kills')", wolfShots: "json_extract(stats, '$.wolfShots')",
+    survived: "json_extract(stats, '$.survived')", coins: "json_extract(stats, '$.coins')", bestStreak: "json_extract(stats, '$.bestStreak')"
+  };
+  const boardQ = {};
+  /** A legjobb tíz egy kategóriában. */
+  function leaderboard(cat, n) {
+    const expr = BOARD_SQL[cat];
+    if (!expr) return null;
+    boardQ[cat] = boardQ[cat] || db.prepare('SELECT id, name, look, xp, wins, games, stats, ' + expr + ' AS v FROM users WHERE ' + expr + ' > 0 ORDER BY v DESC, id ASC LIMIT ?');
+    return boardQ[cat].all(n || 10).map(r => ({ id: r.id, name: r.name, look: SHOP.publicLook(SHOP.cleanLook(JSON.parse(r.look || '{}'))), level: SHOP.levelOf(r.xp), v: cat === 'level' ? SHOP.levelOf(r.xp) : r.v, xp: r.xp }));
+  }
+  function profileByName(name) { const u = q.byName.get(String(name || '').trim()); return u ? publicProfile(profile(u)) : null; }
 
   setInterval(() => q.sessionsGc.run(now()), 3600e3).unref();
 
   return {
-    COOKIE, register, login, logout, fromToken, byId, addGold, buy, setLook, recordGame, openEgg, setPetName, petInfo,
+    COOKIE, register, login, logout, fromToken, changePassword, deleteAccount, leaderboard, publicProfile, profileByName, byId, addGold, buy, setLook, recordGame, openEgg, setPetName, petInfo,
     onChange: fn => listeners.add(fn),
     close: () => db.close()
   };

@@ -12,13 +12,14 @@
   // fur: vérfarkas-bunda; pv: a kisállat színváltozata (csak tojásból); pacc: kisállat-kiegészítő;
   // kfx: ölési effekt (farkasként); dfx: halál-effekt (amikor téged ér a vég).
   const SLOTS = { skin: 4, hair: 8, style: 5, tunic: 12, hat: 26, extra: 14, shirt: 18, pants: 14, shoes: 10, pet: 17,
-                  fur: 13, pv: 5, pacc: 11, kfx: 9, dfx: 8 };
+                  fur: 13, pv: 5, pacc: 11, kfx: 9, dfx: 8, trail: 10 };
   // Ezek mindig ingyenesek (minden változatuk)
   const ALWAYS_FREE = ['skin', 'hair', 'style', 'tunic'];
 
   const SLOT_NAMES = { hat: 'Fejfedők', extra: 'Kiegészítők', shirt: 'Felsők', pants: 'Nadrágok', shoes: 'Cipők', pet: 'Kisállatok',
-                       fur: 'Farkasbundák', pacc: 'Állatkellékek', kfx: 'Ölési effektek', dfx: 'Halál-effektek', egg: 'Tojások' };
-  const SLOT_EMOJI = { hat: '🎩', extra: '🕶️', shirt: '👕', pants: '👖', shoes: '👢', pet: '🐾', fur: '🐺', pacc: '🎀', kfx: '💥', dfx: '👻', egg: '🥚' };
+                       fur: 'Farkasbundák', pacc: 'Állatkellékek', kfx: 'Ölési effektek', dfx: 'Halál-effektek', egg: 'Tojások',
+                       trail: 'Lábnyomok', emote: 'Emote-ok' };
+  const SLOT_EMOJI = { hat: '🎩', extra: '🕶️', shirt: '👕', pants: '👖', shoes: '👢', pet: '🐾', fur: '🐺', pacc: '🎀', kfx: '💥', dfx: '👻', egg: '🥚', trail: '✨', emote: '🎵' };
   // Ezek elárulnák, ki a farkas: a többiek nem kapják meg (csak a farkasalak sorában, név nélkül).
   const PRIVATE = ['fur', 'kfx'];
 
@@ -62,7 +63,14 @@
     ['kfx', 0, 'Csak vér', 0], ['kfx', 1, 'Denevérraj', 700], ['kfx', 2, 'Holdfény', 900], ['kfx', 3, 'Füstfelhő', 500],
     ['kfx', 4, 'Rózsaszirmok', 600], ['kfx', 5, 'Lángcsóva', 1100], ['kfx', 6, 'Villámcsapás', 1400], ['kfx', 7, 'Varjak', 800], ['kfx', 8, 'Vérhold', 2000],
     ['dfx', 0, 'Semmi különös', 0], ['dfx', 1, 'Felszálló lélek', 400], ['dfx', 2, 'Csillagpor', 500], ['dfx', 3, 'Galambok', 600],
-    ['dfx', 4, 'Pillangók', 450], ['dfx', 5, 'Sírkő', 700], ['dfx', 6, 'Konfetti', 350], ['dfx', 7, 'Jégszilánkok', 800]
+    ['dfx', 4, 'Pillangók', 450], ['dfx', 5, 'Sírkő', 700], ['dfx', 6, 'Konfetti', 350], ['dfx', 7, 'Jégszilánkok', 800],
+    ['trail', 0, 'Nincs lábnyom', 0], ['trail', 1, 'Szikrák', 250], ['trail', 2, 'Rózsaszirmok', 300], ['trail', 3, 'Hópelyhek', 250],
+    ['trail', 4, 'Lángnyom', 450], ['trail', 5, 'Szívecskék', 300], ['trail', 6, 'Csillagpor', 400], ['trail', 7, 'Falevelek', 200],
+    ['trail', 8, 'Buborékok', 300], ['trail', 9, 'Szivárvány', 900],
+    // Emote-ok: nem viseled, hanem megveszed, és bármikor eljátszhatod (B betű vagy az Emote gomb).
+    ['emote', 0, 'Integetés', 0], ['emote', 1, 'Meghajlás', 0], ['emote', 2, 'Taps', 0], ['emote', 3, 'Tánc', 300],
+    ['emote', 4, 'Piruett', 250], ['emote', 5, 'Ugrálás', 200], ['emote', 6, 'Izmozás', 350], ['emote', 7, 'Hátraszaltó', 600],
+    ['emote', 8, 'Üvöltés a holdra', 500], ['emote', 9, 'Szívecskék', 300]
   ];
   // Rövid leírás a látványos (nem ruha) darabokhoz.
   const DESC = {
@@ -71,11 +79,18 @@
     'kfx:6': 'Villám vág le az égből, mennydörgéssel.', 'kfx:7': 'Károgó varjúcsapat száll fel.', 'kfx:8': 'Vörös hold-gyűrű hullámzik szét — mindenki látja, ki volt a vacsora.',
     'dfx:0': 'Egyszerűen összeesel.', 'dfx:1': 'A lelked lassan felszáll az égbe.', 'dfx:2': 'Csillogó csillagpor marad utánad.',
     'dfx:3': 'Fehér galambok rebbennek fel.', 'dfx:4': 'Színes pillangók szállnak szét.', 'dfx:5': 'Egy kis sírkő bukkan fel a helyeden.',
-    'dfx:6': 'Konfetti! Legalább vidáman mész el.', 'dfx:7': 'Jégszilánkokra törsz szét.'
+    'dfx:6': 'Konfetti! Legalább vidáman mész el.', 'dfx:7': 'Jégszilánkokra törsz szét.',
+    'trail:0': 'Séta közben nem hagysz nyomot.', 'trail:1': 'Arany szikrák pattognak a lépteid nyomán.', 'trail:2': 'Vörös rózsaszirmok hullanak utánad.',
+    'trail:3': 'Hópelyhek kavarognak a nyomodban.', 'trail:4': 'Apró lángnyelvek csapnak fel, ahol jársz.', 'trail:5': 'Szívecskék szállnak fel a lépteidből.',
+    'trail:6': 'Csillagpor csillog utánad.', 'trail:7': 'Őszi falevelek kavarognak mögötted.', 'trail:8': 'Buborékok szállnak fel, ahol elmész.',
+    'trail:9': 'Szivárványos csík fut a nyomodban.',
+    'emote:0': 'Barátságos integetés.', 'emote:1': 'Elegáns meghajlás.', 'emote:2': 'Tapsolsz, csillagok pattognak.', 'emote:3': 'Táncra perdülsz, szól a zene.',
+    'emote:4': 'Pörgés-forgás, mint egy balerina.', 'emote:5': 'Ugrálsz örömödben.', 'emote:6': 'Megmutatod az izmaidat.',
+    'emote:7': 'Hátraszaltó a levegőben!', 'emote:8': 'Felüvöltesz a holdra (farkasként is ijesztő).', 'emote:9': 'Szívecskéket szórsz magad körül.'
   };
   const ITEMS = LIST.map(([slot, v, name, price]) => ({ id: slot + ':' + v, slot, v, name, price, desc: DESC[slot + ':' + v] }));
 
-  const DEFAULT_LOOK = { skin: 0, hair: 0, style: 0, tunic: 0, hat: 0, extra: 0, shirt: 0, pants: 0, shoes: 0, pet: 0, fur: 0, pv: 0, pacc: 0, kfx: 0, dfx: 0 };
+  const DEFAULT_LOOK = { skin: 0, hair: 0, style: 0, tunic: 0, hat: 0, extra: 0, shirt: 0, pants: 0, shoes: 0, pet: 0, fur: 0, pv: 0, pacc: 0, kfx: 0, dfx: 0, trail: 0 };
 
   /* ----------------------------------------------------- tojások (Bori néni) */
 
@@ -94,6 +109,7 @@
   ];
   // Esélyek százalékban: tiers = a ritkaságok, variants = Jeges, Arany, Szellemjárta, Árnyék.
   const EGGS = [
+    { id: 'kis', name: 'Fürjtojás', price: 100, refund: 40, tiers: [75, 21, 3.5, 0.5, 0], variants: [3, 1, 0.5, 0] },
     { id: 'erdei', name: 'Erdei tojás', price: 250, refund: 100, tiers: [60, 28, 9, 2.5, 0.5], variants: [6, 2.5, 1.5, 0.5] },
     { id: 'hold', name: 'Holdtojás', price: 900, refund: 360, tiers: [25, 35, 25, 11, 4], variants: [12, 6, 4, 2] }
   ];
@@ -163,20 +179,33 @@
     return {
       skin: Math.floor(r() * SLOTS.skin), hair: Math.floor(r() * SLOTS.hair), style: Math.floor(r() * SLOTS.style), tunic: Math.floor(r() * SLOTS.tunic),
       hat: r() < 0.6 ? 0 : pick('hat'), extra: r() < 0.6 ? 0 : pick('extra'), shirt: 0, pants: pick('pants'), shoes: 0, pet: 0,
-      fur: 0, pv: 0, pacc: 0, kfx: 0, dfx: 0
+      fur: 0, pv: 0, pacc: 0, kfx: 0, dfx: 0, trail: 0
     };
   }
 
-  /* Jutalmak egy játék végén (arany). A vadászatkor felszedett érmék darabonként 1 aranyat érnek. */
+  /* Jutalmak egy játék végén (arany). A vadászatkor felszedett érmék darabonként 2 aranyat érnek. */
   const REWARDS = {
-    play: 10,          // részvétel
-    win: 40,           // a győztes csapat tagjai
-    winWolf: 80,       // farkasként nyerni
-    survive: 15,       // a végén életben maradni
-    wolfShot: 60,      // lelőtted a vérfarkast (vadászat)
-    coin: 1            // egy felszedett érme
+    play: 20,          // részvétel
+    win: 60,           // a győztes csapat tagjai
+    winWolf: 120,      // farkasként nyerni
+    survive: 20,       // a végén életben maradni
+    kill: 15,          // farkasként minden áldozat
+    wolfShot: 100,     // lelőtted a vérfarkast (vadászat)
+    daily: 100,        // a nap első győzelme
+    coin: 2            // egy felszedett érme
   };
 
+  /* -------------------------------------------------- tapasztalat és szint */
+
+  // A következő szinthez 100 × (jelenlegi szint) XP kell: 1→2: 100, 2→3: 200, … (összesen 50·L·(L−1)).
+  const xpToReach = L => 50 * L * (L - 1);
+  const levelOf = xp => { let L = 1; while (xpToReach(L + 1) <= (xp | 0)) L++; return L; };
+  /** Egy kör tapasztalata. */
+  const xpFor = s => 25 + (s.won ? 50 : 0) + (s.won && s.wolf ? 25 : 0) + (s.alive ? 15 : 0) + 15 * (s.kills | 0) + (s.wolfShot ? 50 : 0) + (s.coins | 0);
+  /** Szintlépéskor járó arany (minden ötödik szint dupla). */
+  const levelReward = L => 25 * L * (L % 5 === 0 ? 2 : 1);
+
   return { SLOTS, SLOT_NAMES, SLOT_EMOJI, ITEMS, ALWAYS_FREE, PRIVATE, DEFAULT_LOOK, REWARDS, TIERS, VARIANTS, EGGS, LOYALTY,
-           cleanLook, wearable, lookAllowed, publicLook, randomFreeLook, itemOf, rollEgg, tierOf, variantId, loyaltyOf, cleanPetName };
+           cleanLook, wearable, lookAllowed, publicLook, randomFreeLook, itemOf, rollEgg, tierOf, variantId, loyaltyOf, cleanPetName,
+           xpToReach, levelOf, xpFor, levelReward };
 });

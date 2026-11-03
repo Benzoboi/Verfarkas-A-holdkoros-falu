@@ -39,13 +39,15 @@
 <div id="hubHud" hidden>
   <div class="hh-me">
     <canvas id="meFace" width="32" height="40"></canvas>
-    <div><b id="meName"></b><small id="meStats"></small></div>
+    <div><b id="meName"></b><small id="meStats"></small><span class="me-xp"><i id="meXp"></i></span></div>
   </div>
   <div class="hh-gold" title="Aranyad — a vadászaton felszedett érmékből és a győzelmekből gyűlik"><span class="coin"></span><b id="meGold">0</b></div>
   <div class="hh-btns">
     <button id="btnShop" title="Bolt (a kocsmárosnál)">🛒 Bolt</button>
     <button id="btnPets" title="Kisállatbolt és tojások (Bori néninél)">🐾 Kisállatok</button>
     <button id="btnWardrobe" title="Ruhatár (a tükörnél)">🪞 Ruhatár</button>
+    <button id="btnEmote" title="Emote-ok (B)">🎵 Emote</button>
+    <button id="btnFame" title="Dicsőségfal — a legjobbak">🏆 Dicsőség</button>
     <button id="btnParty" title="Csapat (a hirdetőtáblánál)">👥 Csapat <i id="partyCount"></i></button>
     <button id="btnPlay" class="primary" title="Játék (a kijáratnál)">▶ Játék</button>
     <button id="btnCode" class="ghost" title="Belépés szobakóddal">🔑 Kód</button>
@@ -53,6 +55,7 @@
     <button id="btnLogout" class="ghost" title="Kijelentkezés">⎋</button>
   </div>
   <div id="hubHint" hidden></div>
+  <div id="emoteMenu" hidden></div>
   <div id="hubQueue" hidden></div>
   <form id="hubChat" autocomplete="off"><input id="hubChatInput" maxlength="140" placeholder="Írj valamit a fogadóban… (Enter)"></form>
   <div id="hubToast" hidden></div>
@@ -64,6 +67,7 @@
   <div class="shop-body">
     <div class="shop-preview">
       <canvas id="shopPreview" width="160" height="200"></canvas>
+      <div id="fxPreview" hidden></div>
       <button class="mini ghost" id="shopTurn">↻ Forgatás</button>
       <p id="shopTry" class="muted">Kattints egy darabra: felpróbálhatod.</p>
       <div id="petInfo" hidden></div>
@@ -90,6 +94,19 @@
     </div>
     <aside id="eggOdds"></aside>
   </div>
+</section>
+
+<!-- Profil -->
+<section id="profilePanel" class="fp" hidden>
+  <header><h2>Profil</h2><button class="ghost x" data-close>✕</button></header>
+  <div id="profileBox"></div>
+</section>
+
+<!-- Dicsőségfal -->
+<section id="famePanel" class="fp" hidden>
+  <header><h2>Dicsőségfal</h2><button class="ghost x" data-close>✕</button></header>
+  <nav id="fameTabs"></nav>
+  <div id="fameList"></div>
 </section>
 
 <!-- Csapat -->
@@ -134,6 +151,8 @@
 <script src="art.js"></script>
 <script src="sound.js"></script>
 <script src="banner.js"></script>
+<script src="emotes.js"></script>
+<script src="fx.js"></script>
 <script src="fogado.js"></script>
 </body>
 </html>

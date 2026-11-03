@@ -122,6 +122,17 @@
     $('chatForm').classList.remove('open');
   });
 
+  /** Emote-választó: a ruhatárad emote-jai (a fiókodból). */
+  let emoteOwned = null;
+  async function toggleEmotes() {
+    const box = $('emoteMenu');
+    if (!box.hidden) { box.hidden = true; return; }
+    try { const r = await fetch('/api/me'); if (r.ok) emoteOwned = (await r.json()).user.owned; } catch (err) { /* offline */ }
+    FALU_EMOTE.menu(box, emoteOwned || [], k => sendMsg({ t: 'emote', k }));
+    box.hidden = false;
+  }
+  $('emoteBtn').onclick = toggleEmotes;
+
   // Saját billentyűkezelés: a Phaseré nem tudja, ha egy HTML-mezőbe gépelünk.
   const KEYMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   document.addEventListener('keydown', e => {
@@ -135,6 +146,13 @@
       sendMsg({ t: 'act', k, on: true });
     }
     if (e.code === 'KeyJ' && !e.repeat) UI.toggleJournal();
+    // B: emote-választó; nyitva a számok emote-ot választanak
+    if (e.code === 'KeyB' && !e.repeat) { toggleEmotes(); return; }
+    if (!$('emoteMenu').hidden && window.FALU_EMOTE) {
+      const k = FALU_EMOTE.keyToEmote(e.code);
+      if (k >= 0) { const b = $('emoteMenu').children[k]; if (b) b.click(); return; }
+      if (e.code === 'Escape') { $('emoteMenu').hidden = true; return; }
+    }
     // 1–4: gyorsjelzések
     if (/^Digit[1-4]$/.test(e.code) && !e.repeat && S.phase !== 'lobby') sendMsg({ t: 'ping', k: Number(e.code.slice(5)) });
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { zoomDelta = Math.min(3, zoomDelta + 1); applyZoom(); }
@@ -545,7 +563,11 @@
       }
       case 'reward':
         // A játék végi jutalom: nagy felirat, alatta, miért járt
-        BANNER.show('+' + m.total + ' arany', { emblem: 'crown', sound: 'coin', sub: m.lines.filter(l => l[1]).map(l => l[0] + ' +' + l[1]).join(' · ') + (m.gold != null ? '  —  összesen ' + m.gold + ' 🪙' : ''), ms: 3600 });
+        BANNER.show('+' + m.total + ' arany', { emblem: 'crown', sound: 'coin', sub: m.lines.filter(l => l[1]).map(l => l[0] + ' +' + l[1]).join(' · ') + (m.gold != null ? '  —  összesen ' + m.gold + ' arany' : ''), ms: 3600 });
+        if (m.xp) {
+          showXp(m.xp);
+          if (m.xp.level > m.xp.prev) BANNER.show('Szintlépés!', { theme: 'blue', emblem: 'crown', sub: m.xp.level + '. szintre léptél', sound: 'victory', ms: 3200 });
+        }
         break;
       case 'say': {
         const e = ents.get(m.id);
@@ -557,6 +579,27 @@
         break;
       }
     }
+  }
+
+  /** Tapasztalat-sáv a játék végén: +XP, és ahogy telik a csík a következő szintig. */
+  function showXp(x) {
+    let box = document.getElementById('xpBar');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'xpBar';
+      box.innerHTML = '<b class="lvl"></b><div class="xp-track"><i></i></div><span class="xp-num"></span><span class="xp-gain"></span>';
+      document.body.appendChild(box);
+    }
+    const before = Math.max(x.from, x.xp - x.gain), span = Math.max(1, x.to - x.from);
+    const fill = box.querySelector('i');
+    box.querySelector('.lvl').textContent = x.level;
+    box.querySelector('.xp-gain').textContent = '+' + x.gain + ' XP';
+    box.querySelector('.xp-num').textContent = (x.xp - x.from) + ' / ' + span;
+    fill.style.transition = 'none';
+    fill.style.width = (x.level > x.prev ? 0 : (before - x.from) / span * 100) + '%';
+    box.hidden = false; box.classList.remove('out');
+    requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.transition = 'width 1.6s cubic-bezier(.2,.8,.3,1)'; fill.style.width = ((x.xp - x.from) / span * 100) + '%'; }));
+    clearTimeout(box._t);
+    box._t = setTimeout(() => box.classList.add('out'), 9000);
   }
 
   function loadLook() {
@@ -934,8 +977,15 @@
     this.input.on('pointerdown', p => {
       if (p.button !== 0) return;
       const w = p.positionToCamera(this.cameras.main);
+      if (armedMe() && p.wasTouch) { me.touchAim = p; return; }   // érintésnél: húzd a célra, engedd el
       if (armedMe()) tryFire(w.x, w.y);
       else if (wolfMe()) tryClaw(w.x, w.y);
+    });
+    this.input.on('pointerup', p => {
+      if (me.touchAim !== p) return;
+      me.touchAim = null;
+      const w = p.positionToCamera(this.cameras.main);
+      if (armedMe()) tryFire(w.x, w.y);
     });
   }
 
@@ -1111,6 +1161,7 @@
         body.area = 0; body.pid = c.id;
         scene.tweens.add({ targets: body, angle: { from: -5, to: 5 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         scene.corpseLayer.push(body);
+        mourner(p, rx + 12, (F.GALLOWS_TILE[1] + 1) * T + 6, 0, c.id);
         continue;
       }
       // Amit ránézésre látni: vér (farkas), dér (fagy), sápadtság (éhség).
@@ -1127,6 +1178,7 @@
         frost.area = c.area; frost.pid = c.id;
         scene.corpseLayer.push(frost);
       }
+      mourner(p, c.x + 13, c.y + 3, c.area, c.id);
       const CAUSE = { wolf: 'wolf', poison: 'potion', starve: 'meat', cold: 'snow', grief: 'heartbreak', hunter: 'gun', vote: 'rope', shame: 'skull' };
       const ic = c.cause && CAUSE[c.cause];
       const label = scene.add.text(c.x + (ic ? 4 : 0), c.y - 12, p ? p.name : '', {
@@ -1139,6 +1191,29 @@
         im.area = c.area; im.pid = c.id;
         scene.corpseLayer.push(im);
       }
+    }
+  }
+
+  /**
+   * A halott kisállata a holtteste mellett marad, és gyászol (néha egy összetört szívecske száll fel).
+   * Csak akkor, amikor a holttest már mindenkinek látszik — éjjel a falu-módban ez hajnal.
+   */
+  function mourner(p, x, y, area, pid) {
+    const L = p && p.look, kind = L && L.pet;
+    if (!kind) return;
+    const fly = ART.PET_FLY.includes(kind);
+    const pet = scene.add.sprite(x, y - (fly ? 10 : 0), petTexture(kind, L.pv, L.pacc), 2).setOrigin(0.5, 1).setDepth(y);
+    pet.area = area; pet.pid = pid;
+    scene.corpseLayer.push(pet);
+    // lassan pihegve ül (vagy lebeg), fejét lehajtva
+    scene.tweens.add({ targets: pet, scaleY: 0.94, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (fly) scene.tweens.add({ targets: pet, y: pet.y - 2, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const key = ICONS.texture(scene, 'heartbreak');
+    if (key) {
+      const tear = scene.add.image(x, y - 12, key).setScale(0.5).setDepth(100000).setAlpha(0);
+      tear.area = area; tear.pid = pid;
+      scene.corpseLayer.push(tear);
+      scene.tweens.add({ targets: tear, y: y - 20, alpha: { from: 0.9, to: 0 }, duration: 1600, delay: 1200, repeat: -1, repeatDelay: 3500 });
     }
   }
 
@@ -1639,7 +1714,11 @@
       // Elővett puskával arra nézel, amerre célzol (egér, telefonon a joystick iránya).
       const armed = armedMe();
       if (armed) {
-        if (touchDevice) { if (me.joy) me.aim = Math.atan2(me.joy.y, me.joy.x); else if (me.aim == null) me.aim = DIR_ANG[me.dir]; }
+        if (touchDevice) {
+          // Telefonon: ujjal a pályán húzva célzol (a célzóvonal követi), felengedve lősz.
+          if (me.touchAim) { const w = me.touchAim.positionToCamera(this.cameras.main); me.aim = Math.atan2(w.y - (me.y - 7), w.x - me.x); }
+          else if (me.joy) me.aim = Math.atan2(me.joy.y, me.joy.x); else if (me.aim == null) me.aim = DIR_ANG[me.dir];
+        }
         else {
           const w = this.input.activePointer.positionToCamera(this.cameras.main);
           me.aim = Math.atan2(w.y - (me.y - 7), w.x - me.x);
@@ -1732,6 +1811,20 @@
       else if (e.flags & 32) e.sprite.setTint(0xfff0a0);
       else e.sprite.clearTint();
       if (e.flags & 8) e.sprite.x += Math.sin(time / 25) * 0.8;
+      // Emote: ugrás, forgás, irányváltás — mozdulásra vagy a végén abbamarad.
+      const em = e.emote, EM = window.FALU_EMOTE;
+      if (em && EM && (performance.now() - em.t0 > EM.LIST[em.k][2] || (e.moving && id !== S.myId) || (id === S.myId && me.moving) || isWolfForm || dying || ghost)) e.emote = null;
+      if (e.emote && EM) {
+        const po = EM.pose(em.k, performance.now() - em.t0);
+        if (po.dir != null) e.sprite.setFrame(po.dir * 3 + po.step);
+        e.sprite.y += po.dy; e.sprite.setAngle(po.ang).setScale(po.sx, po.sy);
+      } else if (e.sprite.scaleX !== 1 || e.sprite.scaleY !== 1) e.sprite.setScale(1);
+      // Lábnyom (a boltból): séta közben, emberként.
+      const tr = e.look && e.look.trail;
+      if (tr && EM && visible && e.moving && !isWolfForm && !ghost && !dying && !hiddenBehind(e, id, vp) && time > (e.trailAt || 0)) {
+        e.trailAt = time + 70;
+        EM.trail(scene, e.x, e.y, tr, e.y - 1);
+      }
       // Lebegés: saját, állandó fázissal (ha a helyzettől függne, járás közben rángatózna).
       if (ghost) { if (e.bobPh == null) e.bobPh = Math.random() * 6.3; e.sprite.y -= 3 + Math.sin(time / 600 + e.bobPh) * 1.5; }
       // Munka-animáció: szerszám, hajladozás, forgács…

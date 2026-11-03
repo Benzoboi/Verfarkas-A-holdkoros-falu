@@ -278,6 +278,14 @@
         spray(10, m.x, m.y, { key: 'puff', color: [0x8a8296, 0x6e6679], speed: [4, 12], grow: 2, scale: 0.4, life: 1000, alpha: 0.7 });
         return ['creak', 'thud'];
       },
+      // Emote: a karakter mozdulatát a game.js játssza le (e.emote), itt csak az ikonok és a hang.
+      emote(m, mine, c) {
+        const E = window.FALU_EMOTE, e = c.ents && c.ents.get(m.id);
+        if (!E || !E.LIST[m.k]) return [];
+        if (e) e.emote = { k: m.k, t0: performance.now() };
+        E.burst(scene, m.x, m.y, m.k);
+        return E.LIST[m.k][3] ? [E.LIST[m.k][3]] : [];
+      },
       // A halott bolti halál-effektje (késleltetve, hogy előbb összeessen).
       soul(m, mine, c) {
         later(m.delay || 0, () => { for (const s of soulFx(m.dfx, m.x, m.y)) SND.play(s, { dx: m.x - c.listener.x, dy: m.y - c.listener.y, muffled: m.area !== c.listener.area }); });

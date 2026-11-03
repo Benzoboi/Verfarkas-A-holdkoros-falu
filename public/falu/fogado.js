@@ -3,6 +3,7 @@
 (function () {
   'use strict';
 
+  const EMOTE = window.FALU_EMOTE;
   const F = window.FALU, ART = window.FALU_ART, SHOP = window.FALU_SHOP, SND = window.FALU_SOUND, BANNER = window.FALU_BANNER, ICONS = window.FALU_ICONS;
   const T = 16;
   const $ = id => document.getElementById(id);
@@ -139,6 +140,8 @@
     for (const [x, y] of [[15, 10], [18, 10], [14, 12], [19, 12], [16, 13], [17, 13]]) set(x, y, ';');
     for (const [x, y] of [[13, 9], [20, 9], [13, 14], [20, 14]]) set(x, y, 'L');
     set(20, 11, 'N');
+    // a Dicsőségfal talapzata a tér nyugati szélén
+    for (let y = 12; y <= 14; y++) hline(9, 11, y, '=');
     // ösvények
     vline(6, 7, 11, ':'); hline(6, 12, 11, ':');
     vline(22, 7, 11, ':'); hline(21, 29, 11, ':'); set(30, 11, '#'); set(31, 11, '#'); set(32, 11, ':');
@@ -158,9 +161,26 @@
     }
   })();
   const WALK = new Set(['.', ',', ':', '=', '#', 'y']);
+  const MONUMENT = { x: 10 * T + 8, y: 13 * T + 10 };
+  /** A Dicsőségfal: kőoszlop aranyozott babérral, a tetején izzó serleg. */
+  function monumentTexture() {
+    const c = document.createElement('canvas'); c.width = 22; c.height = 34;
+    const g = c.getContext('2d');
+    const r = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    r(1, 28, 20, 6, '#1a161e'); r(2, 29, 18, 4, '#6e6a7a'); r(2, 29, 18, 1, '#8e8a9a');            // talapzat
+    r(5, 10, 12, 19, '#1a161e'); r(6, 11, 10, 18, '#8a8696'); r(6, 11, 3, 18, '#a8a4b4'); r(14, 11, 2, 18, '#6a6676');   // oszlop
+    r(7, 15, 8, 9, '#3a2a10'); r(8, 16, 6, 7, '#d8a830'); r(8, 16, 6, 1, '#f6d870');                // aranytábla
+    for (const y of [18, 20]) r(9, y, 4, 1, '#8a6a20');
+    r(4, 9, 14, 2, '#1a161e'); r(5, 9, 12, 1, '#a8a4b4');                                            // párkány
+    r(8, 1, 6, 1, '#1a161e'); r(7, 2, 8, 4, '#1a161e'); r(8, 2, 6, 3, '#f2c94c'); r(8, 2, 2, 3, '#fff2a0');   // serleg
+    r(10, 5, 2, 2, '#c08a1a'); r(8, 7, 6, 2, '#c08a1a'); r(6, 3, 1, 2, '#f2c94c'); r(15, 3, 1, 2, '#f2c94c');
+    g.fillStyle = '#5ab84a'; for (const [x, y] of [[4, 14], [3, 16], [4, 18], [17, 14], [18, 16], [17, 18]]) g.fillRect(x, y, 2, 1);   // babér
+    return c;
+  }
   const blocked = (px, py) => {
     for (const [dx, dy] of [[-5, -3], [5, -3], [-5, 3], [5, 3]]) if (!WALK.has(tileAt(Math.floor((px + dx) / T), Math.floor((py + dy) / T)))) return true;
     for (const n of NPCS) if (Math.abs(px - n.x) < 9 && Math.abs(py - n.y) < 6) return true;
+    if (Math.abs(px - MONUMENT.x) < 10 && py > MONUMENT.y - 8 && py < MONUMENT.y + 3) return true;
     return false;
   };
 
@@ -175,6 +195,7 @@
     { id: 'pets', x: 23 * T + 8, y: 8 * T + 8, label: 'Kisállatbolt — Bori néni', icon: 'paw', open: () => openShop('pet', false) },
     { id: 'tailor', x: 7 * T + 8, y: 18 * T + 8, label: 'Ruhatár — Szabó Szilárd', icon: 'mirror', open: () => openShop('hat', true) },
     { id: 'board', x: 19 * T + 8, y: 11 * T + 12, label: 'Csapatok (hirdetőtábla)', icon: 'scroll', open: openParty, tag: 'Csapatok' },
+    { id: 'fame', x: 10 * T + 8, y: 14 * T + 10, label: 'Dicsőségfal — a legjobbak', icon: 'trophy', open: () => openFame(), tag: 'Dicsőségfal' },
     { id: 'gate', x: 16 * T + 16, y: 20 * T + 8, label: 'Indulás — játék', icon: 'swords', open: openPlay, tag: 'Indulás' }
   ];
 
@@ -212,8 +233,10 @@
   }
 
   function renderMe() {
-    $('meName').textContent = me.name;
-    $('meStats').textContent = me.games + ' játék · ' + me.wins + ' győzelem';
+    $('meName').innerHTML = '<b class="lvl">' + me.level + '</b> ' + esc(me.name);
+    const from = SHOP.xpToReach(me.level), to = SHOP.xpToReach(me.level + 1);
+    $('meStats').textContent = (me.xp - from) + ' / ' + (to - from) + ' XP · ' + me.wins + ' győzelem';
+    $('meXp').style.width = Math.round((me.xp - from) / (to - from) * 100) + '%';
     const old = Number($('meGold').textContent);
     $('meGold').textContent = me.gold;
     if (me.gold !== old) { const g = document.querySelector('.hh-gold'); g.classList.remove('bump'); void g.offsetWidth; g.classList.add('bump'); }
@@ -316,17 +339,28 @@
       n.tag = label(n.x, n.y - 22, n.label, n.icon);
       if (n.look.pet) n.pet = this.add.sprite(n.x + 12, n.y + 2, petTex(n.look.pet), 0).setOrigin(0.5, 1).setDepth(n.y + 1);
     }
-    for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.y - 18, s.tag, s.icon);
+    this.textures.addCanvas('monument', monumentTexture());
+    this.add.image(MONUMENT.x, MONUMENT.y + 4, 'monument').setOrigin(0.5, 1).setDepth(MONUMENT.y);
+    this.lights.push({ img: this.add.image(MONUMENT.x, MONUMENT.y - 28, 'hglow').setTint(0xffd060).setBlendMode('ADD').setDepth(5000).setScale(0.6), base: 0.7 });
+    for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
     const cam = this.cameras.main;
     cam.setBounds(-800, -150, HW * T + 1600, HH * T + 550);
     const fit = () => cam.setZoom(Math.max(1.6, Math.min(innerWidth / (HW * T + 40), (innerHeight - 70) / (HH * T + 90))));
     fit(); this.scale.on('resize', fit);
-    this.input.keyboard.on('keydown', e => { if (typing()) return; pos.keys[e.code] = true; if (e.code === 'KeyE') interact(); if (e.code === 'Enter') { e.preventDefault(); $('hubChatInput').focus(); } });
+    this.input.keyboard.on('keydown', e => {
+      if (typing()) return;
+      if (e.code === 'KeyB') { toggleEmotes(); return; }
+      if (!$('emoteMenu').hidden) { const k = EMOTE.keyToEmote(e.code); if (k >= 0) { const b = $('emoteMenu').children[k]; if (b) b.click(); return; } if (e.code === 'Escape') { $('emoteMenu').hidden = true; return; } }
+      pos.keys[e.code] = true; if (e.code === 'KeyE') interact(); if (e.code === 'Enter') { e.preventDefault(); $('hubChatInput').focus(); }
+    });
     this.input.keyboard.on('keyup', e => { pos.keys[e.code] = false; });
     this.input.on('pointerdown', p => {
       const wx = p.worldX, wy = p.worldY;
       const hit = SPOTS.find(s => Math.hypot(s.x - wx, s.y - wy) < 22);
-      if (hit && Math.hypot(hit.x - pos.x, hit.y - pos.y) < 60) hit.open();
+      // Másik játékosra kattintva a profilja nyílik meg.
+      const who = [...ents.entries()].find(([uid, e]) => uid !== myUid && Math.abs(e.x - wx) < 7 && wy < e.y + 2 && wy > e.y - 19);
+      if (who) openProfile(roster.find(r => r.uid === who[0]).name);
+      else if (hit && Math.hypot(hit.x - pos.x, hit.y - pos.y) < 60) hit.open();
       else pos.target = { x: wx, y: wy };
     });
     rebuildEnts();
@@ -395,11 +429,20 @@
       else { e.x += (e.tx - e.x) * Math.min(1, dt * 10); e.y += (e.ty - e.y) * Math.min(1, dt * 10); }
       const frame = e.dir * 3 + (e.moving ? [1, 0, 2, 0][Math.floor(time / 130) % 4] : 0);
       e.spr.setPosition(Math.round(e.x), Math.round(e.y)).setFrame(frame).setDepth(e.y);
-      e.label.setPosition(Math.round(e.x), Math.round(e.y) - 19);
+      // emote (tánc, ugrás…) — mozdulásra abbamarad
+      if (e.emote && (e.moving || performance.now() - e.emote.t0 > EMOTE.LIST[e.emote.k][2])) e.emote = null;
+      if (e.emote) {
+        const po = EMOTE.pose(e.emote.k, performance.now() - e.emote.t0);
+        if (po.dir != null) e.spr.setFrame(po.dir * 3 + po.step);
+        e.spr.y += po.dy; e.spr.setAngle(po.ang).setScale(po.sx, po.sy);
+      } else if (e.spr.angle || e.spr.scaleX !== 1 || e.spr.scaleY !== 1) e.spr.setAngle(0).setScale(1);
+      if (e.trail && e.moving && time > (e.trailAt || 0)) { e.trailAt = time + 70; EMOTE.trail(scene, e.x, e.y, e.trail, e.y - 1); }
+      e.label.setPosition(Math.round(e.x) + 4, Math.round(e.y) - 19);
+      e.lvl.setPosition(e.label.x - e.label.displayWidth / 2 - 1, e.label.y);
       if (e.bubble) { e.bubble.setPosition(Math.round(e.x), Math.round(e.y) - 27); if (time > e.bubbleUntil) { e.bubble.destroy(); e.bubble = null; } }
       if (e.pet) {
-        const back = [[0, -1], [1, 0], [-1, 0], [0, 1]][e.dir];
-        const fly = ART.PET_FLY.includes(e.petKind);
+        const back = [[0.9, -0.4], [1, 0], [-1, 0], [0.6, 1]][e.dir];
+        const fly = ART.PET_FLY.includes(e.petType);
         const tx = e.x + back[0] * 11 + (fly ? 6 : 0), ty = e.y + back[1] * 6 + 2, k = Math.min(1, dt * 5);
         const ox = e.px, oy = e.py; e.px += (tx - e.px) * k; e.py += (ty - e.py) * k;
         const mx = e.px - ox, my = e.py - oy, mv = Math.hypot(mx, my) > 0.15;
@@ -413,7 +456,13 @@
     if (mine) {
       const cam = scene.cameras.main, fits = cam.width / cam.zoom >= HW * T && cam.height / cam.zoom >= HH * T;
       if (fits) cam.centerOn(HW * T / 2, HH * T / 2 - 30);
-      else cam.centerOn(Math.round(pos.x), Math.round(pos.y) - 10);
+      else {
+        // ne lógjon ki a kép a falu alá / fölé (telefonon álló képernyőn)
+        const vh = cam.height / cam.zoom, vw = cam.width / cam.zoom;
+        const cy = Math.max(vh / 2 - 60, Math.min(HH * T + 20 - vh / 2, pos.y - 10));
+        const cx = vw >= HW * T ? HW * T / 2 : Math.max(vw / 2 - 40, Math.min(HW * T + 40 - vw / 2, pos.x));
+        cam.centerOn(Math.round(cx), Math.round(cy));
+      }
     }
   }
 
@@ -421,6 +470,7 @@
     const e = { uid: u.uid, x: u.x || pos.x, y: u.y || pos.y, tx: u.x || pos.x, ty: u.y || pos.y, dir: 0, moving: false };
     e.spr = scene.add.sprite(e.x, e.y, texFor(u.look), 0).setOrigin(0.5, 19 / 20);
     e.label = scene.add.text(e.x, e.y, u.name, { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', color: u.uid === myUid ? '#f3d58e' : '#ffffff', stroke: '#0a0912', strokeThickness: 2 }).setOrigin(0.5, 1).setResolution(4).setDepth(6000);
+    e.lvl = scene.add.text(e.x, e.y, '', { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '6px', fontStyle: 'bold', color: '#241808', backgroundColor: '#e8b840', padding: { x: 1, y: 0 } }).setOrigin(1, 1).setResolution(4).setDepth(6000);
     setPet(e, u.look);
     e.lookKey = lookKey(u.look);
     return e;
@@ -428,7 +478,7 @@
   function setPet(e, look) {
     if (e.pet) { e.pet.destroy(); e.pet = null; }
     const kind = look.pet | 0;
-    e.petKind = petKeyOf(look);
+    e.petKind = petKeyOf(look); e.petType = kind; e.trail = look.trail | 0;
     if (kind) { e.pet = scene.add.sprite(e.x, e.y, petTex(kind, look.pv, look.pacc), 0).setOrigin(0.5, 1); e.px = e.x; e.py = e.y; e.pdir = 0; }
   }
   function rebuildEnts() {
@@ -439,9 +489,12 @@
       let e = ents.get(u.uid);
       if (!e) { e = makeEnt(u); ents.set(u.uid, e); }
       if (lookKey(u.look) !== e.lookKey) { e.spr.setTexture(texFor(u.look), 0); e.lookKey = lookKey(u.look); if (petKeyOf(u.look) !== e.petKind) setPet(e, u.look); }
-      e.label.setText((u.party && party && u.party === party.id && u.uid !== myUid ? '👥 ' : '') + u.name);
+      // A csapattársak neve zöld.
+      e.label.setText(u.name).setColor(u.uid === myUid ? '#f3d58e' : u.party && party && u.party === party.id ? '#9af09a' : '#ffffff');
+      e.lvl.setText(String(u.level || 1));
+      e.trail = u.look.trail | 0;
     }
-    for (const [uid, e] of ents) if (!seen.has(uid)) { e.spr.destroy(); e.label.destroy(); if (e.pet) e.pet.destroy(); if (e.bubble) e.bubble.destroy(); ents.delete(uid); }
+    for (const [uid, e] of ents) if (!seen.has(uid)) { e.spr.destroy(); e.label.destroy(); e.lvl.destroy(); if (e.pet) e.pet.destroy(); if (e.bubble) e.bubble.destroy(); ents.delete(uid); }
   }
   function bubble(uid, text) {
     const e = ents.get(uid);
@@ -474,6 +527,14 @@
       case 'roster': roster = m.users; rebuildEnts(); if (!$('partyPanel').hidden) renderParty(); break;
       case 's': for (const [uid, x, y, d, mv] of m.p) { if (uid === myUid) continue; const e = ents.get(uid); if (e) { e.tx = x; e.ty = y; e.dir = d; e.moving = !!mv; } } break;
       case 'say': bubble(m.uid, m.text); if (m.uid !== myUid) SND.play('blip'); break;
+      case 'emote': {
+        const e = ents.get(m.uid);
+        if (!e || !EMOTE.LIST[m.k]) break;
+        e.emote = { k: m.k, t0: performance.now() };
+        EMOTE.burst(scene, e.x, e.y, m.k, 7000);
+        if (EMOTE.LIST[m.k][3]) SND.play(EMOTE.LIST[m.k][3]);
+        break;
+      }
       case 'party': {
         const had = party;
         party = m.party;
@@ -510,9 +571,10 @@
 
   // Melyik pult mit árul: Bendegúz a ruhát és a farkas-holmit, Bori néni az állatokat és a tojásokat;
   // a ruhatárban minden látszik, ami a tiéd.
-  const CLOTHES = ['hat', 'shirt', 'pants', 'shoes', 'extra', 'fur', 'kfx', 'dfx'];
+  const CLOTHES = ['hat', 'shirt', 'pants', 'shoes', 'extra', 'trail', 'emote', 'fur', 'kfx', 'dfx'];
   const PETS = ['pet', 'pacc', 'egg'];
-  const FX_IC = { kfx: ['blood', 'bat', 'moon', 'fog', 'heart', 'fire', 'storm', 'owl', 'skull'], dfx: ['skull', 'ghost', 'sparkle', 'wave', 'sprout', 'brick', 'gift', 'snow'] };
+  const FX_IC = { kfx: ['blood', 'bat', 'moon', 'fog', 'heart', 'fire', 'storm', 'owl', 'skull'], dfx: ['skull', 'ghost', 'sparkle', 'wave', 'sprout', 'brick', 'gift', 'snow'],
+                  trail: ['stop', 'sparkle', 'heart', 'snow', 'fire', 'heart', 'sparkle', 'sprout', 'drop', 'palette'], emote: EMOTE.LIST.map(e => e[1]) };
   const sheetMemo = new Map();
   const memo = (key, fn) => { if (!sheetMemo.has(key)) sheetMemo.set(key, fn()); return sheetMemo.get(key); };
   const wolfOf = fur => memo('w' + (fur | 0), () => ART.wolfSheet(fur | 0));
@@ -534,6 +596,7 @@
   $('shopTurn').onclick = () => { prevDir = [0, 2, 3, 1][[0, 1, 2, 3].indexOf(prevDir)]; drawPreview(); };
 
   function drawPreview() {
+    if (!(pv.item && pv.item.slot === shopSlot)) fxPreview(null);
     const c = $('shopPreview'), g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, c.width, c.height);
@@ -547,6 +610,107 @@
       if (L.pet) g.drawImage(petOf(L.pet, L.pv, L.pacc), 0, 0, ART.PET_W, ART.PET_H, 112, 132, ART.PET_W * 4, ART.PET_H * 4);
     }
     renderPetInfo();
+  }
+
+  /* ------------------------------------- élő előnézet az effektekhez */
+
+  // Az ölési és halál-effekt, a lábnyom és az emote mozgásban látszik: egy kis Phaser-jelenet a bal oldalon.
+  const FX_SLOTS = ['kfx', 'dfx', 'trail', 'emote'];
+  const pv = { game: null, scene: null, FX: null, item: null, sound: false, objs: [], loopAt: 0, walker: null };
+  function fxPreview(it, sound) {
+    const on = !!(it && FX_SLOTS.includes(it.slot));
+    $('fxPreview').hidden = !on;
+    $('shopPreview').hidden = on;
+    $('shopTurn').hidden = on;
+    pv.item = on ? it : null;
+    pv.sound = !!sound;
+    if (!on) return;
+    if (!pv.game) {
+      if (!F.GRID) F.select(F.DEFAULT_MAP, 8);
+      const box = $('fxPreview');
+      pv.game = new Phaser.Game({ type: Phaser.AUTO, parent: 'fxPreview', width: box.clientWidth || 160, height: box.clientHeight || 200, transparent: true, pixelArt: true,
+        scene: { create() { pvCreate(this); }, update(time) { pvUpdate(time); } } });
+    } else if (pv.scene) pvRun();
+  }
+  function pvCreate(sc) {
+    pv.scene = sc;
+    sc.textures.addCanvas('glow', ART.glowTexture(24, '255,196,90'));
+    sc.textures.addCanvas('puff', ART.puffTexture(8));
+    const pr = ART.propTextures(); for (const k of Object.keys(pr)) sc.textures.addCanvas(k, pr[k]);
+    const de = ART.decorTextures(); for (const k of Object.keys(de)) if (!sc.textures.exists(k)) sc.textures.addCanvas(k, de[k]);
+    sc.cameras.main.setZoom(sc.scale.width / 160 * 3).centerOn(0, -10);
+    // fű és pár kavics alattuk
+    sc.add.ellipse(0, 2, 70, 18, 0x22301e).setDepth(-2).ground = true;
+    for (let i = 0; i < 14; i++) sc.add.rectangle(Math.random() * 60 - 30, Math.random() * 14 - 5, 1, 1, Math.random() < 0.5 ? 0x4a6a3a : 0x3a5a2e).setDepth(-1).ground = true;
+    pv.FX = window.FALU_FX(sc);
+    for (const o of sc.children.list) o.ground = true;   // az FX saját (rejtett) díszei is maradnak
+    pvRun();
+  }
+  const pvSheet = (key, canvas, frames) => {
+    if (!pv.scene.textures.exists(key)) {
+      const tex = pv.scene.textures.addCanvas(key, canvas);
+      for (let d = 0; d < 4; d++) for (let f = 0; f < 3; f++) tex.add(d * 3 + f, 0, f * ART.CH_W, d * ART.CH_H, ART.CH_W, ART.CH_H);
+    }
+    return key;
+  };
+  /** Egy kör az előnézetből; a végén (loopAt) újraindul. */
+  function pvRun() {
+    const sc = pv.scene, it = pv.item;
+    if (!sc || !it) return;
+    // Minden, ami az előző körből maradt (az effektek részecskéi is), eltűnik.
+    sc.tweens.killAll();
+    sc.time.removeAllEvents();
+    for (const o of sc.children.list.slice()) if (!o.ground) o.destroy();
+    pv.objs = []; pv.walker = null; pv.emote = null;
+    const look = Object.assign({}, tryLook || me.look, { pet: 0 });
+    const meKey = pvSheet('pvMe' + lookKey(look), ART.characterSheet(look));
+    const sounds = list => { if (pv.sound) for (const s of list || []) SND.play(s); pv.sound = false; };
+    const add = o => { pv.objs.push(o); return o; };
+    if (it.slot === 'kfx') {
+      // a farkas (a te bundáddal) lecsap egy falusira
+      const vKey = pvSheet('pvVictim', ART.characterSheet({ skin: 1, hair: 3, style: 1, tunic: 2, hat: 1, extra: 0, shirt: 2, pants: 2, shoes: 1, pet: 0 }));
+      const victim = add(sc.add.sprite(-6, 0, vKey, 6).setOrigin(0.5, 19 / 20).setDepth(0));
+      const wolf = add(sc.add.sprite(16, 0, pvSheet('pvWolf' + (me.look.fur | 0), wolfOf(me.look.fur)), 3).setOrigin(0.5, 19 / 20).setDepth(1));
+      sc.tweens.add({ targets: wolf, x: 4, duration: 260, delay: 300, ease: 'Quad.easeIn' });
+      sc.time.delayedCall(560, () => {
+        victim.setTint(0xff8080);
+        sc.tweens.add({ targets: victim, angle: -90, x: -9, y: 2, duration: 260, ease: 'Quad.easeIn' });
+        sounds(pv.FX.killFx(it.v, -6, 0).concat(it.v ? [] : ['slash']));
+        if (!it.v) for (let i = 0; i < 10; i++) { const d = add(sc.add.image(-6, -8, 'dot').setTint(0x8a0d0d)); sc.tweens.add({ targets: d, x: -6 + Math.random() * 20 - 10, y: -8 + Math.random() * 14, alpha: 0, duration: 600 }); }
+      });
+      pv.loopAt = sc.time.now + 3400;
+    } else if (it.slot === 'dfx') {
+      const body = add(sc.add.sprite(0, 0, meKey, 0).setOrigin(0.5, 19 / 20));
+      sc.tweens.add({ targets: body, angle: 90, y: 3, duration: 350, delay: 300, ease: 'Quad.easeIn', onComplete: () => body.setTint(0xb0a8b0) });
+      sc.time.delayedCall(700, () => sounds(pv.FX.soulFx(it.v, 0, 0)));
+      pv.loopAt = sc.time.now + 3600;
+    } else if (it.slot === 'trail') {
+      pv.walker = { spr: add(sc.add.sprite(-28, 0, meKey, 6).setOrigin(0.5, 19 / 20)), x: -28, v: 26, next: 0, k: it.v };
+      pv.loopAt = Infinity;
+    } else if (it.slot === 'emote') {
+      const spr = add(sc.add.sprite(0, 0, meKey, 0).setOrigin(0.5, 19 / 20));
+      pv.emote = { spr, k: it.v, t0: performance.now() };
+      EMOTE.burst(sc, 0, 0, it.v, 10);
+      if (EMOTE.LIST[it.v][3]) sounds([EMOTE.LIST[it.v][3]]);
+      pv.loopAt = sc.time.now + EMOTE.LIST[it.v][2] + 900;
+    }
+  }
+  function pvUpdate(time) {
+    if (!pv.scene || !pv.item || $('fxPreview').hidden) return;
+    if (time > pv.loopAt) { pvRun(); return; }
+    const w = pv.walker;
+    if (w) {
+      w.x += w.v / 60;
+      if (w.x > 28 || w.x < -28) w.v = -w.v;
+      w.spr.setPosition(w.x, 0).setFrame((w.v > 0 ? 2 : 1) * 3 + [1, 0, 2, 0][Math.floor(time / 130) % 4]);
+      if (w.k && time > w.next) { w.next = time + 70; EMOTE.trail(pv.scene, w.x, 0, w.k, -0.5); }
+    }
+    const e = pv.emote;
+    if (e) {
+      const t = performance.now() - e.t0;
+      if (t < EMOTE.LIST[e.k][2]) { const po = EMOTE.pose(e.k, t); e.spr.setFrame((po.dir == null ? 0 : po.dir) * 3 + po.step).setPosition(0, po.dy).setAngle(po.ang).setScale(po.sx, po.sy); }
+      else e.spr.setFrame(0).setPosition(0, 0).setAngle(0).setScale(1);
+    }
   }
 
   function itemThumb(it) {
@@ -572,7 +736,7 @@
     }
     return out;
   }
-  const isOn = it => me.look[it.slot] === it.v && (it.slot !== 'pet' || (me.look.pv | 0) === (it.pv | 0));
+  const isOn = it => it.slot !== 'emote' && me.look[it.slot] === it.v && (it.slot !== 'pet' || (me.look.pv | 0) === (it.pv | 0));
   const lookWith = (base, it, off) => it.slot === 'pet' ? Object.assign({}, base, { pet: off ? 0 : it.v, pv: off ? 0 : it.pv | 0 }) : Object.assign({}, base, { [it.slot]: off ? 0 : it.v });
 
   function renderShop() {
@@ -599,7 +763,8 @@
       if (on) card.appendChild(el('span', 'tag on', 'Rajtad'));
       else if (own) card.appendChild(el('span', 'tag own', it.price || it.variant ? '✓ A tiéd' : 'Ingyenes'));
       else card.appendChild(el('span', 'price', '<span class="coin"></span>' + it.price));
-      const btn = el('button', own ? '' : 'primary', on ? 'Levesz' : own ? 'Felveszem' : 'Megveszem');
+      const emo = it.slot === 'emote';
+      const btn = el('button', own ? '' : 'primary', on ? 'Levesz' : own ? (emo ? 'Eljátszom' : 'Felveszem') : 'Megveszem');
       if (on && it.v === 0) btn.disabled = true;
       btn.onclick = async ev => {
         ev.stopPropagation();
@@ -610,6 +775,7 @@
             SND.play('coin');
             BANNER.show('Megvetted!', { emblem: 'crown', sub: it.name + ' — ' + it.price + ' arany', ms: 1600 });
           }
+          if (emo) { send({ t: 'emote', k: it.v }); renderShop(); return; }
           await wear(lookWith(me.look, it, on));
         } catch (err) { toast(err.message); SND.play('warn'); }
       };
@@ -618,6 +784,7 @@
         sel = it.id; tryLook = lookWith(me.look, it, false);
         $('shopTry').textContent = (it.desc ? it.name + ': ' + it.desc : 'Felpróbálva: ' + it.name);
         renderShop();
+        if (FX_SLOTS.includes(it.slot)) fxPreview(it, true);
       };
       grid.appendChild(card);
     }
@@ -673,7 +840,9 @@
         g.fillStyle = hold ? (shade ? '#1c2650' : '#2e3e78') : (shade ? '#cdb88e' : '#efe2c4');
         g.fillRect(x, y, 1, 1);
       }
-      const dots = hold ? [] : [[4, 6, '#6a9a3a'], [9, 5, '#6a9a3a'], [7, 10, '#6a9a3a'], [3, 12, '#5a8a2e'], [10, 12, '#5a8a2e'], [8, 7, '#8aba5a']];
+      const quail = id === 'kis';
+      const dots = hold ? [] : quail ? [[3, 5, '#5a3a1e'], [8, 4, '#4a2a14'], [6, 8, '#5a3a1e'], [10, 9, '#4a2a14'], [4, 11, '#5a3a1e'], [8, 12, '#4a2a14'], [11, 6, '#6a4a2a']]
+        : [[4, 6, '#6a9a3a'], [9, 5, '#6a9a3a'], [7, 10, '#6a9a3a'], [3, 12, '#5a8a2e'], [10, 12, '#5a8a2e'], [8, 7, '#8aba5a']];
       for (const [x, y, col] of dots) { g.fillStyle = col; g.fillRect(x, y, 2, 1); g.fillRect(x, y + 1, 1, 1); }
       if (hold) {
         g.fillStyle = '#e8ecff'; for (const [x, y] of [[8, 5], [9, 6], [9, 7], [9, 8], [8, 9], [7, 9]]) g.fillRect(x, y, 1, 1);
@@ -690,7 +859,8 @@
       const card = el('div', 'item egg-card' + (me.gold < egg.price ? ' poor' : ''));
       card.appendChild(big(eggCanvas(egg.id), 3));
       card.appendChild(el('b', null, esc(egg.name)));
-      card.appendChild(el('small', 'muted', 'Legendás esély: ' + egg.tiers[4] + '%'));
+      const best = egg.tiers[4] ? ['Legendás', egg.tiers[4]] : ['Epikus', egg.tiers[3]];
+      card.appendChild(el('small', 'muted', best[0] + ' esély: ' + fmtPct(best[1])));
       card.appendChild(el('span', 'price', '<span class="coin"></span>' + egg.price));
       const b = el('button', 'primary', 'Megnézem');
       b.onclick = ev => { ev.stopPropagation(); openEgg(egg); };
@@ -775,10 +945,12 @@
   }
   $('eggGo').onclick = async () => {
     if (spinning || !egg) return;
+    // Már a kérés előtt zárolunk: dupla kattintásra se törjön fel két tojást.
+    spinning = true;
+    $('eggGo').disabled = true;
     let r;
     try { r = await api('/api/egg', { egg: egg.id }); }
-    catch (err) { toast(err.message); SND.play('warn'); return; }
-    spinning = true;
+    catch (err) { spinning = false; eggButtons(); toast(err.message); SND.play('warn'); return; }
     $('eggResult').innerHTML = '';
     eggPic('shake');
     eggButtons();
@@ -787,14 +959,17 @@
     SND.play('crack');
     const reel = $('eggReel'), strip = $('eggStrip');
     const rw = reel.clientWidth;
-    const target = WIN_AT * CARD_W + CARD_W / 2 - rw / 2 + (Math.random() * 0.7 - 0.35) * (CARD_W - 12);
+    // A kártyák mérete a képernyőtől függ (telefonon kisebbek): a DOM-ból mérjük.
+    const wc = strip.children[WIN_AT], cw = (strip.children[1].offsetLeft - strip.children[0].offsetLeft) || CARD_W;
+    const target = wc.offsetLeft + wc.offsetWidth / 2 - rw / 2 + (Math.random() * 0.7 - 0.35) * (wc.offsetWidth - 8);
+    const first = strip.children[0].offsetLeft;
     const DUR = 5600, t0 = performance.now();
     let lastIdx = -1;
     const step = now => {
       const t = Math.min(1, (now - t0) / DUR);
       const x = target * (1 - Math.pow(1 - t, 4));
       strip.style.transform = 'translateX(' + (-x).toFixed(1) + 'px)';
-      const idx = Math.floor((x + rw / 2) / CARD_W);
+      const idx = Math.floor((x + rw / 2 - first) / cw);
       if (idx !== lastIdx) { lastIdx = idx; SND.play('tick'); }
       if (t < 1) requestAnimationFrame(step);
       else reveal(r);
@@ -836,6 +1011,108 @@
     eggButtons();
   }
   $('eggBack').onclick = () => { if (spinning) return; $('eggPanel').hidden = true; openShop('pet', false); shopSlot = 'egg'; renderShop(); };
+
+  /* ------------------------------------------------------ profil, dicsőség */
+
+  const STAT_ROWS = [
+    ['games', 'Játékok', 'dice'], ['wins', 'Győzelmek', 'trophy'], ['rate', 'Győzelmi arány', 'scales'],
+    ['wolfWins', 'Farkasként nyert', 'wolf'], ['kills', 'Áldozatok farkasként', 'skull'], ['wolfShots', 'Lelőtt vérfarkasok', 'gun'],
+    ['survived', 'Túlélt körök', 'shield'], ['coins', 'Felszedett érmék', 'coin'], ['bestStreak', 'Leghosszabb győzelmi sorozat', 'fire'],
+    ['huntGames', 'Vadászat körök', 'target'], ['villageGames', 'Falu körök', 'house']
+  ];
+  const statOf = (p, k) => k === 'rate' ? (p.games ? Math.round((p.stats.wins | 0) / p.games * 100) + '%' : '—') : (p.stats[k] | 0);
+
+  async function openProfile(name) {
+    closePanels();
+    $('profilePanel').hidden = false;
+    $('profileBox').innerHTML = '<p class="muted">Betöltés…</p>';
+    let p;
+    try { p = (await (await fetch('/api/profile?name=' + encodeURIComponent(name || me.name))).json()).profile; } catch (e) { p = null; }
+    if (!p) { $('profileBox').innerHTML = '<p class="err">Nem található.</p>'; return; }
+    const mine = p.id === me.id;
+    const box = $('profileBox');
+    box.innerHTML = '';
+    const head = el('div', 'pf-head');
+    const c = el('canvas'); c.width = 64; c.height = 80; face(c, p.look);
+    const from = SHOP.xpToReach(p.level), to = SHOP.xpToReach(p.level + 1);
+    const info = el('div', 'pf-info');
+    info.innerHTML = '<h3><b class="lvl">' + p.level + '</b> ' + esc(p.name) + '</h3>' +
+      '<div class="pf-xp"><i style="width:' + Math.round((p.xp - from) / (to - from) * 100) + '%"></i></div>' +
+      '<small class="muted">' + (p.xp - from) + ' / ' + (to - from) + ' XP a ' + (p.level + 1) + '. szintig · összesen ' + p.xp + ' XP</small>' +
+      (p.pet && p.pet.name ? '<small>Kisállata: <b>' + esc(p.pet.name) + '</b> ' + '♥'.repeat(p.pet.lv) + '</small>' : '') +
+      '<small class="muted">A faluban ' + new Date(p.created).toLocaleDateString('hu-HU') + ' óta</small>';
+    head.append(c, info);
+    box.appendChild(head);
+    const grid = el('div', 'pf-stats');
+    for (const [k, label, ic] of STAT_ROWS) {
+      const d = el('div', 'pf-stat');
+      d.innerHTML = ICONS.html(ic) + '<span>' + label + '</span><b>' + statOf(p, k) + '</b>';
+      grid.appendChild(d);
+    }
+    box.appendChild(grid);
+    if (mine) {
+      const acc = el('details', 'pf-acc');
+      acc.innerHTML = '<summary>Fiók: jelszócsere, törlés</summary>' +
+        '<form id="pwForm"><input type="password" id="pwOld" placeholder="Jelenlegi jelszó" autocomplete="current-password" required>' +
+        '<input type="password" id="pwNew" placeholder="Új jelszó (min. 6)" minlength="6" autocomplete="new-password" required><button class="mini">Jelszócsere</button></form>' +
+        '<form id="delForm"><input type="password" id="delPass" placeholder="Jelszó a törléshez" autocomplete="current-password" required><button class="mini danger">Fiók végleges törlése</button></form>';
+      box.appendChild(acc);
+      $('pwForm').onsubmit = async ev => {
+        ev.preventDefault();
+        try { await api('/api/password', { old: $('pwOld').value, pass: $('pwNew').value }); toast('Jelszó megváltoztatva. A többi eszközödön ki kell lépned-belépned.'); $('pwForm').reset(); }
+        catch (err) { toast(err.message); }
+      };
+      $('delForm').onsubmit = async ev => {
+        ev.preventDefault();
+        if (!confirm('Biztosan törlöd a fiókodat? Az aranyad, a ruhatárad és a kisállataid is elvesznek. Ez nem vonható vissza.')) return;
+        try { await api('/api/delete', { pass: $('delPass').value }); location.href = '/falu/'; }
+        catch (err) { toast(err.message); }
+      };
+    }
+  }
+
+  const FAME_CATS = [
+    ['level', 'Szint', 'crown'], ['wins', 'Győzelmek', 'trophy'], ['wolfWins', 'Farkasként', 'wolf'], ['kills', 'Áldozatok', 'skull'],
+    ['wolfShots', 'Farkasvadász', 'gun'], ['survived', 'Túlélő', 'shield'], ['coins', 'Érmék', 'coin'], ['bestStreak', 'Sorozat', 'fire'], ['games', 'Játékok', 'dice']
+  ];
+  let fameCat = 'level';
+  async function openFame(cat) {
+    if (cat) fameCat = cat;
+    closePanels();
+    $('famePanel').hidden = false;
+    const tabs = $('fameTabs');
+    tabs.innerHTML = '';
+    for (const [k, label, ic] of FAME_CATS) {
+      const b = el('button', k === fameCat ? 'on' : '', ICONS.html(ic) + ' ' + label);
+      b.onclick = () => openFame(k);
+      tabs.appendChild(b);
+    }
+    const list = $('fameList');
+    list.innerHTML = '<p class="muted">Betöltés…</p>';
+    let rows = [];
+    try { rows = (await (await fetch('/api/top?cat=' + fameCat)).json()).list || []; } catch (e) { /* üres */ }
+    list.innerHTML = '';
+    if (!rows.length) { list.appendChild(el('p', 'muted', 'Még senki nincs itt — légy te az első!')); return; }
+    rows.forEach((r, i) => {
+      const row = el('div', 'fame-row' + (r.id === me.id ? ' me' : '') + (i < 3 ? ' top' + (i + 1) : ''));
+      const c = el('canvas'); c.width = 16; c.height = 20; face(c, r.look);
+      row.append(el('span', 'rank', i < 3 ? ICONS.html(['crown', 'trophy', 'trophy'][i]) : String(i + 1)), c,
+        el('span', 'nm', '<b class="lvl">' + r.level + '</b> ' + esc(r.name)), el('b', 'val', fameCat === 'level' ? r.level + '. szint' : String(r.v)));
+      row.onclick = () => openProfile(r.name);
+      list.appendChild(row);
+    });
+  }
+  $('btnFame').onclick = () => openFame();
+  // Telefonon nincs E betű: a tippre koppintva is megnyílik.
+  $('hubHint').onclick = () => interact();
+  function toggleEmotes() {
+    const box = $('emoteMenu');
+    if (!box.hidden) { box.hidden = true; return; }
+    EMOTE.menu(box, me.owned, k => send({ t: 'emote', k }));
+    box.hidden = false;
+  }
+  $('btnEmote').onclick = toggleEmotes;
+  document.querySelector('.hh-me').onclick = () => openProfile(me.name);
 
   /* ------------------------------------------------------------- csapat */
 
@@ -934,7 +1211,9 @@
     $('goClosed').disabled = !lead; $('goOpen').disabled = !lead;
     const n = party ? party.members.length : 1;
     $('playNote').textContent = !lead ? 'A csapat vezetője indítja a játékot.'
-      : 'Zárt játék: csak ti ' + n + '-an (a szobakóddal később is hívhattok embereket; legalább 3 fő kell az indításhoz). Nyílt játék: a párosító legalább 3, legfeljebb 12 főre tölti fel idegenekkel.';
+      : playMode === 'hunt'
+        ? 'Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel (az előszobában hozzáadhatsz vagy kivehetsz). Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
+        : 'Zárt játék: csak ti ' + n + '-an (a szobakóddal később is hívhattok embereket; legalább 3 fő kell). Nyílt játék: a párosító legalább 3, legfeljebb 12 főre tölti fel idegenekkel. A falu módban nincsenek botok.';
   }
   $('goClosed').onclick = () => send({ t: 'party', op: 'play', mode: playMode, map: $('playMap').value || null, match: false });
   $('goOpen').onclick = () => { send({ t: 'party', op: 'play', mode: playMode, match: true }); closePanels(); };
@@ -954,7 +1233,8 @@
 
   /* --------------------------------------------------------------- egyéb */
 
-  function closePanels() { for (const p of document.querySelectorAll('.fp')) p.hidden = true; }
+  // Pörgő rulettet nem lehet bezárni (különben nem látnád, mi kelt ki).
+  function closePanels() { for (const p of document.querySelectorAll('.fp')) if (!(p.id === 'eggPanel' && spinning)) p.hidden = true; }
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = closePanels;
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanels(); });
   $('btnSound').onclick = () => { $('btnSound').textContent = SND.toggle() ? '🔊' : '🔈'; };

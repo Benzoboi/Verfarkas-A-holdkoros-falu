@@ -88,11 +88,11 @@ class FakeWS extends EventEmitter {
   a.x = coin.x; a.y = coin.y; a.area = 0; a.wolfForm = false;
   G.roles[host.id] = 'gunner';
   await sleep(400);
-  ok(srv.ACC.byId(host.uid).gold === before + 1, 'a felszedett érme azonnal aranyként jóváíródik');
+  ok(srv.ACC.byId(host.uid).gold === before + SHOP.REWARDS.coin, 'a felszedett érme azonnal aranyként jóváíródik');
   lobby.g.clock.end = Date.now(); await sleep(150);
   const rew = sockets[host.id].last('reward');
   ok(G.result && rew && rew.total >= SHOP.REWARDS.play + SHOP.REWARDS.win, 'a játék végén jutalom: részvétel + győzelem (+ túlélés)');
-  ok(srv.ACC.byId(host.uid).gold === before + 1 + rew.total && rew.gold === srv.ACC.byId(host.uid).gold, 'a jutalom a fiók aranyához adódik');
+  ok(srv.ACC.byId(host.uid).gold === before + SHOP.REWARDS.coin + rew.total && rew.gold === srv.ACC.byId(host.uid).gold, 'a jutalom a fiók aranyához adódik');
   ok(srv.ACC.byId(host.uid).games === 1, 'a játékok száma nő');
 
   // Tojás, színváltozat, kisállat neve és hűsége
@@ -162,6 +162,54 @@ class FakeWS extends EventEmitter {
     }
   }
 
+    // XP, szint, napi bónusz, statisztika, dicsőségfal, emote, jelszó, törlés, kéréskorlát
+  {
+    const ACC = srv.ACC;
+    const r = await call('/api/register', { name: 'Xpzo', pass: 'jelszo1' });
+    const uid = r.body.user.id, ck = r.cookie;
+    const rec = ACC.recordGame(uid, { won: true, wolf: true, alive: true, kills: 2, coins: 5, mode: 'hunt' });
+    ok(rec.xpGain === SHOP.xpFor({ won: true, wolf: true, alive: true, kills: 2, coins: 5 }) && rec.xpGain === 25 + 50 + 25 + 15 + 30 + 5, 'XP: részvétel + győzelem + farkas + túlélés + áldozatok + érmék');
+    ok(rec.daily === true && ACC.recordGame(uid, { won: true }).daily === false, 'a napi első győzelem bónusza naponta egyszer jár');
+    ok(rec.level === 2 && rec.prevLevel === 1 && rec.levelGold === SHOP.levelReward(2), '150 XP-vel 2. szint, szintlépési arannyal');
+    const st = ACC.byId(uid).stats;
+    ok(st.wins === 2 && st.wolfWins === 1 && st.kills === 2 && st.bestStreak === 2 && st.huntGames === 1, 'a statisztika (győzelem, farkasként, áldozat, sorozat) nő');
+    const top = ACC.leaderboard('kills', 10);
+    ok(top.length && top[0].name === 'Xpzo' && top[0].v === 2, 'a dicsőségfalon az áldozatok élén áll');
+    ok(ACC.leaderboard('nincs') === null && ACC.profileByName('xpzo').level === 2 && ACC.profileByName('xpzo').owned === undefined, 'a profil nyilvános része (ruhatár nélkül)');
+    ok(SHOP.wearable('emote', 0, []) && !SHOP.wearable('emote', 7, []), 'az integetés ingyenes, a hátraszaltót meg kell venni');
+    ok((await call('/api/password', { old: 'rossz', pass: 'ujjelszo1' }, ck)).code === 400, 'rossz régi jelszóval nincs jelszócsere');
+    const pw = await call('/api/password', { old: 'jelszo1', pass: 'ujjelszo1' }, ck);
+    ok(pw.code === 200 && pw.cookie && (await call('/api/buy', { item: 'hat:3' }, ck)).code === 401, 'jelszócsere után a régi munkamenet érvénytelen');
+    ok((await call('/api/login', { name: 'Xpzo', pass: 'ujjelszo1' })).code === 200, 'az új jelszóval be lehet lépni');
+    let lim = 0;
+    for (let i = 0; i < 20; i++) if ((await call('/api/look', { look: {} }, pw.cookie)).code === 429) lim++;
+    ok(lim > 0, 'túl sok kérésre 429 (kéréskorlát)');
+    await new Promise(r => setTimeout(r, 4100));
+    ok((await call('/api/delete', { pass: 'rossz' }, pw.cookie)).code === 400, 'rossz jelszóval nem törölhető a fiók');
+    ok((await call('/api/delete', { pass: 'ujjelszo1' }, pw.cookie)).code === 200 && !ACC.byId(uid), 'a fiók törölhető');
+  }
+
+  // Botok a vadászatban
+  {
+    const r = await call('/api/register', { name: 'Botgazda', pass: 'jelszo1' });
+    const rm = await call('/api/create', { mode: 'falu' }, r.cookie);
+    const L = srv.lobbies.get(rm.body.code), hp = L.players[0], w = new FakeWS();
+    MODE.connect(L, hp, w);
+    const s3 = m => w.emit('message', JSON.stringify(m));
+    s3({ t: 'bot', op: 'add' });
+    ok(!L.players.some(p => p.bot) && /vadászat/i.test(w.last('toast').text), 'falu módban nincs bot');
+    s3({ t: 'opts', variant: 'hunt', huntSec: 60 });
+    for (let i = 0; i < 3; i++) s3({ t: 'bot', op: 'add' });
+    ok(L.players.filter(p => p.bot).length === 3 && w.last('roster').players.filter(p => p.bot && p.online).length === 3, 'három bot a szobában (a névsorban jelen vannak)');
+    s3({ t: 'start' });
+    ok(L.phase === 'play', 'egy ember és három bot elindíthatja a vadászatot');
+    const bots = L.players.filter(p => p.bot).map(p => L.g.avatars[p.id]);
+    const from = bots.map(a => [a.x, a.y]);
+    await new Promise(r => setTimeout(r, 2500));
+    ok(bots.some((a, i) => Math.hypot(a.x - from[i][0], a.y - from[i][1]) > 20), 'a botok mozognak (aranyért mennek)');
+    s3({ t: 'opts', variant: 'village' });
+  }
+
     // Fogadó: csapat, meghívó, zárt indítás, párosító
   {
     const HUB = srv.HUB;
@@ -182,7 +230,8 @@ class FakeWS extends EventEmitter {
     const g1 = Eva.ws.last('go'), g2 = Feri.ws.last('go');
     ok(g1 && g2 && g1.code === g2.code, 'zárt indítás: a csapat együtt kerül egy új szobába');
     const room = srv.lobbies.get(g1.code);
-    ok(room.settings.variant === 'hunt' && room.settings.map === 'vasar' && room.players.length === 2 && room.players[0].uid === Eva.user.id, 'a szoba vadászat a vásáron, Éva a gazda');
+    ok(room.settings.variant === 'hunt' && room.settings.map === 'vasar' && room.players.filter(p => !p.bot).length === 2 && room.players[0].uid === Eva.user.id, 'a szoba vadászat a vásáron, Éva a gazda');
+    ok(room.players.filter(p => p.bot).length === 2, 'két főre két bot töltötte fel a vadászatot (4 fő)');
     // Párosító: hat egyedül sorban álló játékos egy szobába kerül
     const solo = [];
     for (const n of ['Hanna', 'Ivett', 'Jani', 'Kata', 'Laci', 'Mari']) solo.push(await mk(n));

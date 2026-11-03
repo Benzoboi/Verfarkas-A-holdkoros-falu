@@ -59,17 +59,29 @@
       for (const p of S.roster) {
         const row = el('div', 'lp-player' + (p.online ? '' : ' off'));
         row.appendChild(portrait(p.look, 2));
-        row.appendChild(el('span', 'nm', esc(p.name) + (p.id === S.myId ? ' <i>(te)</i>' : '')));
+        row.appendChild(el('span', 'nm', (p.level ? '<b class="lvl">' + p.level + '</b> ' : '') + esc(p.name) + (p.id === S.myId ? ' <i>(te)</i>' : '')));
         if (p.host) row.appendChild(el('span', 'crown', '👑'));
+        if (p.bot) row.appendChild(el('span', 'bot-tag', 'gép'));
         if (host && p.id !== S.myId) {
           const kick = el('button', 'mini ghost', '✕');
           kick.title = 'Kidobás';
-          kick.onclick = () => { if (confirm(p.name + ' kidobása?')) ctx.send({ t: 'kick', id: p.id }); };
+          kick.onclick = () => { if (p.bot || confirm(p.name + ' kidobása?')) ctx.send({ t: 'kick', id: p.id }); };
           row.appendChild(kick);
         }
         pl.appendChild(row);
       }
       $('lpCount').textContent = n + ' játékos';
+      // Botok (csak vadászatban): ha kevesen vagytok, gép irányította falusiak és farkas.
+      if (host && m.settings.variant === 'hunt') {
+        const tools = el('div', 'lp-bots');
+        const add = el('button', 'mini', '+ Bot');
+        add.title = 'Gép irányította játékos hozzáadása';
+        add.onclick = () => ctx.send({ t: 'bot', op: 'add' });
+        tools.appendChild(add);
+        if (S.roster.some(p => p.bot)) { const rm = el('button', 'mini ghost', '− Bot'); rm.onclick = () => ctx.send({ t: 'bot', op: 'remove' }); tools.appendChild(rm); }
+        tools.appendChild(el('small', 'muted', 'Kevesen vagytok? A botok gyűjtenek, menekülnek, lőnek — vagy ők a farkas.'));
+        pl.appendChild(tools);
+      }
 
       // Térkép
       const maps = $('lpMaps');
@@ -453,7 +465,11 @@
       { key: 'shoes', label: 'Cipő', items: named('shoes') },
       { key: 'hat', label: 'Fejfedő', items: named('hat') },
       { key: 'extra', label: 'Kiegészítő', items: named('extra') },
-      { key: 'pet', label: 'Kisállat', items: named('pet') }
+      { key: 'pet', label: 'Kisállat', items: named('pet') },
+      { key: 'pacc', label: 'Állatkellék', items: named('pacc') },
+      { key: 'fur', label: 'Farkasbunda', items: named('fur') },
+      { key: 'kfx', label: 'Ölési effekt', items: named('kfx') },
+      { key: 'dfx', label: 'Halál-effekt', items: named('dfx') }
     ];
 
     $('editBtn').onclick = openEditor;
@@ -461,7 +477,8 @@
       const mine = S.roster.find(p => p.id === S.myId);
       if (!mine) return;
       draft = SHOP.cleanLook(mine.look);
-      try { const r = await fetch('/api/me'); if (r.ok) owned = (await r.json()).user.owned; } catch (e) { /* offline: csak az ingyenesek */ }
+      // A teljes kinézet (bunda, effektek is) a fiókodból jön — a névsor ezeket a többiek elől elrejti.
+      try { const r = await fetch('/api/me'); if (r.ok) { const u = (await r.json()).user; owned = u.owned; draft = SHOP.cleanLook(u.look); } } catch (e) { /* offline: csak az ingyenesek */ }
       $('edName').value = mine.name;
       $('edName').disabled = true;
       $('editor').hidden = false;
@@ -495,8 +512,10 @@
           const mineOf = part.items.filter(it => SHOP.wearable(part.key, it.v, owned));
           const idx = Math.max(0, mineOf.findIndex(it => it.v === draft[part.key]));
           const l = el('button', 'mini', '◀'), r = el('button', 'mini', '▶');
-          l.onclick = () => { draft[part.key] = mineOf[(idx + mineOf.length - 1) % mineOf.length].v; renderEditor(); };
-          r.onclick = () => { draft[part.key] = mineOf[(idx + 1) % mineOf.length].v; renderEditor(); };
+          // Másik kisállatra váltva a színváltozat (ami csak az adott állaté) alapra áll.
+          const pick = it => { draft[part.key] = it.v; if (part.key === 'pet') draft.pv = 0; renderEditor(); };
+          l.onclick = () => pick(mineOf[(idx + mineOf.length - 1) % mineOf.length]);
+          r.onclick = () => pick(mineOf[(idx + 1) % mineOf.length]);
           const it = mineOf[idx];
           ctl.append(l, el('span', 'nm', it ? it.name : '—'), r);
           const more = part.items.length - mineOf.length;
