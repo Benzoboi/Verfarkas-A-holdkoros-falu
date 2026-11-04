@@ -1,7 +1,8 @@
+# Vérfarkas: A holdkóros falu — https://holdkorosfalu.hu
 User-agent: *
 Allow: /
-
-# A játékszobák nem indexelendők — dinamikusak és rövid életűek.
+# A játék belseje (fiókos felület, játékszobák) nem keresőbe való — a nyitóoldal igen.
 Disallow: /api/
+Disallow: /falu/jatek.html
 
-Sitemap: https://verfarkas.hu/sitemap.xml
+Sitemap: https://holdkorosfalu.hu/sitemap.xml

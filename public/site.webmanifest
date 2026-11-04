@@ -1,16 +1,17 @@
 {
   "name": "Vérfarkas: A holdkóros falu",
-  "short_name": "Vérfarkas",
-  "description": "Ingyenes online 2D vérfarkas-vadászat magyarul: gyűjts aranyat, és lődd le a vérfarkast, mielőtt rád talál.",
+  "short_name": "Holdkóros falu",
+  "description": "Ingyenes online vérfarkas-vadászat barátokkal: murder mystery a böngésződben.",
   "lang": "hu",
   "start_url": "/falu/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0a0912",
-  "theme_color": "#0d0b1a",
+  "theme_color": "#0a0912",
   "categories": ["games", "entertainment"],
   "icons": [
-    { "src": "/og.png", "sizes": "1200x630", "type": "image/png", "purpose": "any" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

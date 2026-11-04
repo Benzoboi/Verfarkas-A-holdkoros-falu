@@ -43,7 +43,8 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.jpg': 'image/jpeg'
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp'
 };
 
 /**
@@ -51,7 +52,7 @@ const MIME = {
  * helyőrző szerepel; ha PUBLIC_URL be van állítva, kiszolgáláskor arra cseréljük.
  * Így ugyanaz a forrás működik helyi hálón és éles domainen is.
  */
-const PLACEHOLDER_URL = 'https://verfarkas.hu';
+const PLACEHOLDER_URL = 'https://holdkorosfalu.hu';
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const REWRITE_EXT = ['.html', '.xml', '.txt', '.webmanifest'];
 
@@ -412,6 +413,15 @@ function leaveLobby(lobby, p) {
 
 /* ---------------------------------------------------------------- statikus */
 
+// Tömörítés (az előtte álló nginx nem tömörít): a szöveges fájlokat Brotlival vagy gzippel küldjük,
+// és a tömörített változatot megjegyezzük, amíg a fájl nem változik.
+const zlib = require('zlib');
+const COMPRESS_EXT = new Set(['.html', '.js', '.css', '.json', '.svg', '.xml', '.txt', '.webmanifest']);
+const packed = new Map();   // fájl → { mtime, raw, br, gz }
+// Képek, betűk: a böngésző egy napig (betűknél egy évig) kérdezés nélkül használhatja; minden más mindig ellenőriz.
+const CACHE_OF = ext => ext === '.woff2' ? 'public, max-age=31536000, immutable'
+  : ['.png', '.jpg', '.webp', '.ico', '.svg'].includes(ext) ? 'public, max-age=86400' : 'no-cache';
+
 function serveStatic(pathname, res, req) {
   let rel;
   // Egy hibás %-kódolás (pl. /%E0%A4%A) kivételt dob — kezeletlenül az egész szervert ledöntené.
@@ -419,29 +429,51 @@ function serveStatic(pathname, res, req) {
   if (rel === '/' || rel === '') rel = '/index.html';
   else if (rel.endsWith('/')) rel += 'index.html';
   const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^([/\\])+/, ''));
-  if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403).end('Tilos'); return; }
-  fs.readFile(file, (err, buf) => {
-    if (err && err.code === 'EISDIR') {
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403).end('Tilos'); return; }
+  fs.stat(file, (err, st) => {
+    if (!err && st.isDirectory()) {
       // Mappa perjel nélkül (pl. /falu): a relatív hivatkozások miatt átirányítjuk /falu/-ra.
       res.writeHead(301, { Location: pathname + '/' }).end();
       return;
     }
-    if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    if (err || !st.isFile()) {
+      secHeaders(res);
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' });
       res.end('Nincs ilyen oldal');
       return;
     }
     const ext = path.extname(file).toLowerCase();
-    if (PUBLIC_URL && REWRITE_EXT.includes(ext)) {
-      buf = Buffer.from(buf.toString('utf8').split(PLACEHOLDER_URL).join(PUBLIC_URL), 'utf8');
-    }
+    const ae = String(req.headers['accept-encoding'] || '');
+    const enc = !COMPRESS_EXT.has(ext) ? null : /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
+    const etag = '"' + st.size.toString(36) + '-' + Math.floor(st.mtimeMs).toString(36) + (enc ? '-' + enc : '') + '"';
     secHeaders(res);
     if (ext === '.html') res.setHeader('Content-Security-Policy', csp(req));
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache'
+    const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': CACHE_OF(ext), ETag: etag };
+    if (COMPRESS_EXT.has(ext)) head.Vary = 'Accept-Encoding';
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, head).end(); return; }
+    const send = body => {
+      if (enc) head['Content-Encoding'] = enc;
+      head['Content-Length'] = body.length;
+      res.writeHead(200, head);
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    let p = packed.get(file);
+    if (p && p.mtime === st.mtimeMs) {
+      if (!enc) return send(p.raw);
+      if (p[enc]) return send(p[enc]);
+    }
+    fs.readFile(file, (err2, buf) => {
+      if (err2) { res.writeHead(404).end(); return; }
+      if (PUBLIC_URL && REWRITE_EXT.includes(ext)) {
+        buf = Buffer.from(buf.toString('utf8').split(PLACEHOLDER_URL).join(PUBLIC_URL), 'utf8');
+      }
+      if (!COMPRESS_EXT.has(ext)) return send(buf);
+      if (!p || p.mtime !== st.mtimeMs) { p = { mtime: st.mtimeMs, raw: buf }; packed.set(file, p); }
+      if (!enc) return send(p.raw);
+      const done = (e, out) => { if (e) { delete head.Vary; return send(p.raw); } p[enc] = out; send(out); };
+      if (enc === 'br') zlib.brotliCompress(p.raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }, done);
+      else zlib.gzip(p.raw, { level: 9 }, done);
     });
-    res.end(buf);
   });
 }
 
@@ -453,8 +485,12 @@ const server = http.createServer((req, res) => {
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400).end(); return; }
 
   if (url.pathname === '/api/whoami') return sendJson(res, 200, { app: 'verfarkas', instance: INSTANCE });
-  // A főoldal maga a 2D falu (a régi kártyás változat kikerült).
-  if (url.pathname === '/' || url.pathname === '/index.html') { res.writeHead(302, { Location: '/falu/' + url.search }).end(); return; }
+  // Egy cím, egy oldal (a keresőknek): a www-s cím és az /index.html a fő címre irányít.
+  const host = String(req.headers.host || '');
+  if (PUBLIC_URL && /^www\./i.test(host) && host.replace(/^www\./i, '').toLowerCase() === new URL(PUBLIC_URL).host) {
+    res.writeHead(301, { Location: PUBLIC_URL + url.pathname + url.search }).end(); return;
+  }
+  if (url.pathname === '/index.html') { res.writeHead(301, { Location: '/' + url.search }).end(); return; }
   if (url.pathname === '/api/me') {
     const user = userOf(req);
     return user ? sendJson(res, 200, { user }) : sendJson(res, 401, { error: 'Nem vagy bejelentkezve.' });
@@ -481,7 +517,7 @@ const server = http.createServer((req, res) => {
     if (foreignOrigin(req)) return sendJson(res, 403, { error: 'Idegen oldalról érkező kérés.' });
     return readBody(req, body => handleApi(url.pathname, body, res, req));
   }
-  if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   return serveStatic(url.pathname, res, req);
 });
 

@@ -1,0 +1,145 @@
+/* A nyitóoldal (holdkorosfalu.hu): ugyanazok a színek és betűk, mint a játékban. */
+:root {
+  --bg: #0a0912;
+  --bg2: #120f22;
+  --panel: rgba(24, 20, 46, .78);
+  --line: rgba(158, 140, 235, .18);
+  --text: #ece8f8;
+  --muted: #a49cc6;
+  --gold: #e3bd6e;
+  --gold-hi: #f2d38e;
+  --red: #e0524b;
+  --display: 'Cinzel', Georgia, serif;
+  --body: 'Alegreya Sans', 'Segoe UI', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 1.125rem/1.6 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; image-rendering: pixelated; }
+a { color: var(--gold-hi); }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1.15; margin: 0 0 .6em; }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.5rem); color: var(--gold); letter-spacing: .02em; }
+h3 { font-size: 1.25rem; color: var(--text); }
+p { margin: 0 0 1em; }
+strong { color: var(--gold-hi); font-weight: 700; }
+
+/* ---------------------------------------------------------------- fejléc */
+.top {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .6rem clamp(1rem, 4vw, 2.5rem);
+  background: rgba(10, 9, 18, .82);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: .55rem; text-decoration: none; color: var(--text); font: 800 1.05rem var(--display); }
+.top nav { display: flex; align-items: center; gap: clamp(.6rem, 2vw, 1.6rem); }
+.top nav a:not(.btn) { color: var(--muted); text-decoration: none; font-size: 1rem; }
+.top nav a:not(.btn):hover { color: var(--text); }
+
+/* --------------------------------------------------------------- gombok */
+.btn {
+  display: inline-block;
+  padding: .85rem 1.6rem;
+  border-radius: 6px;
+  background: var(--gold);
+  color: #170e05;
+  font: 800 1.05rem var(--display);
+  letter-spacing: .03em;
+  text-decoration: none;
+  box-shadow: 0 4px 0 #7a5410, 0 10px 30px rgba(227, 189, 110, .18);
+  transition: transform .12s, box-shadow .12s, background .12s;
+}
+.btn:hover { background: var(--gold-hi); transform: translateY(-1px); }
+.btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #7a5410; }
+.btn.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); }
+.btn.ghost:hover { box-shadow: inset 0 0 0 2px var(--gold); }
+.btn.small { padding: .45rem 1rem; font-size: .9rem; box-shadow: 0 3px 0 #7a5410; }
+
+/* ---------------------------------------------------------------- hero */
+.hero {
+  position: relative;
+  min-height: min(88vh, 760px);
+  display: flex; align-items: center;
+  padding: clamp(3rem, 8vw, 6rem) clamp(1rem, 6vw, 5rem);
+  overflow: hidden;
+}
+.hero-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 40%; }
+.hero::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(10, 9, 18, .96) 0%, rgba(10, 9, 18, .82) 42%, rgba(10, 9, 18, .25) 78%, rgba(10, 9, 18, .1) 100%),
+              linear-gradient(0deg, var(--bg) 0%, rgba(10, 9, 18, 0) 30%);
+}
+.hero-text { position: relative; z-index: 1; max-width: 640px; }
+.kicker { color: var(--gold); font: 800 .95rem var(--display); letter-spacing: .14em; text-transform: uppercase; margin-bottom: .8rem; }
+.hero h1 { font-size: clamp(2.4rem, 6vw, 4.4rem); color: #ff6b5e; text-shadow: 0 4px 0 #4a0a06; margin-bottom: .35em; }
+.hero h1 span { display: block; color: var(--gold-hi); font-size: .62em; text-shadow: 0 3px 0 #3a2208; margin-top: .15em; }
+.lead { font-size: clamp(1.15rem, 2vw, 1.35rem); color: #ded8ee; max-width: 34em; }
+.cta { display: flex; flex-wrap: wrap; gap: .8rem; margin: 1.6rem 0 1.4rem; }
+.facts { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.facts li { padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: .95rem; background: rgba(10, 9, 18, .55); }
+
+/* -------------------------------------------------------------- szakaszok */
+.band { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 6vw, 5rem); max-width: 1240px; margin: 0 auto; }
+.intro { color: var(--muted); max-width: 46em; font-size: 1.2rem; margin-bottom: 2rem; }
+
+.roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.4rem; }
+.role { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.role img { aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
+.role h3 { margin: 1rem 1.2rem .4rem; color: var(--gold-hi); }
+.role p { margin: 0 1.2rem 1.3rem; color: #d6d0e6; font-size: 1.05rem; }
+
+.split { display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
+.split p { color: #d6d0e6; }
+figure { margin: 0; }
+figure img { border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+figcaption { color: var(--muted); font-size: .95rem; margin-top: .6rem; }
+
+.features { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; }
+.features li { padding: 1.3rem 1.4rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.features h3 { font-size: 1.1rem; color: var(--gold-hi); margin-bottom: .4rem; }
+.features p { margin: 0; color: #d0cae2; font-size: 1.02rem; }
+
+.maps { display: grid; grid-template-columns: repeat(2, 1fr); gap: .2rem 2.5rem; margin: 0; }
+.maps div { padding: .9rem 0; border-bottom: 1px solid var(--line); }
+.maps dt { font: 800 1.05rem var(--display); color: var(--gold-hi); }
+.maps dd { margin: .2rem 0 0; color: #d0cae2; }
+
+.faq { max-width: 52em; }
+.faq details { border-bottom: 1px solid var(--line); padding: 1rem 0; }
+.faq summary { cursor: pointer; font-weight: 700; font-size: 1.15rem; list-style: none; position: relative; padding-right: 2rem; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; position: absolute; right: .2rem; top: -.1rem; color: var(--gold); font-size: 1.5rem; }
+.faq details[open] summary::after { content: '–'; }
+.faq p { margin: .7rem 0 0; color: #d0cae2; }
+
+.final { text-align: center; }
+.final h2 { color: #ff6b5e; text-shadow: 0 3px 0 #4a0a06; }
+.final p { color: #d6d0e6; font-size: 1.2rem; }
+
+footer { border-top: 1px solid var(--line); padding: 2rem clamp(1rem, 6vw, 5rem) 3rem; color: var(--muted); font-size: .95rem; text-align: center; }
+footer .fine { font-size: .85rem; max-width: 52em; margin: .6rem auto 0; opacity: .8; }
+
+a:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 3px solid var(--gold-hi); outline-offset: 3px; }
+
+/* ---------------------------------------------------------------- mobil */
+@media (max-width: 900px) {
+  .roles, .features { grid-template-columns: 1fr 1fr; }
+  .split { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .top nav a:not(.btn) { display: none; }
+  .roles, .features, .maps { grid-template-columns: 1fr; }
+  .hero { min-height: 0; padding-top: 3.5rem; }
+  .hero::after { background: linear-gradient(0deg, rgba(10, 9, 18, .97) 30%, rgba(10, 9, 18, .55) 100%); }
+  .btn { width: 100%; text-align: center; }
+  .btn.small { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
