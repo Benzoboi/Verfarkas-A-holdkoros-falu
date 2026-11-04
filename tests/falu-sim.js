@@ -1253,29 +1253,36 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     const sx = S0.a.x; S0.a.lastMove = Date.now() - 1000;
     say(S0, { t: 'mv', x: sx + 4, y: S0.a.y, d: 2, m: 1 });
     ok(S0.a.x === sx, 'számolás közben a kereső nem mozdulhat');
-    // álcázás
-    place(H1, ...plaza(0, 0));
-    say(H1, { t: 'key', k: 'Q' });
-    const want = H1.a.wantKind;
+    // álcázás: csak a mellette álló tárgyat másolhatja le
+    const nobody = G.hide.decoys.filter(d => Object.values(B).every(x => Math.hypot(x.a.x - d.x, x.a.y - d.y) > 80));
+    const src = nobody.find(d => G.hide.decoys.every(o => o === d || Math.hypot(o.x - d.x, o.y - d.y) > 40));
+    place(H1, src.x + 60, src.y);
+    const r0 = MODE._internal.actionsFor(LB, H1.a).R;
     say(H1, { t: 'act', k: 'R', on: true });
-    ok(H1.a.disguise === want && H1.a.propId && H1.a.propId.startsWith('p:'), 'a bújó tárggyá változott (' + want + ')');
+    ok(r0 && !r0.id && !H1.a.disguise, 'tárgy nélkül nincs mit lemásolni');
+    place(H1, src.x + 14, src.y);
+    const r1 = MODE._internal.actionsFor(LB, H1.a).R;
+    ok(r1 && r1.id === 'disguise' && r1.kind === src.kind, 'a tárgy mellett: „Lemásolni: …”');
+    say(H1, { t: 'act', k: 'R', on: true });
+    const want = src.kind;
+    ok(H1.a.disguise === want && H1.a.propId && H1.a.propId.startsWith('p:'), 'a bújó lemásolta a mellette álló tárgyat (' + want + ')');
     H1.ws.clear();
     say(H1, { t: 'say', text: 'itt vagyok' });
     ok(!H1.ws.last('say') && H1.ws.last('flash'), 'álcában nem lehet beszélni');
     await toPhase(LB, 'seek');
     ok(LB.g.clock.phase === 'seek', 'indul a keresés');
     // a kereső szemében a bújó egy névtelen tárgy
-    place(S0, ...plaza(40, 0));
+    place(S0, H1.a.x + 40, H1.a.y);
     const snap1 = MODE._internal.snapshotFor(LB, S0.id);
     const ids = snap1.p.map(r => r[0]);
     ok(!ids.includes(H1.id) && snap1.props.some(pr => pr[0] === H1.a.propId && pr[3] === want), 'a kereső csak egy névtelen tárgyat lát a bújó helyén');
     ok(snap1.props.length === G.hide.decoys.length + 1 && !JSON.stringify(snap1).includes(H1.id), 'a keresőnek küldött adatban nincs nyoma, ki bújik a tárgyban');
-    place(H2, ...plaza(14, 0));
+    place(H2, H1.a.x + 14, H1.a.y);
     const snapH = MODE._internal.snapshotFor(LB, H2.id);
     ok(snapH.p.some(r => r[0] === H1.id && (r[5] & 131072)) && snapH.dk && snapH.dk[H1.id] === want, 'a bújótársak névvel látják az álcázott bújót');
     place(H2, ...plaza(-30, 20));
     // mellébökés egy csalitárgyra
-    const far = G.hide.decoys.find(d => Object.values(B).every(x => Math.hypot(x.a.x - d.x, x.a.y - d.y) > 60));
+    const far = G.hide.decoys.find(d => d !== src && Object.values(B).every(x => Math.hypot(x.a.x - d.x, x.a.y - d.y) > 60));
     place(S0, far.x + 10, far.y);
     const lab = MODE._internal.actionsFor(LB, S0.a).E;
     ok(lab && lab.id === 'poke' && lab.label === 'Megbökni', 'a tárgy előtt a kereső csak annyit lát: „Megbökni”');
@@ -1283,7 +1290,8 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(S0, { t: 'act', k: 'E', on: true });
     ok(S0.a.pokeCd > Date.now() && S0.ws.last('flash') && /volt/.test(S0.ws.last('flash').text) && hide.every(x => x.a.alive), 'igazi tárgyat bökött meg: megtorpan, senki sem esik ki');
     S0.a.pokeCd = 0; S0.a.stunUntil = 0;
-    // a bújó tárgy megbökése
+    // a bújó tárgy megbökése (a bújó a csalitárgy mellől a nyílt térre lép, hogy a kereső biztosan őt böki meg)
+    place(H1, ...plaza(0, 0));
     place(S0, H1.a.x + 10, H1.a.y);
     const lab2 = MODE._internal.actionsFor(LB, S0.a).E;
     ok(lab2 && lab2.label === 'Megbökni', 'az álcázott bújó előtt ugyanez a felirat');

@@ -11,7 +11,7 @@
  *    lecsap, majd visszaváltozik és elvegyül.
  *
  * Bújócskában:
- *  - bújó: egy csalitárgy mellé siet, felveszi az alakját, és mozdulatlanul vár; ha a kereső nagyon
+ *  - bújó: egy csalitárgy mellé siet, lemásolja, és mozdulatlanul vár; ha a kereső nagyon
  *    közel ér, néha pánikba esik, leveszi az álcát és elfut;
  *  - kereső: tárgyról tárgyra jár és megböki őket (nem tudja, melyik a játékos — csak azt, amit egy ember
  *    is látna); akit álca nélkül lát, azt üldözi.
@@ -311,8 +311,7 @@ function thinkHider(lobby, a, B, t, ctx, all, game) {
   const late = phase === 'hide' && ctx.timeLeft(lobby) < 3000;
   if (there || late || (!B.goal && Math.hypot(a.x - B.spot.x, a.y - B.spot.y) < 24)) {
     B.goal = null; B.path = null;
-    ctx.setWant(lobby, a, B.spot.kind);       // ugyanolyan tárgy, mint a mellette álló
-    ctx.onAct(lobby, a, fakeWs, { k: 'R', on: true });
+    ctx.onAct(lobby, a, fakeWs, { k: 'R', on: true });   // lemásolja a mellette álló tárgyat
   } else if (!B.goal) setGoal(B, B.spot.x, B.spot.y);
 }
 

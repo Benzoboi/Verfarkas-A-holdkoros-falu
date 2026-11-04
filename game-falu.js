@@ -530,7 +530,7 @@ function connect(lobby, p, ws) {
     sendBoard(lobby, ws);
     sendTrial(lobby, ws);
     if (game.hunt) { sendGun(lobby, ws); sendCoins(lobby); }
-    if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null, want: a.wantKind || null }); }
+    if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null }); }
   }
   send(ws, { t: 'will', text: a.will || '' });
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
@@ -584,7 +584,7 @@ function handle(lobby, p, a, ws, msg) {
       if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
       return;
     case 'key':
-      if (lobby.phase === 'play' && msg.k === 'Q' && isHide(lobby) && GAME(lobby)) { cycleDisguise(lobby, a); return; }
+      if (lobby.phase === 'play' && msg.k === 'Q' && isHide(lobby)) return;   // bújócskában nincs Q
       if (lobby.phase === 'play' && msg.k === 'Q' && isHunt(lobby) && GAME(lobby)) {
         if (GAME(lobby).hunt && GAME(lobby).hunt.gunOwner === a.pid) toggleGun(lobby, a); else toggleBow(lobby, a);
         return;
@@ -796,7 +796,6 @@ const botCtx = {
   // Bújócska
   phaseOf,
   timeLeft: lobby => (lobby.g.clock ? lobby.g.clock.end - now() : 0),
-  setWant(lobby, a, kind) { const h = GAME(lobby) && GAME(lobby).hide; if (h && h.kinds.includes(kind)) a.wantKind = kind; },
   /** A tárgyak, amiket a bot (kereső) lát: csalitárgyak és álcázott bújók — ugyanúgy, ahogy egy ember is látná őket. */
   propsSeen(lobby, a) {
     const h = GAME(lobby).hide, out = [];
@@ -1805,13 +1804,14 @@ function huntPerform(lobby, a, act) {
 
 /* ============================================================ Bújócska (minijáték) */
 
-// A kereső 30 mp-ig csukott szemmel számol, közben a többiek elbújnak. A bújók tárggyá változhatnak
-// (hordó, láda, zsák, szénakazal, bokor, tök) — pont olyanná, mint a pályán szétszórt csalitárgyak.
+// A kereső 30 mp-ig csukott szemmel számol, közben a többiek elbújnak. A bújó azt a tárgyat másolja le,
+// ami mellett áll (hordó, láda, zsák, szénakazal, bokor, tök) — így oda kell mennie, ahol ilyen tárgyak vannak.
 // A kereső [E]-vel megböki a tárgyat: ha bújó volt, megvan; ha igazi tárgy, egy pillanatra megtorpan.
 // A keresők a szervertől sem tudják meg, melyik tárgy játékos: mindegyik ugyanúgy, névtelenül érkezik.
 const isHide = lobby => lobby.settings.variant === 'hide';
 const HIDE_MS = (Number(process.env.FALU_HIDE_SEC) || 30) * 1000;
 const POKE_REACH = 18, CATCH_REACH = 20, POKE_MISS_MS = 1300, POKE_HIT_MS = 400;
+const COPY_REACH = 22;   // ennyire kell állnia a bújónak a tárgytól, hogy lemásolhassa
 const TAUNT_MS = 30000;
 const DISGUISE_SLOW = 0.75;
 const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök' };
@@ -1848,7 +1848,6 @@ function startHide(lobby, ws) {
     delete a.need;
     a.gear = null; a.bowDrawn = false; a.slowUntil = 0;
     a.disguise = null; a.propId = null; a.caught = false; a.pokeCd = 0; a.lamp = true;
-    a.wantKind = pick(kinds);
   });
   spawnDecoys(lobby);
   // A keresők együtt, egy helyről indulnak; a bújók szétszórva.
@@ -1900,7 +1899,7 @@ function sendHide(lobby, ws) {
 /** A bújónak: mivé változik (és mivé tud). */
 function sendDisguise(lobby, a) {
   if (!a) return;
-  sendTo(lobby, a.pid, { t: 'disguise', kind: a.disguise || null, want: a.wantKind || null });
+  sendTo(lobby, a.pid, { t: 'disguise', kind: a.disguise || null });
 }
 
 /** A legközelebbi „tárgy” a kereső előtt: csalitárgy vagy álcázott bújó (a kereső nem tudja, melyik). */
@@ -1931,23 +1930,22 @@ function hideActions(lobby, a) {
     if (nearestProp(lobby, a, POKE_REACH)) return { E: { id: 'poke', label: 'Megbökni' }, R: null };
     return { E: null, R: null };
   }
-  const R = a.disguise ? { id: 'undisguise', label: 'Álca le (' + PROP_NAMES[a.disguise] + ')' }
-                       : { id: 'disguise', label: 'Álcázás: ' + PROP_NAMES[a.wantKind || 'barrel'] + ' · [Q]: másik' };
-  return { E: null, R };
+  if (a.disguise) return { E: null, R: { id: 'undisguise', label: 'Álca le (' + PROP_NAMES[a.disguise] + ')' } };
+  const src = copySource(lobby, a);
+  return { E: null, R: src ? { id: 'disguise', label: 'Lemásolni: ' + PROP_NAMES[src.kind], kind: src.kind }
+                            : { label: 'Állj egy tárgy mellé, hogy lemásold' } };
 }
 
-/** Q: a bújó másik tárgyat választ (ha épp álcában van, azonnal átváltozik). */
-function cycleDisguise(lobby, a) {
-  const game = GAME(lobby), h = game && game.hide;
-  if (!h || game.result || !a.alive || roleOf(lobby, a.pid) !== 'hider') return;
-  const i = h.kinds.indexOf(a.wantKind);
-  a.wantKind = h.kinds[(i + 1) % h.kinds.length];
-  if (a.disguise) {
-    a.disguise = a.wantKind;
-    fxSeen(lobby, 'disguise', a.x, a.y, a.area, {}, [a.pid]);
+/** Amit a bújó lemásolhat: a mellette álló csalitárgy (a legközelebbi). */
+function copySource(lobby, a) {
+  const h = GAME(lobby).hide;
+  let best = null, bd = COPY_REACH;
+  for (const d of h.decoys) {
+    if (d.area !== a.area) continue;
+    const dd = Math.hypot(d.x - a.x, d.y - a.y);
+    if (dd <= bd) { bd = dd; best = d; }
   }
-  sendDisguise(lobby, a);
-  lobby.g.dirty = true;
+  return best;
 }
 
 function hidePerform(lobby, a, act) {
@@ -1956,7 +1954,10 @@ function hidePerform(lobby, a, act) {
   if (act.id === 'disguise' || act.id === 'undisguise') {
     if (roleOf(lobby, a.pid) !== 'hider') return;
     if (act.id === 'disguise') {
-      a.disguise = a.wantKind || h.kinds[0];
+      // A mellette álló tárgyat másolja le (a szerver most is ellenőrzi, hogy tényleg ott áll-e mellette).
+      const src = copySource(lobby, a);
+      if (!src) return;
+      a.disguise = src.kind;
       a.propId = 'p:' + rid(5);   // minden álcázáskor új, névtelen azonosító
       if (a.lamp !== false) { a.lamp = false; sendTo(lobby, a.pid, { t: 'lamp', on: false }); }
     } else { a.disguise = null; a.propId = null; }

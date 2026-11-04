@@ -442,7 +442,7 @@
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
         S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun();
         S.hide = null; S.props = null; S.dk = null; S.disguise = null; renderHuntHud();
-        { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) qb.textContent = '🍖'; }
+        { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) { qb.textContent = '🍖'; qb.hidden = false; } }
         for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
         break;
@@ -453,9 +453,9 @@
       case 'flash': toast(m.text); break;   // rövid jelzés, a chatbe nem kerül
       // Bújócska
       case 'hide': S.hide = { left: m.left, total: m.total, kinds: m.kinds || [] }; renderHuntHud(); UI.onTime(); break;
-      case 'disguise': S.disguise = { kind: m.kind || null, want: m.want || null }; renderHuntHud(); break;
+      case 'disguise': S.disguise = { kind: m.kind || null }; renderHuntHud(); break;
       case 'caught':
-        S.alive = false; S.dying = 0; S.disguise = { kind: null, want: null };
+        S.alive = false; S.dying = 0; S.disguise = { kind: null };
         UI.onDead('👻 Megtaláltak! Szellemként bejárhatod a pályát és mindent látsz. A többi szellemmel beszélgethetsz.');
         SND.play('ghost');
         BANNER.show('Megtaláltak!', { theme: 'blue', sub: m.by + ' rád talált. Szellemként nézheted a többieket.', ms: 3000 });
@@ -1140,7 +1140,7 @@
   const propIcons = {};
   const propIcon = kind => propIcons[kind] || (propIcons[kind] = ART.hideProps()[kind].toDataURL());
 
-  /** Bújócska HUD: hány bújó van még, a bújónak a tárgyválasztó (Q) és a lámpás (F). */
+  /** Bújócska HUD: hány bújó van még; a bújónak, mivé változott (vagy hogy mit tegyen), és a lámpás (F). */
   function renderHideHud() {
     const box = $('huntHud'), bar = $('huntInv');
     const on = S.phase === 'play' && !!S.hide;
@@ -1151,25 +1151,23 @@
     const hider = myRole() === 'hider' && S.alive;
     const lampOn = S.huntLamp !== false;
     let html = '';
-    if (hider && S.disguise) {
-      const d = S.disguise, kind = d.kind || d.want || 'barrel';
-      html += '<button class="inv-slot hh-slot' + (d.kind ? ' on' : '') + '" id="propSlot" title="Másik tárgy — Q">' +
-        '<img class="ic prop-ic" src="' + propIcon(kind) + '" alt=""><span class="key">Q</span></button>' +
-        '<div class="hh-gun">' + (d.kind ? '<b>Álcában: ' + PROP_NAMES[d.kind] + '</b> — ne mozdulj!' : '<b>' + PROP_NAMES[kind] + '</b> — ' + (touch ? 'R: átváltozni' : '[R]: átváltozni')) +
-        '<br>' + (touch ? 'Koppints a tárgyra: másikat választasz' : '[Q]: másik tárgy') + '</div>';
+    if (hider) {
+      const kind = S.disguise && S.disguise.kind;
+      html += kind
+        ? '<span class="inv-slot hh-slot on"><img class="ic prop-ic" src="' + propIcon(kind) + '" alt=""></span>' +
+          '<div class="hh-gun"><b>Álcában: ' + PROP_NAMES[kind] + '</b> — ne mozdulj!<br>' + (touch ? 'R' : '[R]') + ': álca le</div>'
+        : '<div class="hh-gun"><b>Bújj el!</b> Állj egy tárgy mellé (hordó, láda, bokor…),<br>és ' + (touch ? 'R' : '[R]') + ': lemásolod — olyan leszel, mint ő.</div>';
     }
     if (S.alive && !(S.disguise && S.disguise.kind)) {
       html += '<button class="inv-slot hh-slot' + (lampOn ? ' on lamp' : ' empty') + '" id="lampSlot" title="Lámpás — F: be / ki"><span class="ic">🏮</span><span class="key">F</span></button>';
     }
     bar.hidden = !html;
     bar.innerHTML = html.replace(/class="hh-gun"/g, 'class="hh-cap"');
-    const ps = $('propSlot');
-    if (ps) ps.onclick = e => { e.preventDefault(); ps.blur(); sendMsg({ t: 'key', k: 'Q' }); };
     const ls = $('lampSlot');
     if (ls) ls.onclick = e => { e.preventDefault(); ls.blur(); sendMsg({ t: 'key', k: 'F' }); };
-    // Telefonon: Q a tárgyválasztó (bújó), evés és itatás nincs
+    // Telefonon: bújócskában nincs Q (evés, puska), se evés-ivás
     const qb = document.querySelector('#touch [data-k="Q"]');
-    if (qb) { qb.textContent = '🎭'; qb.hidden = !hider; }
+    if (qb) qb.hidden = true;
     for (const k of ['T', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = true; }
   }
 

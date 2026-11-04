@@ -51,8 +51,8 @@ A vadászat mellett minijátékok is választhatók (a fogadóban a Játék pane
 Mind a vadászpályákon megy, botokkal is.
 
 - **Bújócska** (kész): ötfőnként egy kereső. Az elején 30 mp-ig csukott szemmel számol, közben a többiek elbújnak:
-  [R]-rel tárggyá változnak (hordó, láda, zsák, szénakazal, bokor, Halloweenkor tök), [Q]: másik tárgy. A pályán
-  sok ugyanilyen csalitárgy áll. A kereső [E]-vel megböki a gyanús tárgyat: ha bújó volt, megvan, ha igazi, egy
+  egy tárgy mellé állnak, és [R]-rel lemásolják (hordó, láda, zsák, szénakazal, bokor, Halloweenkor tök) — olyanná
+  válnak, mint a mellettük álló igazi tárgy. A pályán sok ilyen csalitárgy áll. A kereső [E]-vel megböki a gyanús tárgyat: ha bújó volt, megvan, ha igazi, egy
   pillanatra megtorpan. A keresőknek a szerver is csak névtelen tárgyakat küld, így a böngészőből sem lehet kilesni,
   melyik a játékos. Fél percenként minden bújó megzörren. Ha lejár az idő és maradt bújó, a bújók nyernek.
 - Tervben, ebben a sorrendben: túlélőverseny (ládák, szűkülő köd, az utolsó túlélő nyer), sumo, eltűnő padló

@@ -1375,7 +1375,7 @@
     const n = party ? party.members.length : 1;
     $('playNote').textContent = !lead ? 'A csapat vezetője indítja a játékot.'
       : playMode === 'hide'
-        ? 'Bújócska: ötfőnként egy kereső, a többiek tárggyá változva bújnak el. Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel. Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
+        ? 'Bújócska: ötfőnként egy kereső, a többiek lemásolnak egy tárgyat a pályán, és olyanná válva bújnak el. Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel. Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
         : playMode === 'hunt'
         ? 'Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel (az előszobában hozzáadhatsz vagy kivehetsz). Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
         : 'Zárt játék: csak ti ' + n + '-an (a szobakóddal később is hívhattok embereket; legalább 3 fő kell). Nyílt játék: a párosító legalább 3, legfeljebb 12 főre tölti fel idegenekkel. A falu módban nincsenek botok.';
