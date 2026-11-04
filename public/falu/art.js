@@ -2172,14 +2172,22 @@
     // Fény balról-felülről: a bal és felső szélek egy árnyalattal világosabbak, a jobb és alsó szélek sötétebbek.
     const src = new Uint8ClampedArray(d);
     const tint = (i, k) => { d[i] = Math.min(255, src[i] * k); d[i + 1] = Math.min(255, src[i + 1] * k); d[i + 2] = Math.min(255, src[i + 2] * k); };
+    // Az alak vízszintes kiterjedése soronként (ebből a térhatás: a sor bal fele világosabb, a jobb fele sötétebb).
+    let minX = CH_W, maxX = -1, minY = CH_H, maxY = -1;
+    for (let y = 0; y < CH_H; y++) for (let x = 0; x < CH_W; x++) if (solid(x, y)) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+    const midX = (minX + maxX) / 2, half = Math.max(1, (maxX - minX) / 2), spanY = Math.max(1, maxY - minY);
     for (let y = 0; y < CH_H; y++) {
       for (let x = 0; x < CH_W; x++) {
         if (!solid(x, y) || src[(y * CH_W + x) * 4 + 3] < 200) continue;
         const i = (y * CH_W + x) * 4;
+        // térhatás: balról jön a fény (bal +10%, jobb −18%), és lefelé enyhén sötétedik (a lábnál −8%)
+        let k = 1 + 0.1 * Math.max(0, (midX - x) / half) - 0.18 * Math.max(0, (x - midX) / half) - 0.08 * ((y - minY) / spanY);
+        // szélek: csúcsfény a bal-felső, mély árnyék a jobb-alsó szélen
         const L = !solid(x - 1, y), R = !solid(x + 1, y), U = !solid(x, y - 1), D = !solid(x, y + 1);
-        if (R && !L) tint(i, 0.8);
-        else if (D && !U) tint(i, 0.86);
-        else if ((U || L) && !(R || D)) tint(i, 1.14);
+        if (R && !L) k *= 0.72;
+        else if (D && !U) k *= 0.8;
+        else if ((U || L) && !(R || D)) k *= 1.22;
+        tint(i, k);
       }
     }
     c.putImageData(img, 0, 0);
