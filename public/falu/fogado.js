@@ -518,6 +518,43 @@
   function nearSpot() { return SPOTS.find(s => Math.hypot(s.x - pos.x, s.y - pos.y) < 26) || null; }
   function interact() { const s = nearSpot(); if (s && !panelOpen()) s.open(); }
 
+  /* ------------------------------------------- érintőképernyő (telefon) */
+
+  const touchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || /[?&]touch=1/.test(location.search);
+  if (touchDevice) {
+    document.body.classList.add('touch');
+    $('hubTouch').hidden = false;
+    // A Játék gomb kikerül a menüsorból: középen lent, kiemelve áll (a menüsor görgethető és el van tolva).
+    $('hubHud').appendChild($('btnPlay'));
+    // Joystick: a lenyomás helyétől mért elmozdulás adja az irányt és a sebességet (mint a játékban).
+    const joy = $('joy'), knob = $('knob'), R = 48;
+    let joyId = null, jx = 0, jy = 0;
+    const moveJoy = e => {
+      if (e.pointerId !== joyId) return;
+      let dx = e.clientX - jx, dy = e.clientY - jy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+      knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      pos.joy = Math.hypot(dx, dy) > R * 0.18 ? { x: dx / R, y: dy / R } : null;
+    };
+    const endJoy = e => { if (e.pointerId !== joyId) return; joyId = null; pos.joy = null; knob.style.transform = ''; };
+    joy.addEventListener('pointerdown', e => {
+      joyId = e.pointerId; joy.setPointerCapture(e.pointerId);
+      const r = joy.getBoundingClientRect(); jx = r.left + r.width / 2; jy = r.top + r.height / 2;
+      pos.target = null; moveJoy(e); e.preventDefault();
+    });
+    joy.addEventListener('pointermove', moveJoy);
+    joy.addEventListener('pointerup', endJoy);
+    joy.addEventListener('pointercancel', endJoy);
+    $('hubE').addEventListener('pointerdown', e => { e.preventDefault(); interact(); });
+    $('btnChat').onclick = () => {
+      const open = $('hubChat').classList.toggle('open');
+      if (open) $('hubChatInput').focus(); else $('hubChatInput').blur();
+    };
+    // A böngésző ne görgessen / nagyítson a fogadó terén
+    document.addEventListener('touchmove', e => { if (!e.target.closest('.fp, #hubChat, .hh-btns, #emoteMenu')) e.preventDefault(); }, { passive: false });
+  }
+
   let sentAt = 0, sentKey = '';
   function update(time, delta) {
     if (!scene) return;
@@ -528,10 +565,13 @@
       const k = pos.keys;
       if (k.KeyA || k.ArrowLeft) dx -= 1; if (k.KeyD || k.ArrowRight) dx += 1;
       if (k.KeyW || k.ArrowUp) dy -= 1; if (k.KeyS || k.ArrowDown) dy += 1;
+      if (!dx && !dy && pos.joy) { dx = pos.joy.x; dy = pos.joy.y; }
       if ((dx || dy)) pos.target = null;
       else if (pos.target) { const tx = pos.target.x - pos.x, ty = pos.target.y - pos.y, d = Math.hypot(tx, ty); if (d < 3) pos.target = null; else { dx = tx / d; dy = ty / d; } }
     }
-    const sp = 70 * dt, n = Math.hypot(dx, dy) || 1;
+    // A joystickot kevésbé kihúzva lassabban mész (billentyűvel és koppintással teljes sebesség).
+    const analog = pos.joy && !pos.target ? Math.min(1, Math.hypot(dx, dy)) : 1;
+    const sp = 70 * dt * analog, n = Math.hypot(dx, dy) || 1;
     const nx = pos.x + dx / n * sp, ny = pos.y + dy / n * sp;
     if (!blocked(nx, pos.y)) pos.x = nx; else if (pos.target) pos.target = null;
     if (!blocked(pos.x, ny)) pos.y = ny; else if (pos.target) pos.target = null;
@@ -542,7 +582,8 @@
     if (ws && ws.readyState === 1 && key !== sentKey && time - sentAt > 90) { ws.send(JSON.stringify({ t: 'mv', x: pos.x, y: pos.y, d: pos.dir, m: pos.moving ? 1 : 0 })); sentKey = key; sentAt = time; }
     const s = nearSpot();
     $('hubHint').hidden = !s || panelOpen();
-    if (s) $('hubHint').textContent = '[E] ' + s.label;
+    if (s) $('hubHint').textContent = (touchDevice ? '' : '[E] ') + s.label;
+    if (touchDevice) $('hubE').classList.toggle('off', !s);
     // szereplők
     for (const [uid, e] of ents) {
       if (uid === myUid) { e.x = pos.x; e.y = pos.y; e.dir = pos.dir; e.moving = pos.moving; }
@@ -678,6 +719,7 @@
     if (v) send({ t: 'say', text: v });
     $('hubChatInput').value = '';
     $('hubChatInput').blur();
+    $('hubChat').classList.remove('open');
   };
 
   /* ------------------------------------------------------- bolt, ruhatár */

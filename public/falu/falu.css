@@ -765,3 +765,13 @@ body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó
 .hh-slot .cnt { position: absolute; right: 3px; bottom: 1px; font-size: .7rem; font-weight: 800; color: #fff; text-shadow: 0 1px 0 #000; }
 .hh-slot.lucky { box-shadow: 0 0 10px rgba(120, 230, 120, .45); }
 .hh-slot.shop { border-color: #c9a23a; }
+
+/* Telefon fektetve: a felső sávban csak ikonok, a fázisjelző a sáv és a jobb felső gombok közé kerül (nem csúszik rá a sávra). */
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch #emoteBtn { font-size: 0; padding: .25em .45em; }
+  body.touch #emoteBtn .ic { width: 16px; height: 16px; margin: 0; }
+  body.touch #clock {
+    left: auto; right: calc(186px + env(safe-area-inset-right)); transform: none;
+    max-width: max(140px, calc(100vw - 560px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+}

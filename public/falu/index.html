@@ -61,6 +61,7 @@
     <button id="btnEmote" title="Emote-ok (B)">🎵 Emote</button>
     <button id="btnFame" title="Dicsőségfal — a legjobbak">🏆 Dicsőség</button>
     <button id="btnParty" title="Csapat (a hirdetőtáblánál)">👥 Csapat <i id="partyCount"></i></button>
+    <button id="btnChat" class="touch-only" title="Chat">💬 Chat</button>
     <button id="btnPlay" class="primary" title="Játék (a kijáratnál)">▶ Játék</button>
     <button id="btnCode" class="ghost" title="Belépés szobakóddal">🔑 Kód</button>
     <button id="btnSound" class="ghost" title="Hang be/ki">🔊</button>
@@ -71,6 +72,11 @@
   <div id="hubQueue" hidden></div>
   <form id="hubChat" autocomplete="off"><input id="hubChatInput" maxlength="140" placeholder="Írj valamit a fogadóban… (Enter)"></form>
   <div id="hubToast" hidden></div>
+  <!-- Érintőképernyős vezérlés (telefonon): joystick és az E gomb -->
+  <div id="hubTouch" hidden>
+    <div id="joy"><div id="knob"></div></div>
+    <button id="hubE" class="tb big e off" aria-label="E">E</button>
+  </div>
 </div>
 
 <!-- Bolt + ruhatár (ugyanaz a panel, más szűrővel) -->

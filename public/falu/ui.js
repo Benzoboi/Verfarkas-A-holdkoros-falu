@@ -577,6 +577,7 @@
     $('rcClose').onclick = () => {
       $('roleCard').hidden = true;
       if (!$('rcIntro').hidden) localStorage.setItem(INTRO_KEY, '1');
+      document.dispatchEvent(new Event('rolecardclosed'));
     };
     for (const b of document.querySelectorAll('#lpPresets [data-preset]')) b.onclick = () => ctx.send({ t: 'opts', preset: b.dataset.preset });
     for (const b of document.querySelectorAll('#lpVariants [data-variant]')) b.onclick = () => ctx.send({ t: 'opts', variant: b.dataset.variant });

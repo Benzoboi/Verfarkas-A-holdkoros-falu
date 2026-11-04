@@ -270,3 +270,56 @@ button.danger { background: #8a1a14; color: #fff; border-color: #c0302a; }
   .play-modes, .play-go { grid-template-columns: 1fr; }
   #hubChat { width: 60vw; bottom: 64px; }
 }
+
+/* ======================================================== érintőképernyő (telefon, tablet)
+   Bal lent joystick, jobb lent az E gomb, középen lent a Játék. A menü csak ikonokból áll:
+   állva a jobb szélen egy oszlopban, fektetve felül egy sorban. A chat egy gombbal nyílik. */
+.touch-only { display: none; }
+body.touch .touch-only { display: inline-flex; }
+#hubHud #hubTouch { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+#hubTouch > * { pointer-events: auto; }
+#hubE { position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); }
+#hubE.off { opacity: .45; border-color: rgba(216, 178, 107, .35); }
+body.touch #joy { left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); }
+
+body.touch .hh-btns {
+  left: auto; right: calc(8px + env(safe-area-inset-right)); top: 66px; bottom: auto;
+  flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 6px;
+  max-width: none; max-height: calc(100dvh - 66px - 120px); overflow-y: auto; overflow-x: hidden; padding: 0; scrollbar-width: none;
+}
+body.touch .hh-btns::-webkit-scrollbar { display: none; }
+body.touch .hh-btns button { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; font-size: 0; justify-content: center; align-items: center; display: inline-flex; }
+body.touch .hh-btns button .ic { width: 22px; height: 22px; margin: 0; }
+body.touch .hh-btns button { position: relative; }
+body.touch .hh-btns button i { position: absolute; font-size: .7rem; margin: 22px 0 0 26px; }
+body.touch #btnLogout { font-size: 1.1rem; }
+/* A Játék gomb kiemelve, középen lent (a joystick és az E gomb között). */
+body.touch #btnPlay {
+  position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: auto; height: auto; padding: .6em 1.4em; font-size: 1.05rem; z-index: 6;
+}
+body.touch #hubChat { display: none; top: 66px; bottom: auto; left: calc(8px + env(safe-area-inset-left)); right: 64px; width: auto; z-index: 7; }
+body.touch #hubChat.open { display: block; }
+body.touch #hubHint { bottom: calc(108px + env(safe-area-inset-bottom)); max-width: 60vw; text-align: center; }
+body.touch #emoteMenu { bottom: calc(150px + env(safe-area-inset-bottom)); }
+body.touch .hh-me { top: 8px; left: calc(8px + env(safe-area-inset-left)); }
+body.touch .hh-gold { top: 8px; right: calc(8px + env(safe-area-inset-right)); }
+
+/* Fektetve: alacsony a kijelző — a menü felül, egy sorban, a névkártya és az arany között. */
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch .hh-btns {
+    top: 8px; right: auto; left: 50%; transform: translateX(-50%);
+    flex-direction: row; max-height: none; max-width: calc(100vw - 2 * 200px); overflow-x: auto; overflow-y: hidden;
+  }
+  body.touch .hh-btns button { width: 40px; height: 40px; }
+  body.touch .hh-me { padding: 3px 10px 3px 5px; }
+  body.touch .hh-me canvas { width: 24px; height: 30px; }
+  body.touch .hh-me small { display: none; }
+  body.touch .hh-gold { padding: 5px 10px; font-size: 1rem; }
+  body.touch #btnPlay { bottom: calc(18px + env(safe-area-inset-bottom)); }
+  body.touch #hubChat { top: 56px; left: 25vw; right: 25vw; }
+  body.touch #hubHint { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  body.touch #joy { width: 112px; height: 112px; bottom: calc(10px + env(safe-area-inset-bottom)); }
+  body.touch #knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  body.touch #hubE { bottom: calc(18px + env(safe-area-inset-bottom)); }
+}

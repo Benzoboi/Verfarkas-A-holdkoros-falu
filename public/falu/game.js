@@ -423,7 +423,14 @@
         S.alive = true; S.dying = 0;
         UI.onStarted();
         SND.play('toll');
-        BANNER.show('A játék elkezdődött', { emblem: 'swords', sub: S.settings && S.settings.variant === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap' });
+        {
+          // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
+          const sub = S.settings && S.settings.variant === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
+          let shown = false;
+          const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
+          document.addEventListener('rolecardclosed', show);
+          setTimeout(() => { if ($('roleCard').hidden) show(); }, 300);   // nincs szerepkártya (pl. néző)
+        }
         if (document.body.classList.contains('touch') && innerHeight > innerWidth) {
           setTimeout(() => toast('📱 Fektesd el a telefont — úgy kényelmesebb játszani!'), 3500);
         }
