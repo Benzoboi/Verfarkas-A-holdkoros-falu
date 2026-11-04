@@ -2041,12 +2041,15 @@
         else { e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; }
       }
       const visible = id === S.myId ? me.ready : e.seen;
+      // Egész képpontra kerekítve: a test, a név és a jelek mindig együtt mozdulnak
+      // (különben átlós mozgásnál külön-külön kerekednek, és a név remeg a fej fölött).
+      const ex = Math.round(e.x), ey = Math.round(e.y);
       const isWolfForm = e.flags & 1, dying = e.flags & 2, ghost = e.flags & 4, scent = e.flags & 128, asleep = e.flags & 2048;
       const disg = (e.flags & 131072) && e.prop ? e.prop : null;   // bújócska: tárggyá álcázva
       const tex = disg ? 'hp-' + disg : isWolfForm ? wolfTexture(e.fur) : (e.humanKey || 'wolf');
       if (e.sprite.texture.key !== tex) e.sprite.setTexture(tex, 0);
       const frame = disg ? 0 : e.dir * 3 + (e.moving && !dying ? WALK[Math.floor(time / 130) % 4] : 0);
-      e.sprite.setVisible(visible).setPosition(e.x, e.y).setFrame(frame).setDepth(e.y)
+      e.sprite.setVisible(visible).setPosition(ex, ey).setFrame(frame).setDepth(e.y)
         .setAngle(disg ? (e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
         .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
       // Járás közben lépésenként egy képpontnyit „ugrik”, állva lassan lélegzik.
@@ -2098,14 +2101,14 @@
       name = ICONS.strip(name);
       // Álcában a név csak neked (és halványan a bújótársaknak) látszik.
       const showLabel = visible && near && !scent && !!name;
-      e.label.setText(name).setVisible(showLabel).setAlpha(disg && id !== S.myId ? 0.55 : 1).setPosition(e.x + (icName ? 4 : 0), e.y - 19)
+      e.label.setText(name).setVisible(showLabel).setAlpha(disg && id !== S.myId ? 0.55 : 1).setPosition(ex + (icName ? 4 : 0), ey - 19)
         .setColor(id === S.myId ? '#f3d58e' : isWolfForm || (knowsWolves && (e.flags & 16)) ? '#ff8a7a' : '#ffffff');
       if (icName && !e.labelIc) e.labelIc = scene.add.image(0, 0, ICONS.texture(scene, icName)).setOrigin(1, 1).setDepth(100001).setScale(0.6);
       if (e.labelIc) {
         if (icName) e.labelIc.setTexture(ICONS.texture(scene, icName));
-        e.labelIc.setVisible(showLabel && !!icName).setPosition(e.label.x - e.label.displayWidth / 2 - 1, e.y - 19.5);
+        e.labelIc.setVisible(showLabel && !!icName).setPosition(Math.round(e.label.x - e.label.displayWidth / 2 - 1), ey - 19.5);
       }
-      e.mark.setVisible(visible && !!(e.flags & 16) && id !== S.myId).setPosition(e.x, e.y - 27);
+      e.mark.setVisible(visible && !!(e.flags & 16) && id !== S.myId).setPosition(ex, ey - 27);
       if (asleep && visible) {
         if (!e.zzz) {
           e.zzz = scene.add.text(e.x, e.y, 'z Z', { fontFamily: 'sans-serif', fontSize: '7px', fontStyle: 'bold', color: '#c9c3e8', stroke: '#0a0912', strokeThickness: 2 })
@@ -2113,7 +2116,7 @@
         }
         e.zzz.setVisible(true).setPosition(e.x + 6 + Math.sin(time / 500) * 2, e.y - 16 - (time / 60 % 6)).setAlpha(0.5 + 0.5 * Math.sin(time / 300));
       } else if (e.zzz) e.zzz.setVisible(false);
-      if (e.bubble) e.bubble.setVisible(visible && !hidden).setPosition(e.x, e.y - 29);
+      if (e.bubble) e.bubble.setVisible(visible && !hidden).setPosition(ex, ey - 29);
     }
 
     drawAim(this);
