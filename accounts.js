@@ -104,9 +104,11 @@ function create(opts) {
     return { name: p.n || '', lv: SHOP.loyaltyOf(p.g) };
   }
 
+  // A munkamenet-tokent csak hash-elve tároljuk: ha az adatbázis kiszivárogna, abból se lehessen belépni.
+  const tokenKey = token => crypto.createHash('sha256').update(String(token)).digest('hex');
   function newSession(uid) {
     const token = crypto.randomBytes(24).toString('base64url');
-    q.session.run(token, uid, now() + SESSION_DAYS * 864e5);
+    q.session.run(tokenKey(token), uid, now() + SESSION_DAYS * 864e5);
     return token;
   }
 
@@ -137,7 +139,7 @@ function create(opts) {
     return { user: profile(u), token: newSession(u.id) };
   }
 
-  function logout(token) { if (token) q.sessionDel.run(token); }
+  function logout(token) { if (token) q.sessionDel.run(tokenKey(token)); }
 
   async function passOk(u, pass) {
     const h = Buffer.from(await hash(pass, u.salt), 'hex');
@@ -164,7 +166,7 @@ function create(opts) {
 
   function fromToken(token) {
     if (!token) return null;
-    return profile(q.sessionGet.get(token, now()));
+    return profile(q.sessionGet.get(tokenKey(token), now()));
   }
 
   function byId(uid) { return profile(q.byId.get(uid)); }

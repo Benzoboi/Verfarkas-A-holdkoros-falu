@@ -17,7 +17,12 @@ const MODES = ['village', 'hunt'];
 // Aki játszani ment, annak a csapata ennyi ideig megvárja (utána a fogadó elfelejti).
 const PLAY_GRACE_MS = 45 * 60e3, LEAVE_GRACE_MS = 15000;
 
-function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants }) {
+// Üzenetkorlát egy fogadó-kapcsolaton (a mozgás 10/mp; ami ennél jóval több, az már árasztás).
+const MAX_MSG_PER_SEC = 30;
+// Játékindítás (új szoba) között legalább ennyi idő teljen el fiókonként.
+const PLAY_COOLDOWN_MS = 5000;
+
+function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, maxLobbies }) {
   // Melyik játékmódok választhatók most (a falu mód egyelőre ki van kapcsolva).
   const modes = () => (variants ? variants() : MODES);
   const users = new Map();     // uid → online jelenlét
@@ -91,6 +96,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants }) {
 
   /** Szoba a megadott játékosokkal; mindegyikük megkapja a belépőjét, és átkerül a játékba. */
   function startRoom(uids, mode, map) {
+    if (maxLobbies && lobbies.size > maxLobbies) { for (const uid of uids) toUser(uid, { t: 'toast', text: 'Túl sok aktív szoba, próbáld később.' }); return null; }
     const lobby = newLobby('falu');
     lobbies.set(lobby.code, lobby);
     lobby.settings.variant = modes().includes(mode) ? mode : 'hunt';
@@ -188,6 +194,8 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants }) {
         // Egyedül is lehet: ilyenkor egyfős „csapatként” indulsz.
         const party = p || newParty(u.uid, false);
         if (party.leader !== u.uid) { toUser(u.uid, { t: 'toast', text: 'A csapat vezetője indítja a játékot.' }); return; }
+        if (!m.match && now() - (u.lastPlay || 0) < PLAY_COOLDOWN_MS) { toUser(u.uid, { t: 'toast', text: 'Egy pillanat…' }); return; }
+        if (!m.match) u.lastPlay = now();
         const mode = modes().includes(m.mode) ? m.mode : modes().includes(party.mode) ? party.mode : 'hunt';
         party.mode = mode;
         if (m.match) {
@@ -221,7 +229,11 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants }) {
     send(ws, { t: 'party', party: partyView(partyOf(u.uid)) });
     refresh();
 
+    const rate = { n: 0, at: now() };
     ws.on('message', raw => {
+      const t = now();
+      if (t - rate.at > 1000) { rate.at = t; rate.n = 0; }
+      if (++rate.n > MAX_MSG_PER_SEC) { ws.close(1008); return; }
       let m;
       try { m = JSON.parse(raw); } catch (e) { return; }
       if (!m || typeof m !== 'object') return;

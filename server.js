@@ -10,7 +10,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const { now, rid, rnd, clamp, cleanName } = require('./util.js');
+const { now, rid, rnd } = require('./util.js');
 const accounts = require('./accounts.js');
 
 // Fiókok adatbázisa. Tesztből behúzva (require) memóriában fut, hogy ne nyúljon a valódi adatokhoz.
@@ -57,6 +57,7 @@ const REWRITE_EXT = ['.html', '.xml', '.txt', '.webmanifest'];
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LOBBY_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_LOBBIES = 500;
 
 /** @type {Map<string, object>} */
 const lobbies = new Map();
@@ -86,7 +87,6 @@ function makeLobby(modeKey) {
     players: [],
     settings: MODES[mode].defaultSettings(),
     chat: [],
-    clients: [],
     /* közös játékállapot — a részleteket a mód-modul tölti fel */
     info: {},
     steps: [],
@@ -150,105 +150,53 @@ function removePlayer(lobby, pid) {
   autoSuggest(lobby);
 }
 
-/* ------------------------------------------------------------------- SSE */
-
-function push(lobby) {
-  lobby.touched = now();
-  for (const c of lobby.clients.slice()) {
-    let payload;
-    try {
-      payload = JSON.stringify(viewFor(lobby, c.pid));
-    } catch (e) {
-      // Nezetepitesi hiba: nem nyeljuk el csendben, mert kliensek esnenek ki tole.
-      console.error('[' + lobby.code + '] nezethiba (' + lobby.mode + '/' + lobby.phase + '): ' + e.message);
-      continue;
-    }
-    // A write() egy lezárt válaszon NEM dob kivételt, hanem aszinkron 'error'
-    // eseményt vált ki — ami kezeletlenül ledöntené az egész szervert.
-    if (c.res.writableEnded || c.res.destroyed) { dropClient(lobby, c); continue; }
-    try {
-      c.res.write('data: ' + payload + '\n\n');
-    } catch (e) {
-      dropClient(lobby, c);
-    }
-  }
-}
-
-/** Lezárja egy játékos SSE-kapcsolatait — a listából ELŐBB vesszük ki, mint hogy lezárnánk. */
-function closeClientsOf(lobby, pid) {
-  for (const c of lobby.clients.filter(x => x.pid === pid)) {
-    dropClient(lobby, c);
-    try { c.res.end(); } catch (e) { /* már lezárt */ }
-  }
-}
-
-function dropClient(lobby, c) {
-  const i = lobby.clients.indexOf(c);
-  if (i >= 0) lobby.clients.splice(i, 1);
-  const p = lobby.players.find(x => x.id === c.pid);
-  if (p && !lobby.clients.some(x => x.pid === c.pid)) p.connected = false;
-}
-
-/* ---------------------------------------------------------------- nézetek */
-
-function publicPlayers(lobby) {
-  return lobby.players.map(p => ({
-    id: p.id,
-    name: p.name,
-    connected: p.connected,
-    isHost: p.id === lobby.hostId,
-    ready: !!p.ready,
-    voted: lobby.phase === 'vote' ? lobby.votes[p.id] != null : false
-  }));
-}
-
-function viewFor(lobby, pid) {
-  const me = lobby.players.find(p => p.id === pid) || null;
-  const v = {
-    code: lobby.code,
-    mode: lobby.mode,
-    modeMeta: modeOf(lobby).meta,
-    phase: lobby.phase,
-    hostId: lobby.hostId,
-    round: lobby.round,
-    you: me ? { id: me.id, name: me.name, isHost: me.id === lobby.hostId } : null,
-    players: publicPlayers(lobby),
-    settings: lobby.settings,
-    chat: lobby.chat.slice(-100),
-    serverTime: now(),
-    deadline: lobby.deadline || 0,
-    myReady: me ? !!me.ready : false,
-    readyCount: lobby.players.filter(p => p.ready).length
-  };
-
-  modeOf(lobby).view(lobby, pid, v);
-  return v;
-}
-
-
 /* -------------------------------------------------------------- időzítő */
 
+// Az üresen álló szobák 6 óra után törlődnek (a játék léptetését a mód maga végzi).
 setInterval(() => {
   const t = now();
   for (const [code, lobby] of lobbies) {
-    if (t - lobby.touched > LOBBY_TTL_MS && !lobby.clients.length) { lobbies.delete(code); continue; }
-    const changed = lobby.phase !== 'lobby' && modeOf(lobby).tick(lobby, t);
-
-    if (changed) push(lobby);
-    else if (lobby.clients.length && t - (lobby.lastPing || 0) > 15000) {
-      lobby.lastPing = t;
-      for (const c of lobby.clients.slice()) {
-        if (c.res.writableEnded || c.res.destroyed) { dropClient(lobby, c); continue; }
-        try { c.res.write('data: {"ping":1}\n\n'); } catch (e) { dropClient(lobby, c); }
-      }
-    }
+    const live = lobby.g && lobby.g.sockets && lobby.g.sockets.length;
+    if (t - lobby.touched > LOBBY_TTL_MS && !live) lobbies.delete(code);
   }
-}, 400).unref();   // ne tartsa életben a folyamatot, ha csak modulként húzzák be
+}, 60000).unref();   // ne tartsa életben a folyamatot, ha csak modulként húzzák be
+
+/* ------------------------------------------------------------- biztonság */
+
+const SECURE_COOKIE = /^https:/.test(PUBLIC_URL);
+/** Minden válaszra: ne lehessen keretbe tenni (clickjacking), ne találgassa a típust, ne szivárogjon a cím. */
+function secHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  // https-en a böngésző fél évig csak https-en jön vissza (élesben a tanúsítványt az NPM megújítja).
+  if (SECURE_COOKIE) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+}
+/**
+ * Tartalombiztonsági szabály a HTML-oldalakra: szkript csak a saját szerverről (beágyazott és idegen nem),
+ * kapcsolat csak a saját szerverre. Ha valaki mégis HTML-t csempészne egy névbe vagy üzenetbe, az se fusson le.
+ */
+function csp(req) {
+  const host = String(req.headers.host || '').replace(/[^a-zA-Z0-9.:\[\]-]/g, '');
+  return ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'" + (host ? ' wss://' + host + ' ws://' + host : ''),
+    "worker-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+}
+/**
+ * Más oldalról érkező kérés? A böngésző minden POST-hoz és WebSockethez elküldi az Origin fejlécet;
+ * ha az nem a mi címünk, elutasítjuk (CSRF és idegen oldalról nyitott WebSocket ellen).
+ */
+function foreignOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return false;   // nem böngésző (pl. curl), vagy régi böngésző azonos oldalról
+  try { return new URL(origin).host !== String(req.headers.host || ''); } catch (e) { return true; }
+}
 
 /* ------------------------------------------------------------------- API */
 
 function sendJson(res, code, obj) {
   const b = Buffer.from(JSON.stringify(obj));
+  secHeaders(res);
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': b.length,
@@ -277,7 +225,6 @@ function auth(body) {
 
 /* --------------------------------------------------------------- fiókok */
 
-const SECURE_COOKIE = /^https:/.test(PUBLIC_URL);
 // https-en (pl. Cloudflare alagút mögött) a süti Secure; a helyi hálón (http) enélkül is be lehet lépni.
 const viaHttps = req => SECURE_COOKIE || String((req && req.headers['x-forwarded-proto']) || '').split(',')[0].trim() === 'https';
 function setSession(res, token, req) {
@@ -323,6 +270,16 @@ function limited(key) {
   rates.set(key, r);
   if (rates.size > 5000) for (const [k, v] of rates) if (t - v.at > RATE_MS) rates.delete(k);
   return r.n > RATE_N;
+}
+// Szobanyitás: fiókonként 10 percenként legfeljebb ennyi (különben valaki a 500-as plafonig tölthetné a szervert).
+const ROOMS_PER_10MIN = 10;
+const roomMade = new Map();
+function roomLimited(uid) {
+  const t = now(), list = (roomMade.get(uid) || []).filter(x => t - x < 600e3);
+  roomMade.set(uid, list);
+  if (list.length >= ROOMS_PER_10MIN) return true;
+  list.push(t);
+  return false;
 }
 // Regisztráció: IP-nként óránként legfeljebb REG_PER_HOUR új fiók (a tesztekben nincs korlát).
 const REG_PER_HOUR = Number(process.env.REG_PER_HOUR) || (require.main === module ? 6 : Infinity);
@@ -402,158 +359,60 @@ function handleApi(pathname, body, res, req) {
   const user = req ? userOf(req) : null;
 
   if (pathname === '/api/create') {
-    const falu = body.mode === 'falu';
-    if (falu && !user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
-    const name = falu ? user.name : cleanName(body.name);
-    if (!name) return sendJson(res, 400, { error: 'Adj meg egy nevet!' });
-    if (lobbies.size > 500) return sendJson(res, 503, { error: 'Túl sok aktív szoba, próbáld később.' });
-    const lobby = newLobby(body.mode);
+    if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    if (roomLimited(user.id)) return sendJson(res, 429, { error: 'Túl sok új szoba. Várj pár percet!' });
+    if (lobbies.size > MAX_LOBBIES) return sendJson(res, 503, { error: 'Túl sok aktív szoba, próbáld később.' });
+    const lobby = newLobby(DEFAULT_MODE);
     lobbies.set(lobby.code, lobby);
-    const p = addPlayer(lobby, name, falu ? user.id : null);
+    const p = addPlayer(lobby, user.name, user.id);
     return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token });
   }
 
   if (pathname === '/api/join') {
     const code = String(body.code || '').toUpperCase().trim();
+    if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    if (limited('u' + user.id)) return sendJson(res, 429, { error: 'Lassabban! Túl sok kérés.' });
     const lobby = lobbies.get(code);
     if (!lobby) return sendJson(res, 404, { error: 'Nincs ilyen szobakód.' });
-    const falu = lobby.mode === 'falu';
-    if (falu && !user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
     // Fiókkal ugyanaz a játékos marad, ha újra belép (másik eszközről is).
-    if (falu) {
-      const again = lobby.players.find(x => x.uid === user.id);
-      if (again) return sendJson(res, 200, { code: lobby.code, pid: again.id, token: again.token });
-    }
-    const name = falu ? user.name : cleanName(body.name);
-    if (!name) return sendJson(res, 400, { error: 'Adj meg egy nevet!' });
+    const again = lobby.players.find(x => x.uid === user.id);
+    if (again) return sendJson(res, 200, { code: lobby.code, pid: again.id, token: again.token });
+    const name = user.name;
     const max = modeOf(lobby).meta.maxPlayers;
     // Futó játékba csak ott lehet belépni, ahol a mód engedi a nézőket (a következő körtől játszanak).
     const spectator = lobby.phase !== 'lobby';
     if (spectator && !modeOf(lobby).meta.spectators) return sendJson(res, 409, { error: 'Ebben a szobában már folyik a játék.' });
     if (lobby.players.length >= max + (spectator ? 6 : 0)) return sendJson(res, 409, { error: 'A szoba megtelt (max. ' + max + ' játékos).' });
-    const p = addPlayer(lobby, name, falu ? user.id : null);
-    if (spectator) {
-      p.spectator = true;
-      lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' nézőként csatlakozott.', at: now() });
-      return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token, spectator: true });
-    }
-    lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' csatlakozott.', at: now() });
-    push(lobby);
-    return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token });
+    const p = addPlayer(lobby, name, user.id);
+    if (spectator) p.spectator = true;
+    return sendJson(res, 200, { code: lobby.code, pid: p.id, token: p.token, spectator: spectator || undefined });
   }
 
+  // A játék minden más lépése a WebSocketen megy; ide csak a Kilépés gomb jön.
   if (pathname === '/api/action') {
     const a = auth(body);
     if (!a) return sendJson(res, 401, { error: 'Lejárt vagy érvénytelen munkamenet.' });
-    const err = handleAction(a.lobby, a.p, String(body.type || ''), body.payload || {});
-    push(a.lobby);
-    if (err) return sendJson(res, 400, { error: err });
+    if (body.type !== 'leave') return sendJson(res, 400, { error: 'Ismeretlen művelet.' });
+    leaveLobby(a.lobby, a.p);
     return sendJson(res, 200, { ok: true });
   }
 
   return sendJson(res, 404, { error: 'Ismeretlen végpont.' });
 }
 
-function handleAction(lobby, p, type, payload) {
-  const isHost = p.id === lobby.hostId;
-  const mode = modeOf(lobby);
+/**
+ * Kilépés: az előszobában kikerülsz a szobából. Futó játékból nem vesszük ki a játékost (a kilépése
+ * megváltoztatná a győzelmi számítást) — a szerepe játékban marad, és bármikor visszatérhet.
+ */
+function leaveLobby(lobby, p) {
   lobby.touched = now();
-
-  switch (type) {
-    case 'suggestRoles': {
-      if (!isHost) return 'Csak a szobagazda állíthatja be a szerepeket.';
-      if (lobby.phase !== 'lobby') return 'Játék közben nem módosítható.';
-      lobby.settings.selected = mode.suggest(lobby);
-      lobby.settings.custom = false;
-      return null;
-    }
-
-    case 'setMode': {
-      if (!isHost) return 'Csak a szobagazda válthat játékmódot.';
-      if (lobby.phase !== 'lobby') return 'Játék közben nem váltható a mód.';
-      if (!MODES[payload.mode]) return 'Ismeretlen játékmód.';
-      if (payload.mode !== lobby.mode) {
-        lobby.mode = payload.mode;
-        lobby.settings = MODES[lobby.mode].defaultSettings();
-        MODES[lobby.mode].reset(lobby);
-        autoSuggest(lobby);
-        lobby.chat.push({ id: rid(4), sys: true, text: 'Játékmód: ' + MODES[lobby.mode].meta.name, at: now() });
-      }
-      return null;
-    }
-
-
-    case 'kick': {
-      if (!isHost) return 'Csak a szobagazda dobhat ki játékost.';
-      if (lobby.phase !== 'lobby') return 'Játék közben nem lehet kidobni senkit.';
-      if (payload.pid === lobby.hostId) return 'Magadat nem dobhatod ki.';
-      const victim = lobby.players.find(x => x.id === payload.pid);
-      if (victim) {
-        lobby.chat.push({ id: rid(4), sys: true, text: victim.name + ' kikerült a szobából.', at: now() });
-        closeClientsOf(lobby, victim.id);
-        removePlayer(lobby, victim.id);
-      }
-      return null;
-    }
-
-    case 'rename': {
-      if (lobby.phase !== 'lobby') return 'Játék közben nem módosítható a név.';
-      const n = cleanName(payload.name);
-      if (!n) return 'Adj meg egy nevet!';
-      const old = p.name;
-      p.name = uniqueName(lobby, n);
-      if (old !== p.name) lobby.chat.push({ id: rid(4), sys: true, text: old + ' új neve: ' + p.name, at: now() });
-      return null;
-    }
-
-
-
-
-
-
-    case 'chat': {
-      if (!mode.chatAllowed(lobby, p)) return 'Most nem szólhatsz hozzá.';
-      const text = String(payload.text || '').trim().slice(0, 300);
-      if (!text) return null;
-      lobby.chat.push({ id: rid(4), from: p.name, pid: p.id, text, at: now() });
-      if (lobby.chat.length > 300) lobby.chat.splice(0, lobby.chat.length - 300);
-      return null;
-    }
-
-    case 'restart': {
-      if (!isHost) return 'Csak a szobagazda indíthat új kört.';
-      mode.reset(lobby);
-      autoSuggest(lobby);
-      lobby.chat.push({ id: rid(4), sys: true, text: '🔄 Új kör — a szobagazda újraosztja a lapokat.', at: now() });
-      return null;
-    }
-
-    case 'leave': {
-      // Futó játékból nem vesszük ki a játékost: a kilépése megváltoztatná a
-      // győzelmi számítást (egy távozó farkassal a falu azonnal nyerne). Csak
-      // bontjuk a kapcsolatát — a lépései időkorlát után kimaradnak, és bármikor
-      // visszatérhet. Kivenni csak az előszobában lehet.
-      closeClientsOf(lobby, p.id);
-      if (lobby.phase === 'lobby') {
-        lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' elhagyta a szobát.', at: now() });
-        removePlayer(lobby, p.id);
-      } else {
-        p.connected = false;
-        lobby.chat.push({ id: rid(4), sys: true, text: p.name + ' lelépett — a szerepe játékban marad.', at: now() });
-      }
-      return null;
-    }
-
-    default: {
-      const r = mode.action(lobby, p, type, payload, isHost);
-      return r === undefined ? 'Ismeretlen művelet.' : r;
-    }
-  }
+  if (lobby.phase === 'lobby') removePlayer(lobby, p.id);
+  else p.connected = false;
 }
 
 /* ---------------------------------------------------------------- statikus */
 
-function serveStatic(pathname, res) {
+function serveStatic(pathname, res, req) {
   let rel;
   // Egy hibás %-kódolás (pl. /%E0%A4%A) kivételt dob — kezeletlenül az egész szervert ledöntené.
   try { rel = decodeURIComponent(pathname); } catch (e) { res.writeHead(400).end('Hibás cím'); return; }
@@ -576,10 +435,11 @@ function serveStatic(pathname, res) {
     if (PUBLIC_URL && REWRITE_EXT.includes(ext)) {
       buf = Buffer.from(buf.toString('utf8').split(PLACEHOLDER_URL).join(PUBLIC_URL), 'utf8');
     }
+    secHeaders(res);
+    if (ext === '.html') res.setHeader('Content-Security-Policy', csp(req));
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
+      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache'
     });
     res.end(buf);
   });
@@ -604,6 +464,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/top' || url.pathname === '/api/profile') {
     const user = userOf(req);
     if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+    if (limited('u' + user.id)) return sendJson(res, 429, { error: 'Lassabban! Túl sok kérés.' });
     if (url.pathname === '/api/top') {
       const list = ACC.leaderboard(url.searchParams.get('cat') || 'level', 10);
       return list ? sendJson(res, 200, { list }) : sendJson(res, 400, { error: 'Nincs ilyen kategória.' });
@@ -616,48 +477,18 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, { modes: Object.keys(MODES).map(k => MODES[k].meta) });
   }
 
-  if (url.pathname === '/api/events') {
-    const code = String(url.searchParams.get('code') || '').toUpperCase();
-    const pid = url.searchParams.get('pid');
-    const token = url.searchParams.get('token');
-    const a = auth({ code, pid, token });
-    if (!a) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('unauthorized'); return; }
-    const { lobby, p } = a;
-
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no'
-    });
-    res.write('retry: 2000\n\n');
-
-    const client = { pid: p.id, res };
-    // Egy megszakadt kapcsolat hibája sosem dönthet le mindenki más játékát.
-    res.on('error', () => dropClient(lobby, client));
-    req.on('error', () => dropClient(lobby, client));
-    lobby.clients.push(client);
-    p.connected = true;
-    p.lastSeen = now();
-    push(lobby);
-
-    req.on('close', () => {
-      dropClient(lobby, client);
-      push(lobby);
-    });
-    return;
-  }
-
   if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+    if (foreignOrigin(req)) return sendJson(res, 403, { error: 'Idegen oldalról érkező kérés.' });
     return readBody(req, body => handleApi(url.pathname, body, res, req));
   }
   if (req.method !== 'GET') { res.writeHead(405).end(); return; }
-  return serveStatic(url.pathname, res);
+  return serveStatic(url.pathname, res, req);
 });
 
 /* Valós idejű csatorna a 2D falu módhoz. Ugyanazzal a szobakód + token
    párossal azonosít, mint az SSE. */
-require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
+require('./ws-lite.js').attach(server, '/ws', (ws, url, req) => {
+  if (foreignOrigin(req)) { ws.close(4003); return; }
   const a = auth({
     code: url.searchParams.get('code'),
     pid: url.searchParams.get('pid'),
@@ -668,15 +499,16 @@ require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
 });
 
 /* A Holdkóros Fogadó (a belépés utáni közös tér): jelenlét, csapatok, párosítás. A sütiből azonosít. */
-const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies, addBot: lobby => MODES.falu.addBot(lobby), variants: () => MODES.falu.variants() });
+const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies, maxLobbies: MAX_LOBBIES, addBot: lobby => MODES.falu.addBot(lobby), variants: () => MODES.falu.variants() });
 require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
+  if (foreignOrigin(req)) { ws.close(4003); return; }
   const user = userOf(req);
   if (!user) { ws.close(4001); return; }
   HUB.connect(ws, req, user);
 });
 
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
-module.exports = { lobbies, MODES, viewFor, makeLobby: newLobby, addPlayer, handleAction, handleApi, ACC, HUB };
+module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB };
 
 if (require.main !== module) return;
 
