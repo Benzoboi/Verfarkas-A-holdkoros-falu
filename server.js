@@ -17,12 +17,12 @@ const accounts = require('./accounts.js');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ACC = accounts.create({ file: process.env.DB_FILE || (require.main === module ? path.join(DATA_DIR, 'verfarkas.db') : ':memory:') });
 
-/* Játékmódok. Mindegyik ugyanazt a felületet adja: defaultSettings/suggest/tick/view/action/reset. */
+/* Játékmódok. Mindegyik ugyanazt a felületet adja: defaultSettings/suggest/tick/view/action/reset.
+   A régi, kártyás (klasszikus) változat kikerült: már csak a 2D falu van. */
 const MODES = {
-  classic: require('./game-classic.js'),
   falu: require('./game-falu.js')
 };
-const DEFAULT_MODE = 'classic';
+const DEFAULT_MODE = 'falu';
 const modeOf = lobby => MODES[lobby.mode] || MODES[DEFAULT_MODE];
 // A 2D falu ebből fizeti a jutalmakat és ebből tudja, mit vehet fel valaki.
 if (MODES.falu.useAccounts) MODES.falu.useAccounts(ACC);
@@ -593,6 +593,8 @@ const server = http.createServer((req, res) => {
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400).end(); return; }
 
   if (url.pathname === '/api/whoami') return sendJson(res, 200, { app: 'verfarkas', instance: INSTANCE });
+  // A főoldal maga a 2D falu (a régi kártyás változat kikerült).
+  if (url.pathname === '/' || url.pathname === '/index.html') { res.writeHead(302, { Location: '/falu/' + url.search }).end(); return; }
   if (url.pathname === '/api/me') {
     const user = userOf(req);
     return user ? sendJson(res, 200, { user }) : sendJson(res, 401, { error: 'Nem vagy bejelentkezve.' });
@@ -688,7 +690,8 @@ process.on('unhandledRejection', e => console.error('[hiba] ' + new Date().toISO
 const persist = require('./persist.js').create({
   file: process.env.DATA_FILE || path.join(DATA_DIR, 'szobak.json'),
   lobbies,
-  modeOf,
+  // Ami már nem létező módban (pl. a régi kártyás játékban) mentődött, az nem töltődik vissza.
+  modeOf: lobby => MODES[lobby.mode] || null,
   log: m => console.log('  ' + m)
 });
 const restored = persist.load();

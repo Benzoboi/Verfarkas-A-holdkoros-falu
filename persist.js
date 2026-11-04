@@ -82,7 +82,8 @@ function create({ file, lobbies, modeOf, log }) {
       if (lobby.deadline) lobby.deadline += delta;
       if (Array.isArray(lobby.steps)) for (const st of lobby.steps) if (st && st.startedAt) st.startedAt += delta;
       const mode = modeOf(lobby);
-      if (mode && mode.restore) mode.restore(lobby, delta);
+      if (!mode) continue;
+      if (mode.restore) mode.restore(lobby, delta);
       lobbies.set(lobby.code, lobby);
       n++;
     }
