@@ -210,6 +210,23 @@
     }
 
     const EFFECTS = {
+      // Bújócska: megbökés (por), megtalálás (szikrák), álcázás (füstpamacs), kukucs (zörgés a közelben)
+      poke(m) {
+        spray(6, m.x, m.y - 6, { key: 'puff', color: [0x9a8a78, 0xb8a888], speed: [4, 10], grow: 1.6, scale: 0.3, life: 500, alpha: 0.6 });
+        return ['thud'];
+      },
+      caught(m) {
+        spray(16, m.x, m.y - 8, { color: [0xffe08a, 0xffffff, 0xf2c94c], speed: [8, 22], life: 800, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['chime'];
+      },
+      disguise(m) {
+        spray(10, m.x, m.y - 6, { key: 'puff', color: [0xc9c2d8, 0x9a94aa], speed: [4, 12], grow: 2, scale: 0.45, life: 700, alpha: 0.8 });
+        return ['smoke'];
+      },
+      rustle(m) {
+        spray(6, m.x, m.y - 8, { color: [0x5aa85e, 0x8a5a2e, 0xd9b44a], speed: [4, 12], gravity: 6, life: 650 });
+        return ['rustle'];
+      },
       attack(m, mine, c) {
         if (m.kfx && !mine) later(m.v != null ? 160 : 0, () => { for (const s of killFx(m.kfx, m.x, m.y)) SND.play(s, { dx: m.x - c.listener.x, dy: m.y - c.listener.y, muffled: m.area !== c.listener.area }); });
         if (m.v != null) { killAnim(m, mine, c); return []; }

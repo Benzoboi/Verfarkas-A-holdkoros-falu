@@ -53,6 +53,8 @@
   <div id="clock"></div>
   <div id="toast" hidden></div>
   <div id="status" hidden></div>
+  <!-- Bújócska: a kereső az elbújás alatt csukott szemmel számol -->
+  <div id="blindBox" hidden><div><b>Csukd be a szemed, és számolj!</b><span id="blindSec">30</span><small>A többiek most bújnak el…</small></div></div>
 
   <!-- Előszoba -->
   <button id="lobbyToggle" class="lobby-toggle" hidden></button>
@@ -68,9 +70,14 @@
     <div class="lp-presets lp-variants" id="lpVariants">
       <button data-variant="village" class="lp-preset"><b>🐺 Vérfarkas falu</b><small>Szerepek, nappal és éjszaka, szavazás, bíróság.</small></button>
       <button data-variant="hunt" class="lp-preset"><b>🎯 Vadászat</b><small>Gyors kör: 1 farkas, 1 puskás vadász, aranygyűjtés.</small></button>
+      <button data-variant="hide" class="lp-preset"><b>🙈 Bújócska</b><small>Minijáték: változz tárggyá, és ne találjanak meg!</small></button>
     </div>
     <div class="hunt-only">
-      <p class="muted small">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
+      <p class="muted small hide-text">A kereső az elején 30 másodpercig csukott szemmel számol, közben a többiek elbújnak. A bújók tárggyá változhatnak
+        ([R]; [Q]: másik tárgy) — hordóvá, ládává, zsákká, szénakazallá, bokorrá —, pont olyanná, mint a pályán szétszórt igazi tárgyak.
+        A kereső [E]-vel megböki a gyanús tárgyat: ha bújó volt, megvan; ha igazi, egy pillanatra megtorpan. Fél percenként minden bújó megzörren.
+        Ha lejár az idő, és maradt még bújó, a bújók nyernek. Ötfőnként egy kereső. (Legalább 2 játékos.)</p>
+      <p class="muted small hunt-text">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
         A vadásznál egylövetű puska van (egérrel céloz, kattintásra lő): ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
         A falusiak közben aranyat 🪙 gyűjtenek. A kör közepén besötétedik: kell a lámpás, és jöhet telihold, köd vagy vihar. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
       <div class="opts"><label>Kör hossza (mp) <input id="optHunt" type="number" min="60" max="900"></label></div>

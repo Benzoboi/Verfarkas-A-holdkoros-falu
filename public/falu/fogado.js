@@ -1173,7 +1173,7 @@
     ['games', 'Játékok', 'dice'], ['wins', 'Győzelmek', 'trophy'], ['rate', 'Győzelmi arány', 'scales'],
     ['wolfWins', 'Farkasként nyert', 'wolf'], ['kills', 'Áldozatok farkasként', 'skull'], ['wolfShots', 'Lelőtt vérfarkasok', 'gun'],
     ['survived', 'Túlélt körök', 'shield'], ['coins', 'Felszedett érmék', 'coin'], ['bestStreak', 'Leghosszabb győzelmi sorozat', 'fire'],
-    ['huntGames', 'Vadászat körök', 'target'], ['villageGames', 'Falu körök', 'house']
+    ['huntGames', 'Vadászat körök', 'target'], ['hideGames', 'Bújócska körök', 'zip'], ['villageGames', 'Falu körök', 'house']
   ];
   const statOf = (p, k) => k === 'rate' ? (p.games ? Math.round((p.stats.wins | 0) / p.games * 100) + '%' : '—') : (p.stats[k] | 0);
 
@@ -1325,7 +1325,7 @@
     op.innerHTML = '';
     for (const p of partiesOpen) {
       if (party && p.id === party.id) continue;
-      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
+      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : p.mode === 'hide' ? '🙈 Bújócska' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
       const b = el('button', 'mini primary', 'Csatlakozom');
       b.onclick = () => send({ t: 'party', op: 'join', party: p.id });
       row.appendChild(b); op.appendChild(row);
@@ -1364,9 +1364,9 @@
     const sel = $('playMap'), cur = sel.value;
     sel.innerHTML = '<option value="">🎲 Véletlen pálya</option>';
     for (const k of F.MAP_KEYS) {
-      if (playMode !== 'hunt' && F.huntOnly(k)) continue;
+      if (playMode === 'village' && F.huntOnly(k)) continue;
       const m = F.MAPS[k];
-      sel.appendChild(el('option', null, m.emoji + ' ' + esc(m.name) + (playMode === 'hunt' && (F.hasHunt(k) || F.huntOnly(k)) ? ' — vadászpálya' : '')));
+      sel.appendChild(el('option', null, m.emoji + ' ' + esc(m.name) + (playMode !== 'village' && (F.hasHunt(k) || F.huntOnly(k)) ? ' — vadászpálya' : '')));
       sel.lastChild.value = k;
     }
     if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
@@ -1374,7 +1374,9 @@
     $('goClosed').disabled = !lead; $('goOpen').disabled = !lead;
     const n = party ? party.members.length : 1;
     $('playNote').textContent = !lead ? 'A csapat vezetője indítja a játékot.'
-      : playMode === 'hunt'
+      : playMode === 'hide'
+        ? 'Bújócska: ötfőnként egy kereső, a többiek tárggyá változva bújnak el. Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel. Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
+        : playMode === 'hunt'
         ? 'Zárt játék: csak ti ' + n + '-an — ha 3-nál kevesebben vagytok, botok töltik fel (az előszobában hozzáadhatsz vagy kivehetsz). Nyílt játék: a párosító idegenekkel tölti fel; ha 30 mp alatt sincs meg a 3 fő, botokkal indul.'
         : 'Zárt játék: csak ti ' + n + '-an (a szobakóddal később is hívhattok embereket; legalább 3 fő kell). Nyílt játék: a párosító legalább 3, legfeljebb 12 főre tölti fel idegenekkel. A falu módban nincsenek botok.';
   }

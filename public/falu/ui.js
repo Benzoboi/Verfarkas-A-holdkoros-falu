@@ -72,7 +72,7 @@
       }
       $('lpCount').textContent = n + ' játékos';
       // Botok (csak vadászatban): ha kevesen vagytok, gép irányította falusiak és farkas.
-      if (host && m.settings.variant === 'hunt') {
+      if (host && (m.settings.variant || 'village') !== 'village') {   // botok a vadászatban és a minijátékokban
         const tools = el('div', 'lp-bots');
         const add = el('button', 'mini', '+ Bot');
         add.title = 'Gép irányította játékos hozzáadása';
@@ -95,7 +95,7 @@
           maps.appendChild(b);
         }
       }
-      const hunting = m.settings.variant === 'hunt';
+      const hunting = (m.settings.variant || 'village') !== 'village';   // vadászpályák: vadászat és minijátékok
       for (const b of maps.children) {
         // A csak vadászatra való pályák falu módban nem látszanak; vadászatkor a saját vadászpályás térképek jelölést kapnak.
         b.hidden = !hunting && F.huntOnly(b.dataset.key);
@@ -167,8 +167,9 @@
       $('optNightTasks').checked = st.nightTasks !== false; $('optNightTasks').disabled = !host;
       $('optTrial').checked = st.trial !== false; $('optTrial').disabled = !host;
       // Játék: vérfarkas falu vagy Vadászat — a Vadászatnál a falu-beállítások eltűnnek.
-      const hunt = st.variant === 'hunt';
+      const hunt = (st.variant || 'village') !== 'village';
       $('lobbyPanel').classList.toggle('hunt', hunt);
+      $('lobbyPanel').classList.toggle('hide', st.variant === 'hide');
       document.body.classList.toggle('hunt-mode', hunt);   // vadászatkor nincs végrendelet, más a billentyű-súgó
       // Csak a szerver által engedett játékmódok látszanak (most csak a Vadászat — akkor a választó el is tűnik).
       const variants = m.variants || ['village', 'hunt'];
@@ -557,7 +558,7 @@
       c.style.setProperty('--rc', def.color);
       $('rcEmoji').textContent = def.emoji;
       $('rcName').textContent = def.name;
-      $('rcTeam').textContent = def.team === 'wolf' ? 'A farkasok oldalán állsz' : def.team === 'tanner' ? 'Egyedül játszol' : 'A falu oldalán állsz';
+      $('rcTeam').textContent = def.teamText || (def.team === 'wolf' ? 'A farkasok oldalán állsz' : def.team === 'tanner' ? 'Egyedül játszol' : 'A falu oldalán állsz');
       const alt = S.settings && S.settings.variant === 'hunt' && FR.HUNT_HOW[r.role];
       $('rcShort').textContent = alt ? alt.short : def.short;
       $('rcHow').textContent = alt ? alt.how : def.how;
@@ -569,7 +570,7 @@
       if (r.lover) extra.push('💘 Szerelmed: <b>' + esc(r.lover.name) + '</b>');
       if (r.witch) extra.push('Életmentő ital: ' + (r.witch.heal ? 'megvan' : 'elfogyott') + ' · Méreg: ' + (r.witch.poison ? 'megvan' : 'elfogyott'));
       $('rcExtra').innerHTML = extra.join('<br>');
-      const intro = !localStorage.getItem(INTRO_KEY) && !(S.settings && S.settings.variant === 'hunt');
+      const intro = !localStorage.getItem(INTRO_KEY) && !(S.settings && (S.settings.variant || 'village') !== 'village');
       $('rcIntro').hidden = !intro;
       if (intro) $('rcIntro').innerHTML = introHtml();
       c.hidden = false;
@@ -674,6 +675,10 @@
       if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
       if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
       if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
+      if (c.phase === 'hide' || c.phase === 'seek') {
+        const h = S.hide ? ' · ' + S.hide.left + '/' + S.hide.total + ' bújó' : '';
+        return '🙈 Bújócska · ' + (c.phase === 'hide' ? 'elbújás: ' + mmss : mmss + ' van hátra') + h;
+      }
       if (c.phase === 'judge') return '⚖️ Ítélet: bűnös vagy ártatlan? · ' + mmss;
       return '🌙 ' + S.day + '. éjszaka · ' + mmss + ' múlva hajnalodik' + ev;
     }
@@ -756,7 +761,7 @@
         renderLobby();
         $('abortBtn').hidden = !(isHost() && m.phase !== 'lobby');
         // Vadászatkor nincs napló, végrendelet, evés-ivás (a jelölés oldalfrissítés után is beáll).
-        const hunt = !!(m.settings && m.settings.variant === 'hunt');
+        const hunt = !!(m.settings && (m.settings.variant || 'village') !== 'village');   // vadászat, minijátékok
         document.body.classList.toggle('hunt-mode', hunt);
         $('journalBtn').hidden = m.phase === 'lobby' || hunt;
         if (m.phase === 'lobby' || hunt) $('journal').hidden = true;
@@ -810,11 +815,15 @@
         }
       },
       onDying(until) { $('dyingBox').hidden = !until; },
-      onDead() {
+      onDead(text) {
         $('dyingBox').hidden = true;
         $('needs').hidden = true;
         $('sleepBox').hidden = true;
-        $('deadBanner').hidden = false;
+        // Saját szöveg (pl. bújócskában: „Megtaláltak!”); az eredetit megjegyezzük, hogy legközelebb visszaálljon.
+        const db = $('deadBanner');
+        if (db.dataset.orig == null) db.dataset.orig = db.innerHTML;
+        if (text) db.textContent = text; else db.innerHTML = db.dataset.orig;
+        db.hidden = false;
         renderChip();
         setTimeout(() => { $('deadBanner').hidden = true; }, 9000);
       },

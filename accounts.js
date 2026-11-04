@@ -276,7 +276,7 @@ function create(opts) {
     if (sum.wolf) { inc('wolfGames', 1); if (sum.won) inc('wolfWins', 1); }
     if (sum.alive) inc('survived', 1); else inc('deaths', 1);
     inc('kills', sum.kills); inc('wolfShots', sum.wolfShot ? 1 : 0); inc('coins', sum.coins);
-    inc(sum.mode === 'hunt' ? 'huntGames' : 'villageGames', 1);
+    inc(!sum.mode || sum.mode === 'village' ? 'villageGames' : sum.mode + 'Games', 1);   // huntGames, hideGames…
     st.streak = sum.won ? (st.streak | 0) + 1 : 0;
     st.bestStreak = Math.max(st.bestStreak | 0, st.streak);
     // Napi első győzelem (magyar idő szerint)

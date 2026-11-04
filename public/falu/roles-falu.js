@@ -108,6 +108,23 @@
            'Célozz az egérrel, és kattints (vagy [E]); telefonon koppints oda, ahova lősz. Egylövetű: minden lövés után 2,5 mp az újratöltés. ' +
            'Ha a farkast találod, a falu nyer. De ha ártatlant lősz le, a lelkifurdalás téged is elvisz — és a puska a földre esik. Éjjel [F]: lámpás.'
     },
+    // Bújócska (minijáték)
+    seeker: {
+      name: 'Kereső', emoji: '🔦', team: 'seek', teamText: 'A keresők csapatában vagy', color: '#e3bd6e', hunt: true,
+      short: 'Találd meg mindet, mielőtt lejár az idő!',
+      how: 'Az elején 30 másodpercig csukott szemmel számolsz, közben a többiek elbújnak. Utána keresd őket! ' +
+           'A bújók hordóvá, ládává, szénakazallá, bokorrá változhatnak — ugyanolyanok, mint a pályán álló igazi tárgyak. ' +
+           '[E]: megbökni a tárgyat (vagy elkapni, akit álca nélkül látsz). Ha csak egy igazi hordó volt, egy pillanatra megtorpansz. ' +
+           'Fél percenként minden bújó megzörren — fülelj! Éjjel [F]: lámpás.'
+    },
+    hider: {
+      name: 'Bújó', emoji: '🙈', team: 'hide', teamText: 'A bújók csapatában vagy', color: '#7fbf8e', hunt: true,
+      short: 'Bújj el, és bírd ki, amíg lejár az idő!',
+      how: 'Az elején 30 másodperced van elbújni, amíg a kereső számol. [R]: tárggyá változol (hordó, láda, szénakazal, bokor…), [Q]: másik tárgy. ' +
+           'Álcában lassabban mozogsz, és nem beszélhetsz — állj be a többi tárgy közé, és ne mozdulj! ' +
+           'Fél percenként mindenki megzörren, aki bujkál. Ha a kereső megbök, megvagy — onnantól szellemként nézheted a többieket. ' +
+           'Ha lejár az idő, és legalább egy bújó megmaradt, a bújók nyernek.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',

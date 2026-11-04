@@ -2922,6 +2922,52 @@
   }
 
   /** Apró díszek a házakra: kémény, virágláda, koszorú, pókháló. */
+  /**
+   * Bújócska: a tárgyak, amikké a bújók változhatnak — és amikből a csalitárgyak állnak. A játékos alakjával
+   * egyező méretű (16×20) vásznak, a talppont ugyanott (19. sor), hogy pontosan a helyére kerüljenek.
+   */
+  function hideProps() {
+    const make = fn => { const c = document.createElement('canvas'); c.width = CH_W; c.height = CH_H; const p = painter(c.getContext('2d'), 0, 0); shadow(p); fn(p); return c; };
+    const shadow = p => { p.rect(3, 18, 10, 2, 'rgba(0,0,0,0.22)'); p.rect(2, 19, 12, 1, 'rgba(0,0,0,0.12)'); };
+    return {
+      barrel: make(p => {
+        p.rect(3, 7, 10, 12, '#7a4c26'); p.rect(2, 9, 12, 8, '#7a4c26');
+        for (const x of [4, 7, 10]) p.rect(x, 7, 1, 12, '#5e3a1c');
+        p.rect(3, 8, 2, 9, '#9a6436');
+        p.rect(2, 9, 12, 1, '#3a3a40'); p.rect(2, 15, 12, 1, '#3a3a40'); p.rect(3, 18, 10, 1, '#3a3a40');
+        p.rect(3, 6, 10, 2, '#a8743e'); p.rect(4, 6, 8, 1, '#c08a50'); p.px(8, 7, '#5e3a1c');
+      }),
+      crate: make(p => {
+        p.rect(1, 8, 14, 11, '#a87a46'); p.rect(1, 8, 14, 1, '#c99a5e'); p.rect(1, 18, 14, 1, '#5e4127');
+        p.rect(1, 8, 1, 11, '#5e4127'); p.rect(14, 8, 1, 11, '#5e4127');
+        for (let i = 0; i < 10; i++) { p.px(3 + i, 9 + i * 0.9 | 0, '#6b4a2b'); p.px(12 - i, 9 + i * 0.9 | 0, '#6b4a2b'); }
+        p.rect(1, 13, 14, 1, '#7a5432'); p.px(2, 9, '#2b2a2e'); p.px(13, 9, '#2b2a2e'); p.px(2, 17, '#2b2a2e'); p.px(13, 17, '#2b2a2e');
+      }),
+      sack: make(p => {
+        p.disc(8, 14, 5, '#bfa77a'); p.rect(4, 13, 9, 6, '#bfa77a'); p.rect(5, 18, 7, 1, '#9a8458');
+        p.rect(6, 7, 4, 3, '#bfa77a'); p.rect(5, 9, 6, 1, '#7a6440'); p.rect(7, 6, 2, 1, '#d8c49a');
+        p.rect(4, 12, 2, 4, '#d8c49a'); p.px(10, 15, '#9a8458'); p.px(11, 14, '#9a8458'); p.px(7, 15, '#9a8458');
+      }),
+      hay: make(p => {
+        p.rect(1, 12, 14, 7, '#d9b44a'); p.rect(2, 10, 12, 2, '#d9b44a'); p.rect(4, 8, 8, 2, '#d9b44a'); p.rect(6, 7, 4, 1, '#e8cc6a');
+        for (const [x, y] of [[3, 13], [6, 11], [9, 14], [12, 12], [5, 16], [10, 17], [7, 9], [13, 16], [2, 17]]) { p.px(x, y, '#b08a2a'); p.px(x, y + 1, '#b08a2a'); }
+        for (const [x, y] of [[4, 11], [8, 12], [11, 15], [3, 15], [7, 17]]) p.px(x, y, '#f2dc8a');
+        p.rect(1, 18, 14, 1, '#9a7420');
+      }),
+      bush: make(p => {
+        p.disc(5, 14, 4, '#2f7a3a'); p.disc(11, 14, 4, '#2f7a3a'); p.disc(8, 11, 4, '#3e8a46'); p.rect(3, 15, 11, 4, '#2f7a3a');
+        for (const [x, y] of [[6, 9], [9, 10], [4, 12], [11, 12], [7, 13], [12, 15], [5, 16]]) p.px(x, y, '#5aa85e');
+        for (const [x, y] of [[8, 15], [3, 17], [10, 17], [13, 13]]) p.px(x, y, '#1f5a2c');
+      }),
+      pumpkin: make(p => {
+        p.disc(8, 14, 5, '#e07a26'); p.rect(3, 13, 11, 5, '#e07a26');
+        p.rect(7, 9, 1, 10, '#b85a1a'); p.rect(4, 11, 1, 7, '#b85a1a'); p.rect(11, 11, 1, 7, '#b85a1a');
+        p.rect(5, 11, 1, 2, '#f2a050'); p.rect(9, 10, 1, 2, '#f2a050');
+        p.rect(7, 7, 2, 3, '#4a7a2a'); p.px(9, 7, '#5aa85e'); p.rect(4, 18, 9, 1, '#9a4a14');
+      })
+    };
+  }
+
   function decorTextures() {
     const make = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(painter(c.getContext('2d'), 0, 0)); return c; };
     return {
@@ -3049,7 +3095,7 @@
   root.FALU_ART = {
     flameSheet,
     wallDecor, moonbeamTexture, roofTexture, wheelTextures,
-    T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures,
+    T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

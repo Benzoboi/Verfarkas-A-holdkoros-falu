@@ -100,7 +100,8 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
     const lobby = newLobby('falu');
     lobbies.set(lobby.code, lobby);
     lobby.settings.variant = modes().includes(mode) ? mode : 'hunt';
-    const ok = k => FALU.MAPS[k] && (lobby.settings.variant === 'hunt' || !FALU.huntOnly(k));
+    const arena = lobby.settings.variant !== 'village';   // vadászat és minijátékok: vadászpályák, botok
+    const ok = k => FALU.MAPS[k] && (arena || !FALU.huntOnly(k));
     const maps = FALU.MAP_KEYS.filter(ok);
     lobby.settings.map = ok(map) ? map : maps[Math.floor(Math.random() * maps.length)];
     for (const uid of uids) {
@@ -112,7 +113,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
       toUser(uid, { t: 'go', code: lobby.code, pid: p.id, token: p.token });
     }
     // Vadászat kevesen: botok töltik fel (a szobagazda az előszobában ki is veheti őket).
-    if (lobby.settings.variant === 'hunt' && addBot && uids.length < MATCH_MIN) while (lobby.players.length < BOT_FILL) if (typeof addBot(lobby) === 'string') break;
+    if (arena && addBot && uids.length < MATCH_MIN) while (lobby.players.length < BOT_FILL) if (typeof addBot(lobby) === 'string') break;
     return lobby;
   }
 
@@ -124,7 +125,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
       for (const q of waiting) for (const uid of q.party.members) toUser(uid, { t: 'queue', mode, waiting: total, need: MATCH_TARGET });
       if (!waiting.length) continue;
       const oldest = Math.min(...waiting.map(q => q.since));
-      const botsOk = mode === 'hunt' && now() - oldest >= BOT_WAIT_MS;
+      const botsOk = mode !== 'village' && now() - oldest >= BOT_WAIT_MS;
       if (total < MATCH_TARGET && !(total >= MATCH_MIN && now() - oldest >= MATCH_WAIT_MS) && !botsOk) continue;
       const take = [];
       let n = 0;
@@ -155,7 +156,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
         if (m.open != null) p.open = !!m.open;
         if (modes().includes(m.mode)) p.mode = m.mode;
         if (m.map === null || FALU.MAPS[m.map]) p.map = m.map;
-        if (p.mode === 'village' && p.map && FALU.huntOnly(p.map)) p.map = null;
+        if (p.mode === 'village' && p.map && FALU.huntOnly(p.map)) p.map = null;   // a csak-vadászpálya falu módban nem jó
         unqueue(p);
         sendParty(p); sendPartiesList();
         return;

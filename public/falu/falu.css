@@ -775,3 +775,14 @@ body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó
     max-width: max(140px, calc(100vw - 560px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 }
+
+/* ===================================================== Bújócska */
+#lobbyPanel:not(.hide) .hide-text, #lobbyPanel.hide .hunt-text { display: none; }
+#blindBox {
+  position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; text-align: center;   /* a nagy feliratok (9999) fölött */
+  background: radial-gradient(circle at 50% 45%, rgba(20, 16, 34, .96), #050409 70%); color: var(--text);
+}
+#blindBox b { display: block; font: 800 clamp(1.3rem, 4vw, 2rem) var(--font-display); color: var(--gold); margin-bottom: .4em; }
+#blindBox span { display: block; font: 800 clamp(3.5rem, 14vw, 7rem)/1 var(--font-display); color: #ffe08a; text-shadow: 0 4px 0 #3a2208; }
+#blindBox small { display: block; margin-top: .8em; color: var(--muted); font-size: 1rem; }
+.prop-ic { width: 26px; height: 32px; image-rendering: pixelated; object-fit: contain; }

@@ -9,6 +9,12 @@
  *    (kis késéssel és pontatlansággal, hogy ne legyen tökéletes);
  *  - farkas: eleinte emberként gyűjtöget, aztán magányos áldozatot keres, átváltozik, üldözi,
  *    lecsap, majd visszaváltozik és elvegyül.
+ *
+ * Bújócskában:
+ *  - bújó: egy csalitárgy mellé siet, felveszi az alakját, és mozdulatlanul vár; ha a kereső nagyon
+ *    közel ér, néha pánikba esik, leveszi az álcát és elfut;
+ *  - kereső: tárgyról tárgyra jár és megböki őket (nem tudja, melyik a játékos — csak azt, amit egy ember
+ *    is látna); akit álca nélkül lát, azt üldözi.
  */
 
 const NAMES = ['Pista', 'Mari', 'Józsi', 'Erzsi', 'Feri', 'Juci', 'Laci', 'Teri', 'Gazsi', 'Rozi', 'Bandi', 'Panna'];
@@ -56,7 +62,9 @@ function findPath(W, T, from, to, maxN) {
  */
 function tick(lobby, t, ctx) {
   const game = ctx.GAME(lobby);
-  if (!game || !game.hunt || game.result) return;
+  if (!game || game.result) return;
+  if (game.hide) return tickHide(lobby, t, ctx, game);
+  if (!game.hunt) return;
   const g = lobby.g, h = game.hunt, W = ctx.WD(lobby), T = ctx.T;
   const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
   g.botAt = t;
@@ -234,6 +242,115 @@ function thinkWolf(lobby, a, B, t, ctx, all) {
   const c = nearestCoin(a, h, all);
   if (c && Math.random() < 0.8) setGoal(B, c.x, c.y);
   else if (!B.goal) wander(lobby, a, B, ctx);
+}
+
+/* ------------------------------------------------------------------ bújócska */
+
+function tickHide(lobby, t, ctx, game) {
+  const g = lobby.g, W = ctx.WD(lobby), T = ctx.T;
+  const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
+  g.botAt = t;
+  const all = Object.values(g.avatars);
+  for (const p of lobby.players) {
+    if (!p.bot) continue;
+    const a = g.avatars[p.id];
+    if (!a || !a.alive || !ctx.roleOf(lobby, p.id)) continue;
+    const B = a.bot = a.bot || { path: null, goal: null, think: 0 };
+    if (t >= B.think) {
+      B.think = t + THINK_MS + rnd(0, 200);
+      (ctx.roleOf(lobby, p.id) === 'seeker' ? thinkSeeker : thinkHider)(lobby, a, B, t, ctx, all, game);
+    }
+    if (!a.hold && !(a.stunUntil > t)) walk(lobby, a, B, dtMs, ctx, W, T);
+    else if (a.moving) ctx.onMove(lobby, a, fakeWs, { x: a.x, y: a.y, d: a.dir, m: 0 });
+  }
+}
+
+/** A közelben látható kereső (a bot szemével). */
+function visibleSeeker(lobby, a, ctx, all, range) {
+  let best = null, bd = range;
+  for (const b of all) {
+    if (b === a || !b.alive || ctx.roleOf(lobby, b.pid) !== 'seeker' || b.area !== a.area || ctx.canSee(lobby, a, b) !== 1) continue;
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+
+function thinkHider(lobby, a, B, t, ctx, all, game) {
+  const T = ctx.T, h = game.hide, phase = ctx.phaseOf(lobby);
+  const seeker = phase === 'seek' ? visibleSeeker(lobby, a, ctx, all, 6 * T) : null;
+  if (a.disguise) {
+    // Álcában: nem mozdul. Ha a kereső szinte ráhajol, néha pánikba esik.
+    if (seeker && Math.hypot(seeker.x - a.x, seeker.y - a.y) < 1.6 * T && Math.random() < 0.08) {
+      ctx.onAct(lobby, a, fakeWs, { k: 'R', on: true });   // álca le
+      flee(lobby, a, B, seeker, ctx);
+      B.spot = null; B.rehideAt = t + rnd(2500, 4500);
+    }
+    return;
+  }
+  if (seeker && phase === 'seek') { flee(lobby, a, B, seeker, ctx); B.spot = null; B.rehideAt = t + rnd(1500, 3000); return; }
+  if (B.rehideAt && t < B.rehideAt && B.goal) return;
+  // Hely: egy csalitárgy mellé, lehetőleg messze a keresőktől.
+  if (!B.spot) {
+    const seekers = all.filter(b => b.alive && ctx.roleOf(lobby, b.pid) === 'seeker');
+    const taken = new Set(all.filter(b => b !== a && b.bot && b.bot.spot).map(b => b.bot.spot.id));
+    let best = null, bs = -1e9;
+    for (let i = 0; i < 16 && h.decoys.length; i++) {
+      const d = h.decoys[Math.floor(Math.random() * h.decoys.length)];
+      if (taken.has(d.id)) continue;
+      const far = seekers.length ? Math.min(...seekers.map(s => Math.hypot(s.x - d.x, s.y - d.y))) : 999;
+      const score = Math.min(far, 14 * T) - 0.3 * Math.hypot(d.x - a.x, d.y - a.y) + rnd(0, 3 * T);
+      if (score > bs) { bs = score; best = d; }
+    }
+    if (!best) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    B.spot = { id: best.id, kind: best.kind, x: best.x + side * rnd(13, 18), y: best.y + rnd(-3, 3) };
+    setGoal(B, B.spot.x, B.spot.y);
+  }
+  const there = Math.hypot(a.x - B.spot.x, a.y - B.spot.y) < 6;
+  const late = phase === 'hide' && ctx.timeLeft(lobby) < 3000;
+  if (there || late || (!B.goal && Math.hypot(a.x - B.spot.x, a.y - B.spot.y) < 24)) {
+    B.goal = null; B.path = null;
+    ctx.setWant(lobby, a, B.spot.kind);       // ugyanolyan tárgy, mint a mellette álló
+    ctx.onAct(lobby, a, fakeWs, { k: 'R', on: true });
+  } else if (!B.goal) setGoal(B, B.spot.x, B.spot.y);
+}
+
+function thinkSeeker(lobby, a, B, t, ctx, all, game) {
+  const T = ctx.T;
+  if (ctx.phaseOf(lobby) !== 'seek') return;
+  // Akit álca nélkül lát: üldözi és elkapja.
+  let open = null, od = 8 * T;
+  for (const b of all) {
+    if (b === a || !b.alive || b.disguise || ctx.roleOf(lobby, b.pid) !== 'hider' || b.area !== a.area || ctx.canSee(lobby, a, b) !== 1) continue;
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d < od) { od = d; open = b; }
+  }
+  if (open) {
+    if (od < 18) { ctx.onAct(lobby, a, fakeWs, { k: 'E', on: true }); return; }
+    setGoal(B, open.x, open.y); B.path = null; B.prop = null;
+    return;
+  }
+  // Tárgyról tárgyra: amit lát (csalitárgy vagy álcázott bújó — nem tudja, melyik), és amit nemrég nem bökött meg.
+  B.poked = B.poked || new Map();
+  for (const [k, until] of B.poked) if (until < t) B.poked.delete(k);
+  if (B.prop) {
+    const d = Math.hypot(B.prop.x - a.x, B.prop.y - a.y);
+    if (d < 16) {
+      ctx.onAct(lobby, a, fakeWs, { k: 'E', on: true });
+      B.poked.set(B.prop.key, t + 40000);
+      B.prop = null; B.goal = null; B.path = null;
+      return;
+    }
+    if (B.goal) return;
+  }
+  const props = ctx.propsSeen(lobby, a).filter(q => !B.poked.has(q.key));
+  if (!props.length) { if (!B.goal) wander(lobby, a, B, ctx); return; }
+  // a közelebbieket előnyben, de nem mindig a legközelebbit (ne legyen kiszámítható)
+  props.sort((x, y) => Math.hypot(x.x - a.x, x.y - a.y) - Math.hypot(y.x - a.x, y.y - a.y));
+  const q = props[Math.floor(Math.random() * Math.min(4, props.length))];
+  B.prop = q;
+  setGoal(B, q.x + (q.x > a.x ? -10 : 10), q.y);
 }
 
 module.exports = { tick, botName, findPath };

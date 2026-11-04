@@ -1205,7 +1205,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(H.Gitta, { t: 'opts', variant: 'village' });
     say(H.Gitta, { t: 'start' });
     ok(LH.settings.variant === 'hunt' && LH.phase === 'play' && game(LH).hunt, 'falu módot nem lehet választani: vadászat indul');
-    ok(H.Henrik.ws.all('lobby').pop().variants.join() === 'hunt', 'a kliens csak a vadászatot kínálja');
+    { const v = H.Henrik.ws.all('lobby').pop().variants; ok(v.includes('hunt') && v.includes('hide') && !v.includes('village'), 'a kliens a vadászatot és a minijátékokat kínálja, a falu módot nem'); }
 
     // Vége a körnek: a halott is beszélhet az élőkhöz
     const [dead, liv] = [H.Henrik, H.Ilka];
@@ -1235,6 +1235,108 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(LH.phase === 'play', 'a gazda a „Kezdjük most!”-tal azonnal indíthat');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
+  /* ----------------------------------------------- bújócska (minijáték) */
+  {
+    const { lobby: LB, P: B } = setup(['Kata', 'Lali', 'Mira', 'Noel']);
+    say(B.Kata, { t: 'opts', variant: 'hide', map: 'nyar' });
+    FALU.select('nyar', LB.settings.houses, true);
+    say(B.Kata, { t: 'start' });
+    const G = game(LB);
+    ok(LB.phase === 'play' && G.hide && LB.g.clock.phase === 'hide', 'a bújócska elindult: elbújás');
+    const seek = Object.values(B).filter(x => G.roles[x.id] === 'seeker'), hide = Object.values(B).filter(x => G.roles[x.id] === 'hider');
+    ok(seek.length === 1 && hide.length === 3, 'négy főnél egy kereső és három bújó');
+    ok(G.hide.decoys.length >= 20 && G.hide.decoys.every(d => d.id.startsWith('p:')), 'csalitárgyak a pályán, névtelen azonosítóval');
+    const S0 = seek[0], [H1, H2, H3] = hide;
+    // számolás: a kereső nem lát és nem mozdul
+    const snap0 = MODE._internal.snapshotFor(LB, S0.id);
+    ok(snap0.p.length === 1 && snap0.p[0][0] === S0.id && snap0.props.length === 0, 'számolás közben a kereső senkit és semmit sem lát');
+    const sx = S0.a.x; S0.a.lastMove = Date.now() - 1000;
+    say(S0, { t: 'mv', x: sx + 4, y: S0.a.y, d: 2, m: 1 });
+    ok(S0.a.x === sx, 'számolás közben a kereső nem mozdulhat');
+    // álcázás
+    place(H1, ...plaza(0, 0));
+    say(H1, { t: 'key', k: 'Q' });
+    const want = H1.a.wantKind;
+    say(H1, { t: 'act', k: 'R', on: true });
+    ok(H1.a.disguise === want && H1.a.propId && H1.a.propId.startsWith('p:'), 'a bújó tárggyá változott (' + want + ')');
+    H1.ws.clear();
+    say(H1, { t: 'say', text: 'itt vagyok' });
+    ok(!H1.ws.last('say') && H1.ws.last('flash'), 'álcában nem lehet beszélni');
+    await toPhase(LB, 'seek');
+    ok(LB.g.clock.phase === 'seek', 'indul a keresés');
+    // a kereső szemében a bújó egy névtelen tárgy
+    place(S0, ...plaza(40, 0));
+    const snap1 = MODE._internal.snapshotFor(LB, S0.id);
+    const ids = snap1.p.map(r => r[0]);
+    ok(!ids.includes(H1.id) && snap1.props.some(pr => pr[0] === H1.a.propId && pr[3] === want), 'a kereső csak egy névtelen tárgyat lát a bújó helyén');
+    ok(snap1.props.length === G.hide.decoys.length + 1 && !JSON.stringify(snap1).includes(H1.id), 'a keresőnek küldött adatban nincs nyoma, ki bújik a tárgyban');
+    place(H2, ...plaza(14, 0));
+    const snapH = MODE._internal.snapshotFor(LB, H2.id);
+    ok(snapH.p.some(r => r[0] === H1.id && (r[5] & 131072)) && snapH.dk && snapH.dk[H1.id] === want, 'a bújótársak névvel látják az álcázott bújót');
+    place(H2, ...plaza(-30, 20));
+    // mellébökés egy csalitárgyra
+    const far = G.hide.decoys.find(d => Object.values(B).every(x => Math.hypot(x.a.x - d.x, x.a.y - d.y) > 60));
+    place(S0, far.x + 10, far.y);
+    const lab = MODE._internal.actionsFor(LB, S0.a).E;
+    ok(lab && lab.id === 'poke' && lab.label === 'Megbökni', 'a tárgy előtt a kereső csak annyit lát: „Megbökni”');
+    S0.ws.clear();
+    say(S0, { t: 'act', k: 'E', on: true });
+    ok(S0.a.pokeCd > Date.now() && S0.ws.last('flash') && /volt/.test(S0.ws.last('flash').text) && hide.every(x => x.a.alive), 'igazi tárgyat bökött meg: megtorpan, senki sem esik ki');
+    S0.a.pokeCd = 0; S0.a.stunUntil = 0;
+    // a bújó tárgy megbökése
+    place(S0, H1.a.x + 10, H1.a.y);
+    const lab2 = MODE._internal.actionsFor(LB, S0.a).E;
+    ok(lab2 && lab2.label === 'Megbökni', 'az álcázott bújó előtt ugyanez a felirat');
+    say(S0, { t: 'act', k: 'E', on: true });
+    ok(!H1.a.alive && H1.a.caught && H1.ws.last('caught') && G.kills[S0.id] === 1, 'megbökte az álcázott bújót: megvan');
+    ok(!H1.ws.all('say').length && !Object.values(B).some(x => x.ws.all('death').length), 'a találatról nincs chatüzenet');
+    // álca nélkül látott bújó elkapása
+    S0.a.pokeCd = 0;
+    place(H2, ...plaza(-30, 20)); place(S0, H2.a.x + 12, H2.a.y);
+    const lab3 = MODE._internal.actionsFor(LB, S0.a).E;
+    ok(lab3 && lab3.id === 'catch', 'akit álca nélkül lát, azt elkaphatja');
+    say(S0, { t: 'act', k: 'E', on: true });
+    ok(!H2.a.alive && H3.ws.last('hide').left === 1, 'elkapta; a számláló szerint egy bújó maradt');
+    // lejár az idő: a bújók nyernek
+    MODE._internal.advance(LB);
+    ok(LB.phase === 'over' && G.result.winners.includes(H3.id) && G.result.winners.includes(H1.id) && !G.result.winners.includes(S0.id), 'lejárt az idő: a bújók csapata nyert');
+    // még egy kör: most a keresők nyernek, ha mindenkit megtalálnak
+    say(B.Kata, { t: 'again', now: true });
+    const G2 = game(LB);
+    ok(LB.phase === 'play' && G2.hide && G2 !== G, 'még egy kör bújócska');
+    await toPhase(LB, 'seek');
+    const s2 = Object.values(B).find(x => G2.roles[x.id] === 'seeker');
+    for (const x of Object.values(B)) {
+      if (G2.roles[x.id] !== 'hider') continue;
+      s2.a.pokeCd = 0; s2.a.stunUntil = 0;
+      place(x, ...plaza(-60, 30)); place(s2, x.a.x + 12, x.a.y);
+      say(s2, { t: 'act', k: 'E', on: true });
+    }
+    ok(LB.phase === 'over' && G2.result.winners.includes(s2.id), 'mindenkit megtalált: a keresők nyertek');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- bújócska botokkal */
+  {
+    const { lobby: LQ, P: Q } = setup(['Olga']);
+    say(Q.Olga, { t: 'opts', variant: 'hide', map: 'nyar' });
+    for (let i = 0; i < 4; i++) say(Q.Olga, { t: 'bot' });
+    ok(LQ.players.length === 5, 'négy bot a bújócskában');
+    say(Q.Olga, { t: 'start' });
+    const G = game(LQ);
+    LQ.g.clock.end = Date.now() + 2500;   // rövid elbújás
+    await sleep(3200);
+    const bots = LQ.players.filter(p => p.bot).map(p => LQ.g.avatars[p.id]);
+    const botHiders = bots.filter(a => G.roles[a.pid] === 'hider');
+    ok(LQ.g.clock.phase === 'seek' && botHiders.some(a => a.disguise), 'a bot bújók elbújtak és tárggyá változtak');
+    LQ.g.clock.end = Date.now() + 60000;
+    for (const a of bots) if (G.roles[a.pid] === 'seeker') a.bot = null;
+    await sleep(2500);
+    const sk = bots.find(a => G.roles[a.pid] === 'seeker');
+    ok(!sk || sk.bot && (sk.bot.poked && sk.bot.poked.size > 0 || sk.bot.prop || sk.bot.goal), 'a bot kereső tárgyakat vesz célba');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   MODE.setVillage(true);
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');

@@ -411,7 +411,7 @@
       case 'roster': setRoster(m.players); break;
       case 'lobby':
         S.phase = m.phase; S.host = m.host; S.settings = m.settings;
-        buildScene(m.settings.map || F.DEFAULT_MAP, m.settings.houses, m.settings.variant === 'hunt');
+        buildScene(m.settings.map || F.DEFAULT_MAP, m.settings.houses, (m.settings.variant || 'village') !== 'village');
         UI.onLobby(m);
         break;
       case 'role':
@@ -425,7 +425,8 @@
         SND.play('toll');
         {
           // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
-          const sub = S.settings && S.settings.variant === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
+          const v = S.settings && S.settings.variant;
+          const sub = v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
           let shown = false;
           const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
           document.addEventListener('rolecardclosed', show);
@@ -439,15 +440,31 @@
       case 'reset':
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
-        S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun(); renderHuntHud();
+        S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun();
+        S.hide = null; S.props = null; S.dk = null; S.disguise = null; renderHuntHud();
         { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) qb.textContent = '🍖'; }
         for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
         break;
-      case 's': applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
+      case 's': S.dk = m.dk || null; S.props = m.props || null; applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
       case 'fix': me.x = m.x; me.y = m.y; break;
       case 'lit': S.lit = new Set(m.h); break;
       case 'toast': toast(m.text); logLine(null, m.text); break;
+      case 'flash': toast(m.text); break;   // rövid jelzés, a chatbe nem kerül
+      // Bújócska
+      case 'hide': S.hide = { left: m.left, total: m.total, kinds: m.kinds || [] }; renderHuntHud(); UI.onTime(); break;
+      case 'disguise': S.disguise = { kind: m.kind || null, want: m.want || null }; renderHuntHud(); break;
+      case 'caught':
+        S.alive = false; S.dying = 0; S.disguise = { kind: null, want: null };
+        UI.onDead('👻 Megtaláltak! Szellemként bejárhatod a pályát és mindent látsz. A többi szellemmel beszélgethetsz.');
+        SND.play('ghost');
+        BANNER.show('Megtaláltak!', { theme: 'blue', sub: m.by + ' rád talált. Szellemként nézheted a többieket.', ms: 3000 });
+        renderHuntHud();
+        break;
+      case 'seekStart':
+        BANNER.show(myRole() === 'seeker' ? 'Indulj, keresd meg őket!' : 'Jön a kereső!', { sub: myRole() === 'seeker' ? '[E]: megbökni a gyanús tárgyat' : 'Ne mozdulj…', ms: 2400 });
+        SND.play('bell');
+        break;
       case 'fx': if (FX) FX.effect(m, listener(), S.myId, ents); break;
       case 'time': {
         const prev = S.clock && S.clock.phase;
@@ -681,6 +698,7 @@
       inView.add(id);
       e.flags = flags || 0;
       e.act = act || 0;
+      e.prop = S.dk && S.dk[id] || null;   // bújócska: mivé álcázta magát
       e.fur = fur | 0;
       if (id === S.myId) {
         if (initial || !me.ready) { me.x = x; me.y = y; me.dir = dir; me.ready = true; }
@@ -793,6 +811,10 @@
     this.textures.addCanvas('glow', ART.glowTexture(24, '255,196,90'));
     const props = ART.propTextures();
     for (const k of Object.keys(props)) this.textures.addCanvas(k, props[k]);
+    // Bújócska: a tárgyak (ugyanakkorák, mint egy játékos — a 0. képkocka az egész kép)
+    const hp = ART.hideProps();
+    for (const k of Object.keys(hp)) this.textures.addCanvas('hp-' + k, hp[k]).add(0, 0, 0, 0, ART.CH_W, ART.CH_H);
+    this.propSprites = new Map();
     addSheet('wolf', ART.wolfSheet());
     this.textures.addCanvas('puff', ART.puffTexture(8));
     // Akasztófa a főtéren (a talppontja a csempe alja)
@@ -1074,7 +1096,85 @@
     scene.tweens.add({ targets: scene.gunGlow, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });
   }
 
+  /* ------------------------------------------------------------ Bújócska */
+
+  /**
+   * A pályán álló tárgyak: csalitárgyak és (a keresőknek) az álcázott bújók — a szerver egy listában,
+   * névtelenül küldi őket, így itt sem lehet tudni, melyik a játékos. Falon át és más helyiségbe nem látszanak.
+   */
+  function drawProps(sc, vp, k) {
+    const list = S.props || [];
+    const keep = new Set();
+    for (const [id, x, y, kind, area] of list) {
+      keep.add(id);
+      let o = sc.propSprites.get(id);
+      if (!o) {
+        o = { spr: sc.add.sprite(x, y, 'hp-' + kind, 0).setOrigin(0.5, 19 / 20), x, y, tx: x, ty: y, area };
+        sc.propSprites.set(id, o);
+      }
+      o.tx = x; o.ty = y; o.area = area;
+      if (o.spr.texture.key !== 'hp-' + kind) o.spr.setTexture('hp-' + kind, 0);
+    }
+    for (const [id, o] of sc.propSprites) if (!keep.has(id)) { o.spr.destroy(); sc.propSprites.delete(id); }
+    const t = performance.now();
+    for (const o of sc.propSprites.values()) {
+      const moving = Math.hypot(o.tx - o.x, o.ty - o.y) > 0.4;
+      if (Math.hypot(o.tx - o.x, o.ty - o.y) > 64) { o.x = o.tx; o.y = o.ty; } else { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; }
+      const seen = o.area === vp.area && !hiddenBehind(o, null, vp);
+      o.spr.setVisible(seen).setPosition(o.x, o.y).setDepth(o.y).setAngle(moving ? Math.sin(t / 90) * 4 : 0);
+    }
+  }
+
+  /** A kereső az elbújás alatt csukott szemmel számol: sötét képernyő, visszaszámlálás. */
+  function renderBlind() {
+    const c = S.clock;
+    const on = S.phase === 'play' && S.alive && !!c && c.phase === 'hide' && myRole() === 'seeker';
+    const box = $('blindBox');
+    if (box.hidden !== !on) box.hidden = !on;
+    if (!on) return;
+    const sec = Math.max(0, Math.ceil((c.end - serverNow()) / 1000));
+    if (box.dataset.sec !== String(sec)) { box.dataset.sec = sec; $('blindSec').textContent = sec; }
+  }
+
+  const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök' };
+  const propIcons = {};
+  const propIcon = kind => propIcons[kind] || (propIcons[kind] = ART.hideProps()[kind].toDataURL());
+
+  /** Bújócska HUD: hány bújó van még, a bújónak a tárgyválasztó (Q) és a lámpás (F). */
+  function renderHideHud() {
+    const box = $('huntHud'), bar = $('huntInv');
+    const on = S.phase === 'play' && !!S.hide;
+    box.hidden = !on;
+    if (!on) { bar.hidden = true; return; }
+    box.innerHTML = '🙈 <b>' + S.hide.left + '</b> / ' + S.hide.total + ' <span class="hh-total">bújó van még</span>';
+    const touch = document.body.classList.contains('touch');
+    const hider = myRole() === 'hider' && S.alive;
+    const lampOn = S.huntLamp !== false;
+    let html = '';
+    if (hider && S.disguise) {
+      const d = S.disguise, kind = d.kind || d.want || 'barrel';
+      html += '<button class="inv-slot hh-slot' + (d.kind ? ' on' : '') + '" id="propSlot" title="Másik tárgy — Q">' +
+        '<img class="ic prop-ic" src="' + propIcon(kind) + '" alt=""><span class="key">Q</span></button>' +
+        '<div class="hh-gun">' + (d.kind ? '<b>Álcában: ' + PROP_NAMES[d.kind] + '</b> — ne mozdulj!' : '<b>' + PROP_NAMES[kind] + '</b> — ' + (touch ? 'R: átváltozni' : '[R]: átváltozni')) +
+        '<br>' + (touch ? 'Koppints a tárgyra: másikat választasz' : '[Q]: másik tárgy') + '</div>';
+    }
+    if (S.alive && !(S.disguise && S.disguise.kind)) {
+      html += '<button class="inv-slot hh-slot' + (lampOn ? ' on lamp' : ' empty') + '" id="lampSlot" title="Lámpás — F: be / ki"><span class="ic">🏮</span><span class="key">F</span></button>';
+    }
+    bar.hidden = !html;
+    bar.innerHTML = html.replace(/class="hh-gun"/g, 'class="hh-cap"');
+    const ps = $('propSlot');
+    if (ps) ps.onclick = e => { e.preventDefault(); ps.blur(); sendMsg({ t: 'key', k: 'Q' }); };
+    const ls = $('lampSlot');
+    if (ls) ls.onclick = e => { e.preventDefault(); ls.blur(); sendMsg({ t: 'key', k: 'F' }); };
+    // Telefonon: Q a tárgyválasztó (bújó), evés és itatás nincs
+    const qb = document.querySelector('#touch [data-k="Q"]');
+    if (qb) { qb.textContent = '🎭'; qb.hidden = !hider; }
+    for (const k of ['T', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = true; }
+  }
+
   function renderHuntHud() {
+    if (S.hide) return renderHideHud();
     const box = $('huntHud');
     const on = S.phase === 'play' && !!S.coins;
     box.hidden = !on;
@@ -1299,7 +1399,7 @@
     if (!c || !S.alive || S.phase !== 'play') return 0;
     if (c.phase === 'night') return Math.min(1, (c.end - t) / DAWN_MS);
     // Vadászat: a kör 20%-ánál kezd sötétedni, a 40%-ára teljes az éj (a szerver 30%-tól számít éjszakának).
-    if (c.phase === 'hunt') return Math.max(0, Math.min(1, ((t - c.start) / Math.max(1, c.end - c.start) - 0.2) / 0.2));
+    if (c.phase === 'hunt' || c.phase === 'seek') return Math.max(0, Math.min(1, ((t - c.start) / Math.max(1, c.end - c.start) - 0.2) / 0.2));
     if (c.next === 'night') return Math.max(0, 1 - (c.end - t) / DUSK_MS);
     return 0;
   }
@@ -1310,7 +1410,7 @@
     if (S.phase === 'lobby') out.mode = 'lobby';
     else if (S.phase === 'play' && S.clock) {
       const c = S.clock;
-      if (c.phase === 'hunt') {
+      if (c.phase === 'hunt' || c.phase === 'seek' || c.phase === 'hide') {
         const prog = c.end > c.start ? Math.max(0, Math.min(1, (t - c.start) / (c.end - c.start))) : 0.5;
         out.mode = 'night';
         out.tension = Math.min(1, 0.35 + prog * 0.5 + (S.dying ? 0.4 : 0));
@@ -1822,7 +1922,7 @@
       const ox = me.x, oy = me.y;
       [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
       // Ha a gazda bekapcsolta, nem léphetsz bele a többiekbe (tengelyenként csúszol mellettük).
-      if (S.settings.bump && S.settings.variant !== 'hunt' && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
+      if (S.settings.bump && S.settings.variant === 'village' && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
         const hit = (x, y) => [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4 | 2048 | 128)) &&
           Math.hypot(x - e.x, y - e.y) < 9 && Math.hypot(x - e.x, y - e.y) < Math.hypot(ox - e.x, oy - e.y));
         if (hit(me.x, me.y)) {
@@ -1890,11 +1990,12 @@
       }
       const visible = id === S.myId ? me.ready : e.seen;
       const isWolfForm = e.flags & 1, dying = e.flags & 2, ghost = e.flags & 4, scent = e.flags & 128, asleep = e.flags & 2048;
-      const tex = isWolfForm ? wolfTexture(e.fur) : (e.humanKey || 'wolf');
+      const disg = (e.flags & 131072) && e.prop ? e.prop : null;   // bújócska: tárggyá álcázva
+      const tex = disg ? 'hp-' + disg : isWolfForm ? wolfTexture(e.fur) : (e.humanKey || 'wolf');
       if (e.sprite.texture.key !== tex) e.sprite.setTexture(tex, 0);
-      const frame = e.dir * 3 + (e.moving && !dying ? WALK[Math.floor(time / 130) % 4] : 0);
+      const frame = disg ? 0 : e.dir * 3 + (e.moving && !dying ? WALK[Math.floor(time / 130) % 4] : 0);
       e.sprite.setVisible(visible).setPosition(e.x, e.y).setFrame(frame).setDepth(e.y)
-        .setAngle(dying || asleep ? 90 : 0)
+        .setAngle(disg ? (e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
         .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
       if (dying) e.sprite.setTint(0xff8a8a);
       else if (scent) e.sprite.setTintFill(0xc0302a);
@@ -1913,7 +2014,7 @@
       } else if (e.sprite.scaleX !== 1 || e.sprite.scaleY !== 1) e.sprite.setScale(1);
       // Lábnyom (a boltból): séta közben, emberként.
       const tr = e.look && e.look.trail;
-      if (tr && EM && visible && e.moving && !isWolfForm && !ghost && !dying && !hiddenBehind(e, id, vp) && time > (e.trailAt || 0)) {
+      if (tr && EM && visible && e.moving && !isWolfForm && !disg && !ghost && !dying && !hiddenBehind(e, id, vp) && time > (e.trailAt || 0)) {
         e.trailAt = time + 70;
         EM.trail(scene, e.x, e.y, tr, e.y - 1);
       }
@@ -1923,9 +2024,9 @@
       const off = FX.animate(e, visible ? e.act : 0, time, { listener: vp, isMe: id === S.myId, bite: S.fishBite });
       if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
       drawHeldGun(e, id, visible, dt);
-      drawHeldLamp(e, visible && !hiddenBehind(e, id, vp), time);
-      drawBlood(e, visible && !ghost && !hiddenBehind(e, id, vp), time);
-      drawPet(e, visible && !ghost && !isWolfForm && !scent && !hiddenBehind(e, id, vp), time, dt);
+      drawHeldLamp(e, visible && !disg && !hiddenBehind(e, id, vp), time);
+      drawBlood(e, visible && !ghost && !disg && !hiddenBehind(e, id, vp), time);
+      drawPet(e, visible && !ghost && !isWolfForm && !disg && !scent && !hiddenBehind(e, id, vp), time, dt);
 
       // Fal mögé nem látni: a szerver sem küldi, de amíg az utolsó helye megvan, itt is eltűnik.
       const hidden = id !== S.myId && vp.area === 0 && S.alive && visible && S.phase === 'play' &&
@@ -1937,8 +2038,9 @@
       // A név előtti jel (farkas, polgármester) pixel-ikon a felirat bal oldalán, nem emoji.
       const icName = ICONS.first(name);
       name = ICONS.strip(name);
+      // Álcában a név csak neked (és halványan a bújótársaknak) látszik.
       const showLabel = visible && near && !scent && !!name;
-      e.label.setText(name).setVisible(showLabel).setPosition(e.x + (icName ? 4 : 0), e.y - 19)
+      e.label.setText(name).setVisible(showLabel).setAlpha(disg && id !== S.myId ? 0.55 : 1).setPosition(e.x + (icName ? 4 : 0), e.y - 19)
         .setColor(id === S.myId ? '#f3d58e' : isWolfForm || (knowsWolves && (e.flags & 16)) ? '#ff8a7a' : '#ffffff');
       if (icName && !e.labelIc) e.labelIc = scene.add.image(0, 0, ICONS.texture(scene, icName)).setOrigin(1, 1).setDepth(100001).setScale(0.6);
       if (e.labelIc) {
@@ -1971,6 +2073,8 @@
       o.setVisible(o.area === vp.area && !FX.corpseHeld(o.pid) && corpseSeen.get(o.pid) !== false &&   // a halálanimáció alatt még nem fekszik ott
         !(o.isName && corpseNear.get(o.pid) === false));
     }
+    drawProps(this, vp, k);
+    renderBlind();
     // A földön heverő puska (és a fénye) is csak akkor látszik, ha rálátsz — különben elárulná, hol halt meg a vadász.
     if (this.gunSprite) {
       const gs = this.gunSprite, seen = gs.area === vp.area && !hiddenBehind(gs, null, vp) && (!nightOut || Math.hypot(gs.x - vp.x, gs.y - vp.y) <= LANTERN_SEE_PX);
@@ -2023,7 +2127,7 @@
     const showTasks = night && S.alive && S.phase === 'play' && vp.area === 0 && S.settings.nightTasks !== false;
     this.taskMarks.forEach(m => m.setVisible(showTasks));
     this.eyeMarks.forEach((m, i) => m.setVisible(S.eyes.includes(i) && vp.area === 0));
-    if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0 && S.settings.variant !== 'hunt');   // vadászatkor nincs saját ház
+    if (this.homeMarker) this.homeMarker.setVisible(vp.area === 0 && S.settings.variant === 'village');   // vadászatkor, minijátékban nincs saját ház
 
     // Szerelmes: egy szív mutatja, merre a párod
     if (S.love && S.love[2] === area && S.alive) {
