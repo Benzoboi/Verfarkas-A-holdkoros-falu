@@ -40,16 +40,6 @@
     return { w: 5, rows: (acc ? ACC[acc[1]] : ['     ', '     ']).concat(base) };
   }
 
-  const EMBLEMS = {
-    skull: ['  ######  ', ' ######## ', '##########', '##  ##  ##', '##  ##  ##', '##########', ' ###  ### ', '  ######  ', '  # ## #  ', '  ######  '],
-    wolf: ['#        #', '##      ##', '###    ###', '##########', '##########', '#  ####  #', '# # ## # #', '##########', ' ######## ', '   ####   '],
-    sun: ['    ##    ', ' #  ##  # ', '  ######  ', ' ######## ', '##########', '##########', ' ######## ', '  ######  ', ' #  ##  # ', '    ##    '],
-    moon: ['   ####   ', '  #####   ', ' #####    ', '#####     ', '#####     ', '#####     ', '#####     ', ' #####    ', '  #####   ', '   ####   '],
-    crown: ['#   ##   #', '##  ##  ##', '##########', '##########', '# ###### #', '##########', '##########', '##########', '          ', '          '],
-    swords: ['#        #', ' #      # ', '  #    #  ', '   #  #   ', '    ##    ', '    ##    ', '   #  #   ', ' ##    ## ', '##      ##', '#        #'],
-    gun: ['          ', '          ', '##########', '######### ', '### #     ', '###       ', '###       ', '          ', '          ', '          ']
-  };
-
   const THEMES = {
     gold: ['#fff4b8', '#f2c94c', '#c8891a', '#7a4a08'],
     red: ['#ffd0c8', '#ff5a44', '#c01a12', '#5a0606'],
@@ -61,31 +51,26 @@
   function render(text, opt) {
     const s = opt.scale || 6, pal = THEMES[opt.theme] || THEMES.gold;
     const chars = [...String(text).toUpperCase()].map(glyph);
-    const em = opt.emblem && EMBLEMS[opt.emblem];
-    const emW = em ? 12 : 0;
-    const gw = chars.reduce((w, g) => w + g.w + 1, 0) - 1 + (em ? emW * 2 : 0);
+    // A két szélső díszt (emblémát) kivettük: csak maga a felirat látszik.
+    const gw = chars.reduce((w, g) => w + g.w + 1, 0) - 1;
     const W = (gw + 4) * s, H = (9 + 4) * s;
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const g = c.getContext('2d');
     const cells = [];
-    let x = 2 + (em ? emW : 0);
+    let x = 2;
     for (const ch of chars) {
       ch.rows.forEach((row, y) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') cells.push([x + i, 2 + y, 0]); });
       x += ch.w + 1;
-    }
-    if (em) {
-      const put = ox => em.forEach((row, y) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') cells.push([ox + i, 1 + y, 1]); });
-      put(1); put(x + 1);
     }
     // körvonal (8 irány) és lefelé vetett árnyék
     g.fillStyle = 'rgba(0,0,0,0.55)';
     for (const [cx, cy] of cells) g.fillRect((cx + 1) * s, (cy + 1.3) * s, s, s);
     g.fillStyle = '#140a06';
     for (const [cx, cy] of cells) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) g.fillRect((cx + dx * 0.34) * s, (cy + dy * 0.34) * s, s, s);
-    for (const [cx, cy, emb] of cells) {
+    for (const [cx, cy] of cells) {
       const k = (cy - 2) / 8;
-      g.fillStyle = emb ? pal[2] : k < 0.25 ? pal[0] : k < 0.55 ? pal[1] : k < 0.85 ? pal[2] : pal[3];
+      g.fillStyle = k < 0.25 ? pal[0] : k < 0.55 ? pal[1] : k < 0.85 ? pal[2] : pal[3];
       g.fillRect(cx * s, cy * s, s, s);
       g.fillStyle = 'rgba(255,255,255,0.22)';
       g.fillRect(cx * s, cy * s, s, Math.max(1, s / 6));
@@ -142,7 +127,7 @@
     setTimeout(() => { b.innerHTML = ''; busy = false; next(); }, hold + 650);
   }
 
-  /** Új kiírás: show('A VÉRFARKAS MEGHALT', { theme: 'red', emblem: 'skull', sub: '…', sound: 'toll' }) */
+  /** Új kiírás: show('LESZÁLLT AZ ÉJ', { theme: 'blue', sub: '…', sound: 'toll' }) */
   function show(text, opt) {
     queue.push({ text, opt: opt || {} });
     if (queue.length > 3) queue.splice(0, queue.length - 3);   // ne torlódjon fel

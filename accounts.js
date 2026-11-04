@@ -320,7 +320,10 @@ function cookieOf(req, name) {
   const raw = req.headers.cookie || '';
   for (const part of raw.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      // Egy hibás %-kódolású süti ne akassza meg a kérést: olyan, mintha nem is lenne.
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch (e) { return null; }
+    }
   }
   return null;
 }

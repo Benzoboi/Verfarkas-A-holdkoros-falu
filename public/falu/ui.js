@@ -170,7 +170,10 @@
       const hunt = st.variant === 'hunt';
       $('lobbyPanel').classList.toggle('hunt', hunt);
       document.body.classList.toggle('hunt-mode', hunt);   // vadászatkor nincs végrendelet, más a billentyű-súgó
-      for (const b of document.querySelectorAll('#lpVariants [data-variant]')) { b.classList.toggle('on', (st.variant || 'village') === b.dataset.variant); b.disabled = !host; }
+      // Csak a szerver által engedett játékmódok látszanak (most csak a Vadászat — akkor a választó el is tűnik).
+      const variants = m.variants || ['village', 'hunt'];
+      $('lpVariants').hidden = variants.length < 2;
+      for (const b of document.querySelectorAll('#lpVariants [data-variant]')) { b.hidden = !variants.includes(b.dataset.variant); b.classList.toggle('on', (st.variant || 'village') === b.dataset.variant); b.disabled = !host; }
       if (document.activeElement !== $('optHunt')) $('optHunt').value = st.huntSec || 240;
       $('optHunt').disabled = !host;
       for (const b of document.querySelectorAll('#lpPresets [data-preset]')) {
@@ -713,6 +716,23 @@
     };
     $('abortBtn').onclick = () => { if (confirm('Megszakítod a játékot, és mindenki visszamegy az előszobába?')) ctx.send({ t: 'toLobby' }); };
     $('overHost').onclick = () => ctx.send({ t: 'toLobby' });
+    // Még egy kör: mindenki jelezheti; ha minden online játékos kérte (vagy a gazda rányom), indul.
+    let again = { ids: [], need: 0 };
+    const wantAgain = () => again.ids.includes(S.myId);
+    const toggleAgain = () => ctx.send({ t: 'again', off: wantAgain() });
+    $('ovAgain').onclick = toggleAgain;
+    $('againTop').onclick = toggleAgain;
+    $('ovAgainNow').onclick = () => ctx.send({ t: 'again', now: true });
+    function renderAgain() {
+      const over = S.phase === 'over', mine = wantAgain();
+      $('ovAgain').textContent = mine ? '✕ Mégsem' : '↻ Még egy kör!';
+      $('againTop').hidden = !over;
+      $('againTop').textContent = mine ? '✕ Mégsem (' + again.ids.length + '/' + again.need + ')' : '↻ Még egy kör';
+      $('ovAgainNow').hidden = !isHost();
+      $('ovAgainInfo').textContent = !again.ids.length ? 'Ha mindenki a „Még egy kör!”-re nyom, azonnal indul az új vadászat.'
+        : again.ids.length + ' / ' + again.need + ' játékos kér még egy kört: ' +
+          again.ids.map(id => { const p = S.roster.find(x => x.id === id); return p ? p.name : '?'; }).join(', ') + '.';
+    }
     const soundLabel = () => { $('soundBtn').textContent = window.FALU_SOUND.isOn() ? '🔊' : '🔇'; };
     $('soundBtn').onclick = () => { window.FALU_SOUND.toggle(); soundLabel(); $('soundBtn').blur(); };
     soundLabel();
@@ -740,7 +760,10 @@
         $('journalBtn').hidden = m.phase === 'lobby' || hunt;
         if (m.phase === 'lobby' || hunt) $('journal').hidden = true;
         $('overHost').hidden = !isHost();
+        if (m.phase !== 'over') again = { ids: [], need: 0 };
+        renderAgain();
       },
+      onAgain(m) { again = { ids: m.ids || [], need: m.need || 0 }; renderAgain(); },
       onRoster() { renderLobby(); renderVotes(); },
       onRole(r) {
         renderChip();

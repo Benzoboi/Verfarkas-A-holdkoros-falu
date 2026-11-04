@@ -4,6 +4,8 @@
 const path = require('path');
 const { EventEmitter } = require('events');
 const REPO = path.join(__dirname, '..');
+// A falu mód most ki van kapcsolva, de a kódja megmaradt: a tesztek bekapcsolva nézik végig.
+process.env.FALU_VILLAGE = '1';
 const srv = require(path.join(REPO, 'server.js'));
 const FALU = require(path.join(REPO, 'public/falu/world.js'));
 const MODE = srv.MODES.falu;
@@ -1078,7 +1080,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(H.Panni, { t: 'fire', a: Math.atan2(H.Lili.a.y - H.Panni.a.y, H.Lili.a.x - H.Panni.a.x) }); await sleep(80);
     ok(!H.Lili.a.alive && G.result && /falu győzött/.test(G.result.headline), 'Panni lelőtte a farkast — a falu győzött');
     ok(G.result.winners.includes(H.Panni.id) && !G.result.winners.includes(H.Lili.id), 'a falusiak nyertek, a farkas nem');
-    ok(H.Panni.ws.last('over').timeline.some(e => /lelőtte a vérfarkast/.test(e.text)), 'a visszajátszásban ott a döntő lövés');
+    ok(H.Panni.ws.last('over').timeline.length === 0, 'vadászatkor nincs „Mi történt valójában?” visszajátszás');
     // Idő lejár: a falu nyer
     say(H.Lili, { t: 'toLobby' });
     say(H.Lili, { t: 'start' });
@@ -1165,6 +1167,69 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(n > 50 && blockedAll, 'egy csempe vastag fal alá állva sem látsz át rajta (' + n + ' helyzet, minden pályán)');
     ok(eyeOut, 'a szem sosem kerül falba');
   }
+
+  /* ----------------------------------------------- holttestek: éjjel titok, újracsatlakozáskor is */
+  {
+    const { lobby: LC, P: C } = setup(['Csaba', 'Dóra', 'Ernő', 'Fanni']);
+    LC.settings.corpses = 'inspect';
+    say(C.Csaba, { t: 'start' });
+    setRoles(LC, C, { Csaba: 'werewolf', Dóra: 'villager', Ernő: 'villager', Fanni: 'villager' });
+    await toPhase(LC, 'night');
+    place(C.Dóra, ...plaza(0, 0));
+    C.Dóra.a.dyingUntil = Date.now();
+    await sleep(120);
+    ok(!C.Dóra.a.alive && game(LC).corpses.length === 1, 'éjjel meghalt valaki');
+    const ws2 = new FakeWS(); MODE.connect(LC, C.Ernő.p, ws2);
+    ok(ws2.last('corpses').list.length === 0, 'éjjel oldalfrissítés után sem látszik a még ki nem hirdetett holttest');
+    place(C.Ernő, C.Dóra.a.x + 4, C.Dóra.a.y);
+    const ia = MODE._internal.actionsFor(LC, C.Ernő.a).E;
+    ok(!ia || ia.id !== 'inspect', 'és meg sem lehet vizsgálni (a felirat elárulná)');
+    await toPhase(LC, 'day');
+    const after = C.Fanni.ws.last('corpses').list;
+    ok(after.length === 1 && after[0].cause === undefined, 'hajnalban előkerül, vizsgálós módban ok nélkül');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- csak vadászat (a falu mód kikapcsolva) */
+  MODE.setVillage(false);
+  {
+    const { lobby: LH, P: H } = setup(['Gitta', 'Henrik', 'Ilka']);
+    ok(srv.makeLobby('falu').settings.variant === 'hunt', 'az új szoba vadászat');
+    LH.settings.variant = 'village';
+    say(H.Gitta, { t: 'opts', variant: 'village' });
+    say(H.Gitta, { t: 'start' });
+    ok(LH.settings.variant === 'hunt' && LH.phase === 'play' && game(LH).hunt, 'falu módot nem lehet választani: vadászat indul');
+    ok(H.Henrik.ws.all('lobby').pop().variants.join() === 'hunt', 'a kliens csak a vadászatot kínálja');
+
+    // Vége a körnek: a halott is beszélhet az élőkhöz
+    const [dead, liv] = [H.Henrik, H.Ilka];
+    dead.a.alive = false; liv.a.x = dead.a.x; liv.a.y = dead.a.y; liv.a.area = dead.a.area;
+    MODE._internal.advance(LH);   // lejár a vadászat → a falu nyer
+    ok(LH.phase === 'over', 'a kör véget ért');
+    liv.ws.clear();
+    dead.a.lastSay = 0;
+    say(dead, { t: 'say', text: 'gg' });
+    ok(liv.ws.last('say') && liv.ws.last('say').text === 'gg', 'a kör vége után a halott is szólhat az élőkhöz');
+
+    // Még egy kör
+    ok(H.Gitta.ws.last('again') && H.Gitta.ws.last('again').need === 3, 'a kör végén indul a „Még egy kör!” számláló');
+    say(H.Gitta, { t: 'again' });
+    say(H.Henrik, { t: 'again' });
+    ok(LH.phase === 'over' && H.Ilka.ws.last('again').ids.length === 2, 'kettő a háromból kér még egy kört — még várunk');
+    say(H.Henrik, { t: 'again', off: true });
+    ok(H.Ilka.ws.last('again').ids.length === 1, 'vissza is lehet vonni');
+    say(H.Henrik, { t: 'again' });
+    H.Ilka.ws.close();
+    ok(LH.phase === 'play' && game(LH).hunt && !game(LH).result, 'aki elment, arra nem vár: a többiekkel azonnal indul az új kör');
+    MODE._internal.advance(LH);
+    ok(LH.phase === 'over', 'a második kör is véget ért');
+    say(H.Henrik, { t: 'again', now: true });
+    ok(LH.phase === 'over', 'nem a gazda nem indíthatja azonnal');
+    say(H.Gitta, { t: 'again', now: true });
+    ok(LH.phase === 'play', 'a gazda a „Kezdjük most!”-tal azonnal indíthat');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+  MODE.setVillage(true);
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');
   clearInterval(keepAlive);

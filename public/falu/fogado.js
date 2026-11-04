@@ -629,7 +629,7 @@
 
   function onMessage(m) {
     switch (m.t) {
-      case 'hello': myUid = m.uid; me = m.me; pos.x = m.x; pos.y = m.y; renderMe(); break;
+      case 'hello': myUid = m.uid; me = m.me; pos.x = m.x; pos.y = m.y; renderMe(); applyModes(m.modes); break;
       case 'me': {
         const prev = me && me.gold;
         me = m.me; renderMe();
@@ -1248,7 +1248,7 @@
         const u = roster.find(r => r.uid === m.uid);
         const row = el('div', 'member');
         const c = el('canvas'); c.width = 16; c.height = 20; if (u) face(c, u.look);
-        row.append(c, el('span', 'nm', esc(m.name) + (m.uid === party.leader ? ' <span class="crown">👑</span>' : '')));
+        row.append(c, el('span', 'nm', esc(m.name) + (m.uid === party.leader ? ' <span class="crown">👑</span>' : '') + (m.away ? ' <i class="muted">(még játszik)</i>' : '')));
         if (lead && m.uid !== myUid) { const k = el('button', 'mini ghost', '✕'); k.title = 'Kidobás'; k.onclick = () => send({ t: 'party', op: 'kick', uid: m.uid }); row.appendChild(k); }
         box.appendChild(row);
       }
@@ -1305,6 +1305,14 @@
   /* -------------------------------------------------------------- játék */
 
   let playMode = 'hunt';
+  /** Csak a szerver által engedett játékmódok látszanak (most csak a Vadászat). */
+  function applyModes(list) {
+    const ok = Array.isArray(list) && list.length ? list : ['hunt'];
+    for (const b of document.querySelectorAll('.pm')) b.hidden = !ok.includes(b.dataset.mode);
+    document.querySelector('.play-modes').hidden = ok.length < 2;
+    if (!ok.includes(playMode)) playMode = ok[0];
+    if (!$('playPanel').hidden) renderPlay();
+  }
   function openPlay() { closePanels(); $('playPanel').hidden = false; renderPlay(); }
   $('btnPlay').onclick = openPlay;
   for (const b of document.querySelectorAll('.pm')) b.onclick = () => { playMode = b.dataset.mode; renderPlay(); };

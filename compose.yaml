@@ -10,6 +10,8 @@ services:
     environment:
       # Éles domainen állítsd be (https esetén a süti is Secure lesz):
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # A konténerbe minden kérés a Docker hálózatán át érkezik: a valódi IP a továbbító fejlécben van.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     volumes:
       - verfarkas-data:/data
 volumes:

@@ -555,8 +555,7 @@
         break;
       case 'death':
         logLine(null, '☠️ ' + m.text + ' Szerepe: ' + m.role, 'death');
-        if (/Vérfarkas/.test(m.role || '')) BANNER.show('A vérfarkas meghalt', { theme: 'red', emblem: 'wolf', sub: m.text, ms: 3200 });
-        else if (m.id !== S.myId) BANNER.show(m.name + ' meghalt', { theme: 'red', emblem: 'skull', sub: m.text });
+        // Mások halála csak a naplóba kerül (a nagy „X meghalt” felirat zavaró volt).
         if (m.cause === 'hunter') { if (!S.coins) SND.play('shot'); }
         else if (m.cause !== 'vote') SND.play('toll');
         break;
@@ -569,6 +568,7 @@
         logLine(m.name, m.emoji + ' ' + m.text + (m.target ? ' — ' + m.target : '') + ' (' + m.place + ')', 'ping');
         break;
       }
+      case 'again': UI.onAgain(m); break;
       case 'over': {
         UI.onOver(m);
         const mine = m.roles.find(r => r.id === S.myId);
@@ -1211,8 +1211,11 @@
     if (!scene) return;
     for (const o of scene.corpseLayer) o.destroy();
     scene.corpseLayer = [];
+    // Hol fekszik (a lábánál): ebből dől el, takarja-e fal (a név és a kisállat is vele együtt tűnik el).
+    scene.corpseAt = new Map();
     for (const c of S.corpses) {
       const p = S.roster.find(x => x.id === c.id);
+      scene.corpseAt.set(c.id, c.hanged ? { x: F.GALLOWS_TILE[0] * T + 12, y: (F.GALLOWS_TILE[1] + 1) * T + 6 } : { x: c.x, y: c.y });
       if (c.hanged) {
         // A kötél a 24 széles akasztófa-kép 16. oszlopában lóg.
         const rx = F.GALLOWS_TILE[0] * T + 8 - 12 + 16, top = (F.GALLOWS_TILE[1] + 1) * T - 40 + 13;
@@ -1244,11 +1247,11 @@
       const label = scene.add.text(c.x + (ic ? 4 : 0), c.y - 12, p ? p.name : '', {
         fontFamily: 'Alegreya Sans, sans-serif', fontSize: '7px', color: '#d9c9c9', stroke: '#0a0912', strokeThickness: 2
       }).setOrigin(0.5, 1).setResolution(4).setDepth(100000);
-      label.area = c.area; label.pid = c.id;
+      label.area = c.area; label.pid = c.id; label.isName = true;
       scene.corpseLayer.push(label);
       if (ic) {
         const im = scene.add.image(label.x - label.displayWidth / 2 - 1, c.y - 12.5, ICONS.texture(scene, ic)).setOrigin(1, 1).setScale(0.6).setDepth(100000);
-        im.area = c.area; im.pid = c.id;
+        im.area = c.area; im.pid = c.id; im.isName = true;
         scene.corpseLayer.push(im);
       }
     }
@@ -1951,8 +1954,17 @@
     drawShadows(this, vp, level);
     drawReach(this, time, vp);
 
-    // Holttestek, nyomok, csapdák csak a saját területeden
-    for (const o of this.corpseLayer) o.setVisible(o.area === vp.area && !FX.corpseHeld(o.pid));   // a halálanimáció alatt még nem fekszik ott
+    // Holttestek, nyomok, csapdák csak a saját területeden. A fal mögötti holttest (nevestül, kisállatostul)
+    // nem látszik, mint ahogy az élők sem; éjjel a neve csak közelről, ahogy az élőké.
+    const corpseSeen = new Map(), corpseNear = new Map();
+    for (const [pid, at] of this.corpseAt || []) {
+      corpseSeen.set(pid, !hiddenBehind(at, pid, vp));
+      corpseNear.set(pid, !nightOut || Math.hypot(at.x - vp.x, at.y - vp.y) <= NAME_RANGE_NIGHT);
+    }
+    for (const o of this.corpseLayer) {
+      o.setVisible(o.area === vp.area && !FX.corpseHeld(o.pid) && corpseSeen.get(o.pid) !== false &&   // a halálanimáció alatt még nem fekszik ott
+        !(o.isName && corpseNear.get(o.pid) === false));
+    }
     for (const o of this.printLayer) o.setVisible(vp.area === 0);
     for (const o of this.trapLayer) o.setVisible(vp.area === 0);
 

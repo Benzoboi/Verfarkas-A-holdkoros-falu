@@ -32,6 +32,7 @@
     <button id="soundBtn" class="ghost" title="Hang be/ki">🔊</button>
     <button id="musicBtn" class="ghost" title="Zene be/ki">🎵</button>
     <button id="abortBtn" class="ghost" title="Játék megszakítása (vissza az előszobába)" hidden>⏹</button>
+    <button id="againTop" class="primary" title="Még egy kör ugyanezzel a csapattal" hidden>↻ Még egy kör</button>
     <button id="fsBtn" class="ghost" title="Teljes képernyő">⛶</button>
     <button id="leaveBtn" class="ghost">Kilépés</button>
   </div>
@@ -219,9 +220,12 @@
       <div id="ovTimeline"></div>
     </details>
     <div class="row-btns">
-      <button id="overHost" class="primary">↺ Vissza az előszobába</button>
+      <button id="ovAgain" class="primary">↻ Még egy kör!</button>
+      <button id="ovAgainNow" hidden>▶ Kezdjük most!</button>
+      <button id="overHost">↺ Vissza az előszobába</button>
       <button id="ovClose" class="ghost">Bezár</button>
     </div>
+    <p id="ovAgainInfo" class="muted small ov-again"></p>
   </div>
 
   <!-- Érintőképernyős vezérlés (telefonon, tableten) -->

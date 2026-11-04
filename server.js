@@ -289,8 +289,16 @@ const userOf = req => ACC.fromToken(accounts.cookieOf(req, ACC.COOKIE));
 
 // Belépési kísérletek korlátja IP-nként (10 hibás próba után 5 perc szünet).
 const loginFails = new Map();
-// A játékos IP-je: Cloudflare mögött a CF-Connecting-IP (azt a látogató nem hamisíthatja).
-const ipOf = req => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '').split(',')[0].trim();
+// A játékos IP-je. A továbbító fejléceket (CF-Connecting-IP, X-Forwarded-For) csak akkor hisszük el,
+// ha a kérés a gépről magáról jön (pl. a cloudflared alagútból), vagy TRUST_PROXY=1 (Docker mögött) —
+// különben a helyi hálón bárki hamis IP-vel kerülhetné meg a belépési korlátot.
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const ipOf = req => {
+  const remote = String((req.socket && req.socket.remoteAddress) || '');
+  if (!TRUST_PROXY && !LOOPBACK.has(remote)) return remote;
+  return String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || remote).split(',')[0].trim();
+};
 function throttled(req) {
   const f = loginFails.get(ipOf(req));
   return f && f.n >= 10 && f.until > now();
@@ -650,7 +658,7 @@ require('./ws-lite.js').attach(server, '/ws', (ws, url) => {
 });
 
 /* A Holdkóros Fogadó (a belépés utáni közös tér): jelenlét, csapatok, párosítás. A sütiből azonosít. */
-const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies, addBot: lobby => MODES.falu.addBot(lobby) });
+const HUB = require('./hub.js').create({ ACC, FALU: require('./public/falu/world.js'), newLobby, addPlayer, lobbies, addBot: lobby => MODES.falu.addBot(lobby), variants: () => MODES.falu.variants() });
 require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
   const user = userOf(req);
   if (!user) { ws.close(4001); return; }

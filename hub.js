@@ -14,8 +14,12 @@ const MATCH_MIN = 3, MATCH_TARGET = 6, MATCH_WAIT_MS = 20000;
 // Vadászatra: ha 30 mp után sincs meg a 3 ember, botokkal indul (legalább 4 fő legyen).
 const BOT_WAIT_MS = 30000, BOT_FILL = 4;
 const MODES = ['village', 'hunt'];
+// Aki játszani ment, annak a csapata ennyi ideig megvárja (utána a fogadó elfelejti).
+const PLAY_GRACE_MS = 45 * 60e3, LEAVE_GRACE_MS = 15000;
 
-function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
+function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants }) {
+  // Melyik játékmódok választhatók most (a falu mód egyelőre ki van kapcsolva).
+  const modes = () => (variants ? variants() : MODES);
   const users = new Map();     // uid → online jelenlét
   const parties = new Map();   // id → csapat
   const queue = [];            // { party, mode, since }
@@ -24,15 +28,17 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
   const send = (ws, m) => { try { ws.send(JSON.stringify(m)); } catch (e) { /* lezárult */ } };
   const toUser = (uid, m) => { const u = users.get(uid); if (u) for (const ws of u.socks) send(ws, m); };
   const all = m => { for (const u of users.values()) for (const ws of u.socks) send(ws, m); };
-  const byName = name => [...users.values()].find(u => u.name.toLowerCase() === String(name || '').trim().toLowerCase());
+  const online = u => u.socks.size > 0;
+  const byName = name => [...users.values()].find(u => online(u) && u.name.toLowerCase() === String(name || '').trim().toLowerCase());
 
+  // Aki épp játszik, az nem áll a fogadóban (de a csapata megvárja).
   function roster() {
-    return [...users.values()].map(u => ({ uid: u.uid, name: u.name, look: SHOP.publicLook(u.look), level: u.level || 1, emote: u.emote || null, party: u.party, x: Math.round(u.x), y: Math.round(u.y) }));
+    return [...users.values()].filter(online).map(u => ({ uid: u.uid, name: u.name, look: SHOP.publicLook(u.look), level: u.level || 1, emote: u.emote || null, party: u.party, x: Math.round(u.x), y: Math.round(u.y) }));
   }
   function partyView(p) {
     if (!p) return null;
     return { id: p.id, leader: p.leader, open: p.open, mode: p.mode, map: p.map, queued: queue.some(q => q.party === p),
-      members: p.members.map(uid => ({ uid, name: (users.get(uid) || {}).name || '?' })) };
+      members: p.members.map(uid => { const u = users.get(uid); return { uid, name: (u || {}).name || '?', away: !u || !online(u) }; }) };
   }
   function sendParty(p) { for (const uid of p.members) toUser(uid, { t: 'party', party: partyView(p) }); }
   function sendPartiesList() {
@@ -87,14 +93,16 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
   function startRoom(uids, mode, map) {
     const lobby = newLobby('falu');
     lobbies.set(lobby.code, lobby);
-    lobby.settings.variant = mode === 'hunt' ? 'hunt' : 'village';
+    lobby.settings.variant = modes().includes(mode) ? mode : 'hunt';
     const ok = k => FALU.MAPS[k] && (lobby.settings.variant === 'hunt' || !FALU.huntOnly(k));
     const maps = FALU.MAP_KEYS.filter(ok);
     lobby.settings.map = ok(map) ? map : maps[Math.floor(Math.random() * maps.length)];
     for (const uid of uids) {
-      const u = users.get(uid) || ACC.byId(uid);
-      if (!u) continue;
+      const u = users.get(uid);
+      // Aki nincs itt (épp egy másik játékban van), azt nem rakjuk be — csak foglalná a helyet.
+      if (!u || !online(u)) continue;
       const p = addPlayer(lobby, u.name, uid);
+      u.playing = lobby.code;
       toUser(uid, { t: 'go', code: lobby.code, pid: p.id, token: p.token });
     }
     // Vadászat kevesen: botok töltik fel (a szobagazda az előszobában ki is veheti őket).
@@ -104,7 +112,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
 
   /** Párosító: a sorban álló csapatokat egy szobába rakja, ha elég sokan vannak (vagy már régóta várnak). */
   function matchmake() {
-    for (const mode of MODES) {
+    for (const mode of modes()) {
       const waiting = queue.filter(q => q.mode === mode);
       const total = waiting.reduce((n, q) => n + q.party.members.length, 0);
       for (const q of waiting) for (const uid of q.party.members) toUser(uid, { t: 'queue', mode, waiting: total, need: MATCH_TARGET });
@@ -139,7 +147,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
       case 'set':
         if (!lead) return;
         if (m.open != null) p.open = !!m.open;
-        if (MODES.includes(m.mode)) p.mode = m.mode;
+        if (modes().includes(m.mode)) p.mode = m.mode;
         if (m.map === null || FALU.MAPS[m.map]) p.map = m.map;
         if (p.mode === 'village' && p.map && FALU.huntOnly(p.map)) p.map = null;
         unqueue(p);
@@ -180,7 +188,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
         // Egyedül is lehet: ilyenkor egyfős „csapatként” indulsz.
         const party = p || newParty(u.uid, false);
         if (party.leader !== u.uid) { toUser(u.uid, { t: 'toast', text: 'A csapat vezetője indítja a játékot.' }); return; }
-        const mode = MODES.includes(m.mode) ? m.mode : party.mode;
+        const mode = modes().includes(m.mode) ? m.mode : modes().includes(party.mode) ? party.mode : 'hunt';
         party.mode = mode;
         if (m.match) {
           if (!queue.some(q => q.party === party)) queue.push({ party, mode, since: now() });
@@ -206,8 +214,10 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
       users.set(user.id, u);
     }
     u.gone = 0;
+    u.playing = null;
+    clearTimeout(u.forget);
     u.socks.add(ws);
-    send(ws, { t: 'hello', uid: u.uid, me: ACC.byId(u.uid), x: u.x, y: u.y });
+    send(ws, { t: 'hello', uid: u.uid, me: ACC.byId(u.uid), x: u.x, y: u.y, modes: modes() });
     send(ws, { t: 'party', party: partyView(partyOf(u.uid)) });
     refresh();
 
@@ -237,14 +247,17 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot }) {
     ws.on('close', () => {
       u.socks.delete(ws);
       if (u.socks.size) return;
-      // Kis türelmi idő: ha csak oldalt váltott (pl. a játékba ment, és visszajött), ne essen szét a csapat.
+      // Türelmi idő: ha csak oldalt váltott, ne essen szét a csapat. Aki játszani ment, arra
+      // a játék végéig vár a csapata (különben minden kör után újra össze kéne állnotok).
       u.gone = now();
-      setTimeout(() => {
-        if (u.socks.size || !u.gone) return;
+      clearTimeout(u.forget);
+      u.forget = setTimeout(() => {
+        if (u.socks.size) return;
         leaveParty(u.uid);
         users.delete(u.uid);
         refresh();
-      }, 15000);
+      }, u.playing ? PLAY_GRACE_MS : LEAVE_GRACE_MS);
+      if (u.forget.unref) u.forget.unref();
       refresh();
     });
   }

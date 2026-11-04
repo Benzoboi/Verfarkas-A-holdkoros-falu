@@ -4,6 +4,8 @@
 const path = require('path');
 const { EventEmitter } = require('events');
 const REPO = path.join(__dirname, '..');
+// A falu mód most ki van kapcsolva, de a kódja megmaradt: a tesztek bekapcsolva nézik végig.
+process.env.FALU_VILLAGE = '1';
 const srv = require(path.join(REPO, 'server.js'));
 const SHOP = require(path.join(REPO, 'public/falu/shop.js'));
 const MODE = srv.MODES.falu;

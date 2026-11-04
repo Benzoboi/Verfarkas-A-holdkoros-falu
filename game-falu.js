@@ -72,6 +72,17 @@ const meta = {
 /** Lobbik, ahol most van élő kapcsolat — csak ezeket léptetjük. */
 const live = new Set();
 
+/* A vérfarkas falu mód egyelőre ki van kapcsolva: csak a Vadászat választható.
+   A kód megmaradt; FALU_VILLAGE=1 node server.js visszahozza. */
+let VILLAGE = process.env.FALU_VILLAGE === '1';
+const variants = () => (VILLAGE ? ['village', 'hunt'] : ['hunt']);
+/** Ha a falu mód ki van kapcsolva, az előszobában lévő szoba vadászatra áll át (a futó játék végigmehet). */
+function enforceVariant(lobby) {
+  if (VILLAGE || lobby.phase !== 'lobby' || !lobby.settings || lobby.settings.variant === 'hunt') return false;
+  lobby.settings.variant = 'hunt';
+  return true;
+}
+
 /* ================================================================ mód-felület */
 
 /* Előbeállítások. Normál (alap): evés, ivás, favágás, lámpásolaj és éjjeli feladatok.
@@ -102,7 +113,7 @@ function defaultSettings() {
     // corpses: 'icon' (látszik a halál oka) | 'inspect' (meg kell vizsgálni); nightTasks: éjjeli ✦ feladatok
     map: FALU.DEFAULT_MAP,
     // events: véletlen események (telihold, vihar, vásárnap, köd)
-    variant: 'village',  // 'village' (vérfarkas falu) | 'hunt' (Vadászat: 1 farkas, 1 puskás vadász, aranygyűjtés)
+    variant: VILLAGE ? 'village' : 'hunt',  // 'village' (vérfarkas falu) | 'hunt' (Vadászat: 1 farkas, 1 puskás vadász, aranygyűjtés)
     huntSec: 240
   };
 }
@@ -111,6 +122,7 @@ function suggest(lobby) { return recFor(lobby); }
 
 function reset(lobby) {
   lobby.phase = 'lobby';
+  enforceVariant(lobby);
   if (!lobby.g || !lobby.g.avatars) {
     lobby.g = { avatars: {}, sockets: [], dirty: true, clock: null, lit: '', rosterKey: '', game: null };
     return;
@@ -118,6 +130,7 @@ function reset(lobby) {
   const g = lobby.g;
   g.game = null;
   g.clock = null;
+  g.again = [];
   for (const p of lobby.players) p.spectator = false;
   for (const a of Object.values(g.avatars)) { resetAvatar(a); a.spectator = false; }
   g.dirty = true;
@@ -135,6 +148,7 @@ function resetAvatar(a) {
 function restore(lobby, delta) {
   const g = lobby.g;
   if (!g || !g.avatars) return reset(lobby);
+  enforceVariant(lobby);
   g.sockets = [];
   g.dirty = true; g.rosterKey = ''; g.lit = ''; g.fires = ''; g.needsAt = 0;
   const shift = v => (v ? v + delta : 0);
@@ -304,6 +318,7 @@ function lobbyState(lobby) {
     t: 'lobby', phase: lobby.phase, host: lobby.hostId, n,
     settings: lobby.settings,
     rec: recFor(lobby, n),
+    variants: variants(),
     err: isHunt(lobby) ? (n < 3 ? 'A vadászathoz legalább 3 játékos kell.' : null) : FR.validate(n, lobby.settings.selected)
   };
 }
@@ -342,12 +357,13 @@ function sendDoors(lobby) {
   broadcast(lobby, { t: 'doors', broken: game ? [...game.broken] : [], planks: game ? game.planks : {} });
 }
 
-function sendLamps(lobby) {
+function lampsOut(lobby) {
   const game = GAME(lobby);
   const out = game ? [...game.lampsOut] : [];
   if (eventIs(lobby, 'storm')) for (let i = 0; i < WD(lobby).LAMPS.length; i++) if (!out.includes(i)) out.push(i);
-  broadcast(lobby, { t: 'lamps', out });
+  return out;
 }
+function sendLamps(lobby) { broadcast(lobby, { t: 'lamps', out: lampsOut(lobby) }); }
 
 function sendPrints(lobby) {
   const game = GAME(lobby);
@@ -366,15 +382,17 @@ const CORPSE_TRUTH = {
   vote: 'a falu akasztotta fel.'
 };
 
-function sendCorpses(lobby) {
+/** Amit a holttestekből bárki láthat: csak a már kihirdetett halottakét (az éjszakaiakét hajnaltól), és az okot csak ha nem titok. */
+function corpseList(lobby) {
   const game = GAME(lobby);
-  const icon = lobby.settings.corpses === 'icon';
-  const list = game ? game.corpses.map(c => ({
+  if (!game) return [];
+  const icon = lobby.settings.corpses === 'icon' || isHunt(lobby);
+  return game.corpses.filter(c => game.publicDead.has(c.id)).map(c => ({
     id: c.id, x: c.x, y: c.y, area: c.area, hanged: c.hanged, look: c.look,
     cause: icon || c.cause === 'vote' || c.cause === 'hunter' ? c.cause : undefined
-  })) : [];
-  broadcast(lobby, { t: 'corpses', list });
+  }));
 }
+function sendCorpses(lobby) { broadcast(lobby, { t: 'corpses', list: corpseList(lobby) }); }
 
 function sendVotes(lobby) {
   const game = GAME(lobby);
@@ -485,13 +503,13 @@ function connect(lobby, p, ws) {
   send(ws, roleInfo(lobby, p.id));
   if (game) {
     send(ws, { t: 'doors', broken: [...game.broken], planks: game.planks });
-    send(ws, { t: 'lamps', out: [...game.lampsOut] });
+    send(ws, { t: 'lamps', out: lampsOut(lobby) });
     send(ws, { t: 'prints', list: game.prints });
-    send(ws, { t: 'corpses', list: game.corpses });
+    send(ws, { t: 'corpses', list: corpseList(lobby) });
     send(ws, { t: 'votes', v: game.votes });
     for (const c of game.journal[p.id] || []) send(ws, { t: 'clue', text: c.text, day: c.day, old: true });
     if (!a.alive) send(ws, { t: 'dead' });
-    if (game.result) send(ws, overMsg(lobby));
+    if (game.result) { send(ws, overMsg(lobby)); send(ws, againState(lobby)); }
     if (roleOf(lobby, p.id) === 'hunter') send(ws, { t: 'traps', list: game.traps });
     sendBoard(lobby, ws);
     sendTrial(lobby, ws);
@@ -524,6 +542,11 @@ function connect(lobby, p, ws) {
       a.moving = false;
       a.hold = null;
       g.dirty = true;
+      // Aki elment, arra már nem várunk a „Még egy kör!”-nél.
+      if (lobby.phase === 'over') {
+        const st = againState(lobby);
+        if (st.ids.length && st.ids.length >= st.need) rematch(lobby); else broadcast(lobby, st);
+      }
     }
     sendRoster(lobby);
   });
@@ -575,15 +598,52 @@ function handle(lobby, p, a, ws, msg) {
     case 'kick': if (isHost) onKick(lobby, msg); return;
     case 'bot': if (isHost) onBot(lobby, ws, msg); return;
     case 'toLobby':
-      if (isHost && lobby.phase !== 'lobby') {
-        reset(lobby);
-        broadcast(lobby, { t: 'reset' });
-        sendLobby(lobby); sendRoster(lobby); sendTime(lobby);
-        sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
-        for (const pl of lobby.players) sendRole(lobby, pl.id);
-      }
+      if (isHost && lobby.phase !== 'lobby') toLobby(lobby);
       return;
+    case 'again': return onAgain(lobby, p, isHost, msg);
   }
+}
+
+/** Vissza az előszobába: új kör ugyanazokkal a játékosokkal és beállításokkal. */
+function toLobby(lobby) {
+  reset(lobby);
+  broadcast(lobby, { t: 'reset' });
+  sendLobby(lobby); sendRoster(lobby); sendTime(lobby);
+  sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
+  for (const pl of lobby.players) sendRole(lobby, pl.id);
+}
+
+/* ============================================================ Még egy kör! */
+
+/** Kik kérnek még egy kört (csak az online emberek számítanak; a botok mindig jönnek). */
+function againState(lobby) {
+  const g = lobby.g, want = g.again || [];
+  const online = lobby.players.filter(p => !p.bot && g.sockets.some(s => s.pid === p.id)).map(p => p.id);
+  return { t: 'again', ids: want.filter(id => online.includes(id)), need: online.length };
+}
+
+/**
+ * A kör végén bárki kérhet még egy kört. Ha minden online ember kérte, vagy a szobagazda
+ * a „Kezdjük most!”-ot nyomta, azonnal indul az új vadászat — az előszoba kihagyásával.
+ */
+function onAgain(lobby, p, isHost, msg) {
+  if (lobby.phase !== 'over') return;
+  const g = lobby.g;
+  g.again = g.again || [];
+  if (msg.off) g.again = g.again.filter(id => id !== p.id);
+  else if (!g.again.includes(p.id)) g.again.push(p.id);
+  const st = againState(lobby);
+  if ((isHost && msg.now) || (st.need && st.ids.length >= st.need)) return rematch(lobby);
+  broadcast(lobby, st);
+}
+
+function rematch(lobby) {
+  const g = lobby.g;
+  g.again = [];
+  toLobby(lobby);
+  // A hibaüzenet (pl. kevés játékos) a szobagazdához megy; ilyenkor az előszobában maradtok.
+  const hostWs = { send: text => { for (const s of g.sockets) if (s.pid === lobby.hostId) s.ws.send(text); } };
+  startGame(lobby, hostWs);
 }
 
 /* ================================================================= előszoba */
@@ -638,7 +698,7 @@ function onOpts(lobby, msg) {
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
   if (msg.trial != null) s.trial = !!msg.trial;
-  if (['village', 'hunt'].includes(msg.variant)) s.variant = msg.variant;
+  if (variants().includes(msg.variant)) s.variant = msg.variant;
   if (msg.huntSec != null) s.huntSec = num(msg.huntSec, 60, 900, s.huntSec || 240);
   if (PRESETS[msg.preset]) {
     Object.assign(s, PRESETS[msg.preset]);
@@ -734,6 +794,7 @@ function onKick(lobby, msg) {
 
 function startGame(lobby, ws) {
   if (lobby.phase !== 'lobby') return;
+  if (enforceVariant(lobby)) sendLobby(lobby);
   syncHouses(lobby);
   if (isHunt(lobby)) return startHunt(lobby, ws);
   if (lobby.players.some(p => p.bot)) { send(ws, { t: 'toast', text: 'Botok csak vadászatban játszanak — vedd ki őket, vagy válts vadászatra.' }); return; }
@@ -1095,7 +1156,8 @@ function announceDeath(lobby, n) {
   if (game.drunk.has(n.id)) role = '🍺 Részeges (valójában ' + roleLabel(real) + ')';
   game.publicDead.add(n.id);
   // Vizsgálós módban az éjszakai halál oka titok: oda kell menni és megnézni.
-  const secret = lobby.settings.corpses === 'inspect' && !['vote', 'hunter'].includes(n.cause);
+  // (Vadászatkor nincs vizsgálat, ott mindig kiderül.)
+  const secret = lobby.settings.corpses === 'inspect' && !isHunt(lobby) && !['vote', 'hunter'].includes(n.cause);
   const text = secret ? 'Holttestet találtak ' + (n.place || 'a faluban') + ': ' + name + '. Hogy mi történt, azt csak a holttest árulja el.'
                       : DEATH_TEXT[n.cause](name);
   broadcast(lobby, { t: 'death', id: n.id, name, cause: secret ? null : n.cause, role, text });
@@ -1161,8 +1223,8 @@ function overMsg(lobby) {
       role: roleLabel(roleOf(lobby, p.id)),
       won: game.result.winners.includes(p.id)
     })),
-    // „Mi történt valójában?” — napokra, éjszakákra bontva
-    timeline: game.timeline || []
+    // „Mi történt valójában?” — napokra, éjszakákra bontva (vadászatkor nincs értelme, ott nem mutatjuk)
+    timeline: isHunt(lobby) ? [] : game.timeline || []
   };
 }
 
@@ -1176,6 +1238,8 @@ function endGame(lobby, result) {
   sendTime(lobby);
   sendLobby(lobby);
   broadcast(lobby, overMsg(lobby));
+  lobby.g.again = [];
+  broadcast(lobby, againState(lobby));
   lobby.g.dirty = true;
 }
 
@@ -1917,7 +1981,8 @@ function onSay(lobby, p, a, msg) {
   const t = now();
   if (t - a.lastSay < SAY_COOLDOWN_MS) return;
   a.lastSay = t;
-  const game = GAME(lobby);
+  // A játék vége után már nincs titok: holtak és élők újra egymás közt beszélgetnek.
+  const game = GAME(lobby) && !GAME(lobby).result ? GAME(lobby) : null;
   const g = lobby.g;
   const deliver = (pred, extra) => {
     const out = JSON.stringify(Object.assign({ t: 'say', id: p.id, text }, extra || {}));
@@ -1957,7 +2022,7 @@ const PING_COOLDOWN_MS = 2500;
 /** Gyorsjelzés: mint egy kiáltás — a környéken látják. A „Gyanús!” a melletted állóra mutat. */
 /** Emote (tánc, integetés…): akik a közelben látnak, látják. Farkasként, haldokolva, halottként nem. */
 function onEmote(lobby, p, a, msg) {
-  const k = msg.k | 0, t = now(), game = GAME(lobby);
+  const k = msg.k | 0, t = now(), game = GAME(lobby) && !GAME(lobby).result ? GAME(lobby) : null;
   if (t - (a.lastEmote || 0) < 900) return;
   if (game && (!a.alive || a.wolfForm || a.dyingUntil || a.sleeping)) return;
   const u = p.uid && ACC ? ACC.byId(p.uid) : null;
@@ -2285,7 +2350,7 @@ function villageActions(lobby, a, game, t) {
     }
     if (lobby.settings.corpses === 'inspect') {
       const done = game.inspected && game.inspected[a.pid];
-      const c = game.corpses.find(c => !c.hanged && c.area === a.area && Math.hypot(c.x - a.x, c.y - a.y) <= 20 && !(done && done.includes(c.id)));
+      const c = game.corpses.find(c => !c.hanged && game.publicDead.has(c.id) && c.area === a.area && Math.hypot(c.x - a.x, c.y - a.y) <= 20 && !(done && done.includes(c.id)));
       if (c) return { id: 'inspect', label: 'Megvizsgálni: ' + nameOf(lobby, c.id), ms: 2500, target: c.id };
     }
     const board = WD(lobby).BOARD;
@@ -2784,5 +2849,6 @@ setInterval(() => {
 module.exports = {
   PRESETS,
   meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect, useAccounts, addBot,
+  variants, setVillage: on => { VILLAGE = !!on; },
   _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent, isNight, perform }
 };
