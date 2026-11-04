@@ -1895,7 +1895,12 @@
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         if (!occ(tx, ty)) continue;
-        er.fillRect(tx * T, ty * T, T, T);   // maga az épület látszik
+        // Maga a takaró tárgy látszik. Egy magányos sziklatömb kerek: ott csak a kő alakját hagyjuk ki
+        // az árnyékból (a négyzet sarkaiban fű van — különben világos négyzet maradna a kő körül).
+        const lone = F.tileAt(tx, ty) === '^' && F.tileAt(tx - 1, ty) !== '^' && F.tileAt(tx + 1, ty) !== '^' && F.tileAt(tx, ty - 1) !== '^' && F.tileAt(tx, ty + 1) !== '^';
+        if (lone) er.fillEllipse(tx * T + T / 2, ty * T + T / 2 + 1, T - 2, T - 3);
+        else if (F.tileAt(tx, ty) === '^' && F.tileAt(tx, ty - 1) !== '^') er.fillRect(tx * T, ty * T + 3, T, T - 3);   // sziklafal felső széle: fölötte fűperem
+        else er.fillRect(tx * T, ty * T, T, T);   // fal, ház: az egész csempe látszik
         if (occ(tx - 1, ty) && occ(tx + 1, ty) && occ(tx, ty - 1) && occ(tx, ty + 1)) continue;
         const cx = tx * T + T / 2, cy = ty * T + T / 2;
         if (Math.abs(cx - ex) < T / 2 && Math.abs(cy - ey) < T / 2) continue;   // csak ha a szem tényleg benne van (a fal közvetlenül előtted is takar)
