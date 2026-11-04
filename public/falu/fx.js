@@ -210,6 +210,15 @@
     }
 
     const EFFECTS = {
+      // Por a lábak alatt (a kliens maga indítja lépésenként) és szikra az utcai lámpákból
+      dust(m) {
+        spray(2, m.x, m.y - 1, { key: 'puff', color: m.c || 0xb09a78, speed: [2, 6], grow: 1.6, scale: 0.22, life: 420, alpha: 0.45 });
+        return [];
+      },
+      ember(m) {
+        spray(1, m.x, m.y, { color: [0xffd070, 0xff9a40], angle: -Math.PI / 2, spread: 0.7, speed: [4, 9], life: 1100, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return [];
+      },
       // Bújócska: megbökés (por), megtalálás (szikrák), álcázás (füstpamacs), kukucs (zörgés a közelben)
       poke(m) {
         spray(6, m.x, m.y - 6, { key: 'puff', color: [0x9a8a78, 0xb8a888], speed: [4, 10], grow: 1.6, scale: 0.3, life: 500, alpha: 0.6 });

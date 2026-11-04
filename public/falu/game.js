@@ -465,7 +465,15 @@
         BANNER.show(myRole() === 'seeker' ? 'Indulj, keresd meg őket!' : 'Jön a kereső!', { sub: myRole() === 'seeker' ? '[E]: megbökni a gyanús tárgyat' : 'Ne mozdulj…', ms: 2400 });
         SND.play('bell');
         break;
-      case 'fx': if (FX) FX.effect(m, listener(), S.myId, ents); break;
+      case 'fx':
+        if (FX) FX.effect(m, listener(), S.myId, ents);
+        {
+          // Akit eltaláltak, egy pillanatra fehéren felvillan; a közelben eldördülő lövés kicsit megrázza a képet.
+          const vic = ents.get(m.hit || m.victim);
+          if (vic && (m.kind === 'shot' || m.kind === 'arrow' || m.kind === 'attack')) vic.flashUntil = performance.now() + 110;
+          if (scene && m.kind === 'shot' && m.by !== S.myId && m.area === area && Math.hypot(m.x - me.x, m.y - me.y) < 9 * T) scene.cameras.main.shake(110, 0.0025);
+        }
+        break;
       case 'time': {
         const prev = S.clock && S.clock.phase;
         timeOffset = m.now - Date.now();
@@ -804,6 +812,9 @@
     for (const k of ['light-big', 'light-me', 'light-small', 'light-lantern-me']) this.lightImgs[k] = this.make.image({ key: k, add: false }).setOrigin(0.5);
     this.textures.addCanvas('lantern-glow', ART.lightTexture(96, 1));
     this.lanternGlow = this.add.image(0, 0, 'lantern-glow').setTint(0xffb050).setBlendMode('ADD').setDepth(50001).setVisible(false);
+    // Színes, puha fényudvarok (lámpák, lámpások, ablakok, kandalló): a sötétség fölött, összeadó keveréssel
+    this.textures.addCanvas('warm-glow', ART.lightTexture(40, 1));
+    this.glowPool = [];
     this.textures.addCanvas('light-lamp', ART.lightTexture(52, 0.95));
     this.textures.addCanvas('light-win', ART.lightTexture(26, 0.75));
     this.textures.addCanvas('light-candle', ART.lightTexture(56, 1));
@@ -962,6 +973,7 @@
     this.lampGlow = F.LAMPS.map(([x, y]) => this.add.image(x, y, 'glow').setScale(1.6).setDepth(50001).setBlendMode('ADD').setVisible(false));
     // Holdfény a kastély gótikus ablakain át: ferde, kékes fénysávok a padlón (ahol előtte szabad a padló).
     this.moonBeams = [];
+    this.moonCut = this.make.image({ key: 'moonbeam', add: false }).setOrigin(0);
     if (theme.indoor) {
       if (!this.textures.exists('moonbeam')) this.textures.addCanvas('moonbeam', ART.moonbeamTexture());
       const open = (x, y) => !F.solidTile(x, y);
@@ -969,7 +981,7 @@
         if (F.GRID[y][x] !== 'V' || F.tileAt(x, y + 1) === 'V' || ART.wallDecor(x, y) !== 'window') continue;
         if (!open(x, y + 1) || !open(x + 1, y + 2)) continue;
         const bx = x * T + 2, by = y * T + 12;
-        this.moonBeams.push({ x: bx, y: by, img: this.add.image(bx, by, 'moonbeam').setOrigin(0).setDepth(50001).setBlendMode('ADD').setTint(0x7a9ad8).setVisible(false) });
+        this.moonBeams.push({ x: bx, y: by, cloud: 1, img: this.add.image(bx, by, 'moonbeam').setOrigin(0).setDepth(50001).setBlendMode('ADD').setTint(0x7a9ad8).setVisible(false) });
       }
     }
 
@@ -1486,6 +1498,44 @@
     }
   }
 
+  /**
+   * Színes, puha fények a sötétség fölött: a lámpák, lámpások és ablakok meleg fényudvara lobog,
+   * bent a kandalló narancsosan, a gyertyák halványan. Néha egy-egy szikra száll fel az utcai lámpákból.
+   */
+  function drawGlows(sc, level, vp, time) {
+    const pool = sc.glowPool;
+    let n = 0;
+    const put = (x, y, color, scale, alpha) => {
+      let g = pool[n];
+      if (!g) { g = sc.add.image(0, 0, 'warm-glow').setBlendMode('ADD').setDepth(50001); pool.push(g); }
+      g.setVisible(true).setPosition(x, y).setTint(color).setScale(scale).setAlpha(alpha);
+      n++;
+    };
+    const storm = S.event && S.event.key === 'storm';
+    const fl = (k, a) => 1 + a * Math.sin(time / 110 + k) + a * 0.6 * Math.sin(time / 41 + k * 1.7);
+    if (vp.area > 0 && level > 0.01) {
+      const h = F.HOMES[vp.area - 1];
+      const hearth = sc.hearths && sc.hearths.find(hh => hh.home === h.id);
+      for (const [lx, ly, c] of INDOOR_LIGHTS[h.id] || []) {
+        if (c === 'f') { if (!hearth || hearth.burning) put(lx, ly, 0xff8a30, 1.5 * fl(lx, 0.05), 0.22 * level); }
+        else put(lx, ly, 0xffc070, 0.75 * fl(lx, 0.03), 0.12 * level);
+      }
+    } else if (vp.area === 0 && level > 0.15) {
+      if (!storm) {
+        F.LAMPS.forEach(([lx, ly], i) => {
+          if (S.lampsOut.has(i)) return;
+          put(lx, ly - 4, 0xffb860, 1.35 * fl(i * 3.1, 0.035), 0.17 * level);
+          if (Math.random() < 0.004 && FX) FX.effect({ kind: 'ember', x: lx, y: ly - 8, area: 0 }, listener(), S.myId, ents);
+        });
+        for (const wg of sc.winGlass) if (S.lit.has(wg.home)) put(wg.x, wg.y, 0xffc878, 0.6, 0.11 * level);
+        for (const [px, py] of sc.propLights) put(px, py, 0xffb050, 1.25 * fl(px, 0.04), 0.15 * level);
+        for (const b of sc.festoon) if (b.i % 3 === 0) put(b.img.x, b.img.y, b.img.tintTopLeft || 0xffd080, 0.45, 0.12 * level);
+      }
+      for (const e of ents.values()) if (e.seen && (e.flags & 256) && e !== ents.get(S.myId)) put(e.x, e.y - 8, 0xffa850, 1.05 * fl(e.x, 0.03), 0.13 * level);
+    }
+    for (let i = n; i < pool.length; i++) if (pool[i].visible) pool[i].setVisible(false);
+  }
+
   function drawDarkness(sc, level) {
     const rt = sc.dark;
     rt.clear();
@@ -1545,7 +1595,7 @@
     for (const wg of sc.winGlass) if (S.lit.has(wg.home)) rt.erase('light-win', wg.x - 26, wg.y - 20);
     // Töklámpások
     if (!(S.event && S.event.key === 'storm')) for (const [gx, gy] of F.GLOWS) rt.erase('light-win', gx - 26, gy - 26);
-    if (!(S.event && S.event.key === 'storm')) for (const b of sc.moonBeams) rt.erase('moonbeam', b.x, b.y);
+    if (!(S.event && S.event.key === 'storm')) for (const b of sc.moonBeams) rt.erase(sc.moonCut.setAlpha(b.cloud == null ? 1 : b.cloud), b.x, b.y);
     for (const [px, py] of sc.propLights) rt.erase('light-lamp', px - 52, py - 46);
     for (const b of sc.festoon) if (b.i % 3 === 0) rt.erase('light-win', b.img.x - 26, b.img.y - 20);
   }
@@ -1978,7 +2028,11 @@
           const d = Math.hypot(e.x - me.x, e.y - me.y);
           if (d < 9 * T && steps < 4 && !(e.flags & 4)) {
             steps++;
-            SND.play(stepSound(e), { dx: e.x - me.x, dy: e.y - me.y, range: 9 * T, vol: id === S.myId ? 0.7 : 0.55 });
+            const snd = stepSound(e);
+            SND.play(snd, { dx: e.x - me.x, dy: e.y - me.y, range: 9 * T, vol: id === S.myId ? 0.7 : 0.55 });
+            // Por a lábak alatt földúton, homokon, hóban (fűben és kövön nem).
+            const dust = snd === 'step_dirt' ? 0xb09a78 : snd === 'step_sand' ? 0xe0cf9a : snd === 'step_snow' ? 0xf4f8ff : 0;
+            if (dust && FX && !(e.flags & 131072) && area === F.areaAt(e.x, e.y)) FX.effect({ kind: 'dust', x: e.x, y: e.y, area, c: dust }, listener(), S.myId, ents);
           }
         }
       }
@@ -1995,7 +2049,10 @@
       e.sprite.setVisible(visible).setPosition(e.x, e.y).setFrame(frame).setDepth(e.y)
         .setAngle(disg ? (e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
         .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
-      if (dying) e.sprite.setTint(0xff8a8a);
+      // Járás közben lépésenként egy képpontnyit „ugrik”, állva lassan lélegzik.
+      if (e.moving && !disg && !dying && !asleep && !ghost) e.sprite.y -= Math.floor(time / 130) % 2;
+      if (e.flashUntil > performance.now()) e.sprite.setTintFill(0xffffff);
+      else if (dying) e.sprite.setTint(0xff8a8a);
       else if (scent) e.sprite.setTintFill(0xc0302a);
       else if (ghost) e.sprite.setTint(0x9fb8ff);
       else if (e.flags & 8) e.sprite.setTint(0xffb0a0);
@@ -2009,7 +2066,10 @@
         const po = EM.pose(em.k, performance.now() - em.t0);
         if (po.dir != null) e.sprite.setFrame(po.dir * 3 + po.step);
         e.sprite.y += po.dy; e.sprite.setAngle(po.ang).setScale(po.sx, po.sy);
-      } else if (e.sprite.scaleX !== 1 || e.sprite.scaleY !== 1) e.sprite.setScale(1);
+      } else {
+        const idle = !e.moving && !disg && !dying && !asleep && !isWolfForm;
+        e.sprite.setScale(1, idle ? 1 + 0.018 * Math.sin(time / 650 + (e.x % 7)) : 1);
+      }
       // Lábnyom (a boltból): séta közben, emberként.
       const tr = e.look && e.look.trail;
       if (tr && EM && visible && e.moving && !isWolfForm && !disg && !ghost && !dying && !hiddenBehind(e, id, vp) && time > (e.trailAt || 0)) {
@@ -2109,7 +2169,12 @@
     // Aki a vitorla mögött jár, annak a vitorla áttetsző — ne takarja el.
     for (const s of this.sails) s.img.setAlpha(me.x > s.x0 && me.x < s.x1 && me.y > s.y0 && me.y < s.by ? 0.35 : 0.97);
     const moonOn = level > 0.15 && vp.area === 0 && !(S.event && S.event.key === 'storm');
-    for (const b of this.moonBeams) b.img.setVisible(moonOn).setAlpha(level * (0.38 + 0.06 * Math.sin(time / 1400 + b.x)));
+    // Élő holdfény: lassan átúszó felhők halványítják, aztán újra kivilágosodik (sugaranként más ütemben).
+    for (const b of this.moonBeams) {
+      const w = 0.5 + 0.5 * Math.sin(time / 7000 + b.x / 240 + b.y / 400);
+      b.cloud = 0.35 + 0.65 * w * w;
+      b.img.setVisible(moonOn).setAlpha(level * b.cloud * (0.42 + 0.06 * Math.sin(time / 1400 + b.x)));
+    }
     updateHearths(this, time, level, vp);
     if (this.gunSprite) { const here = this.gunSprite.area === vp.area; this.gunSprite.setVisible(here); this.gunGlow.setVisible(here); }
     const lanternLit = level > 0.3 && vp.area === 0 && S.alive && !S.needs.sleeping && myLight() === 'light-lantern-me';
@@ -2141,6 +2206,7 @@
     } else this.alertMark.setVisible(false);
 
     drawDarkness(this, level);
+    drawGlows(this, level, vp, time);
     FX.update(time, {
       level, vpArea: vp.area, cam: this.cameras.main, event: S.event, lit: S.lit, fires: S.needs.on ? S.fires : null, dying: !!S.dying, phase: S.phase,
       rest: S.needs.sleepOn && S.alive && !S.needs.sleeping ? S.needs.r : 100, me: vp
