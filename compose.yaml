@@ -1,18 +1,29 @@
-# Indítás:  docker compose up -d --build     Leállítás:  docker compose down
+# Éles indítás a szerveren (192.168.0.50), az Nginx Proxy Manager mögött:
+#   docker compose up -d --build        Leállítás: docker compose down
 # A fiókok, az arany és a mentett szobák a "verfarkas-data" kötetben maradnak meg.
+#
+# A konténer nem nyit portot a helyi hálóra: csak az Nginx Proxy Manager éri el a saját
+# Docker-hálózatán (ott a címe: verfarkas:4600). Ellenőrzésre a szerverről: curl http://127.0.0.1:4600/api/whoami
 services:
   verfarkas:
     build: .
     container_name: verfarkas
     restart: unless-stopped
     ports:
-      - "4600:4600"
+      - "127.0.0.1:4600:4600"
     environment:
-      # Éles domainen állítsd be (https esetén a süti is Secure lesz):
-      PUBLIC_URL: ${PUBLIC_URL:-}
-      # A konténerbe minden kérés a Docker hálózatán át érkezik: a valódi IP a továbbító fejlécben van.
-      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # A publikus cím: a süti ettől Secure (csak https-en megy át).
+      PUBLIC_URL: ${PUBLIC_URL:-https://holdkorosfalu.hu}
+      # Az nginx mögött a valódi IP az X-Forwarded-For utolsó eleme (a belépési korláthoz).
+      TRUST_PROXY: "1"
     volumes:
       - verfarkas-data:/data
+    networks:
+      - default
+      - npm
 volumes:
   verfarkas-data:
+networks:
+  npm:
+    external: true
+    name: ${NPM_NETWORK:-nginx-proxy-manager_default}

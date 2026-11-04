@@ -76,7 +76,10 @@ function create(opts) {
     setStats: db.prepare('UPDATE users SET stats = ?, xp = xp + ? WHERE id = ?')
   };
 
-  const hash = (pass, salt) => crypto.scryptSync(String(pass), salt, 64).toString('hex');
+  // Aszinkron scrypt: a jelszó ellenőrzése közben a játékok tovább futnak (a szinkron változat
+  // minden belépésnél megakasztotta volna az egész szervert).
+  const scrypt = require('util').promisify(crypto.scrypt);
+  const hash = async (pass, salt) => (await scrypt(String(pass), salt, 64)).toString('hex');
   const now = () => Date.now();
   const listeners = new Set();
   /** Valakinek változott az aranya / a ruhatára: a nyitott oldalai frissítsenek. */
@@ -108,24 +111,27 @@ function create(opts) {
   }
 
   /** Új fiók. Hibánál { error }. */
-  function register(name, pass) {
+  async function register(name, pass) {
     name = String(name || '').trim();
     if (!/^[\p{L}\p{N}_.-]{3,16}$/u.test(name)) return { error: 'A név 3–16 karakter legyen (betű, szám, _ . -).' };
     if (String(pass || '').length < 6) return { error: 'A jelszó legalább 6 karakter legyen.' };
     if (q.byName.get(name)) return { error: 'Ez a név már foglalt.' };
     const salt = crypto.randomBytes(16).toString('hex');
     const look = SHOP.randomFreeLook(crypto.randomInt(1e9));
-    const r = q.insert.run(name, hash(pass, salt), salt, JSON.stringify(look), '[]', now());
+    const h = await hash(pass, salt);
+    let r;
+    // A hash alatt valaki más is lefoglalhatta a nevet.
+    try { r = q.insert.run(name, h, salt, JSON.stringify(look), '[]', now()); } catch (e) { return { error: 'Ez a név már foglalt.' }; }
     const uid = Number(r.lastInsertRowid);
     q.ledger.run(uid, START_GOLD, 'kezdő arany', now());
     return { user: profile(q.byId.get(uid)), token: newSession(uid) };
   }
 
-  function login(name, pass) {
+  async function login(name, pass) {
     const u = q.byName.get(String(name || '').trim());
     // Ugyanannyi ideig tart akkor is, ha nincs ilyen fiók (ne lehessen neveket kitalálni).
     const salt = u ? u.salt : 'x'.repeat(32);
-    const h = Buffer.from(hash(pass, salt), 'hex');
+    const h = Buffer.from(await hash(pass, salt), 'hex');
     const ok = u && crypto.timingSafeEqual(h, Buffer.from(u.pass, 'hex'));
     if (!ok) return { error: 'Hibás név vagy jelszó.' };
     return { user: profile(u), token: newSession(u.id) };
@@ -133,24 +139,24 @@ function create(opts) {
 
   function logout(token) { if (token) q.sessionDel.run(token); }
 
-  function passOk(u, pass) {
-    const h = Buffer.from(hash(pass, u.salt), 'hex');
+  async function passOk(u, pass) {
+    const h = Buffer.from(await hash(pass, u.salt), 'hex');
     return crypto.timingSafeEqual(h, Buffer.from(u.pass, 'hex'));
   }
   /** Jelszócsere: a régi jelszóval; minden más eszközről kijelentkeztet, új munkamenetet ad. */
-  function changePassword(uid, oldPass, pass) {
+  async function changePassword(uid, oldPass, pass) {
     const u = q.byId.get(uid);
-    if (!u || !passOk(u, oldPass)) return { error: 'Hibás a jelenlegi jelszó.' };
+    if (!u || !(await passOk(u, oldPass))) return { error: 'Hibás a jelenlegi jelszó.' };
     if (String(pass || '').length < 6) return { error: 'Az új jelszó legalább 6 karakter legyen.' };
     const salt = crypto.randomBytes(16).toString('hex');
-    q.setPass.run(hash(pass, salt), salt, uid);
+    q.setPass.run(await hash(pass, salt), salt, uid);
     q.sessionsOf.run(uid);
     return { user: byId(uid), token: newSession(uid) };
   }
   /** Fiók törlése (a jelszóval megerősítve): minden adata megy vele. */
-  function deleteAccount(uid, pass) {
+  async function deleteAccount(uid, pass) {
     const u = q.byId.get(uid);
-    if (!u || !passOk(u, pass)) return { error: 'Hibás jelszó.' };
+    if (!u || !(await passOk(u, pass))) return { error: 'Hibás jelszó.' };
     q.del.run(uid);
     changed(uid);
     return { ok: true };

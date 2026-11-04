@@ -289,15 +289,18 @@ const userOf = req => ACC.fromToken(accounts.cookieOf(req, ACC.COOKIE));
 
 // Belépési kísérletek korlátja IP-nként (10 hibás próba után 5 perc szünet).
 const loginFails = new Map();
-// A játékos IP-je. A továbbító fejléceket (CF-Connecting-IP, X-Forwarded-For) csak akkor hisszük el,
-// ha a kérés a gépről magáról jön (pl. a cloudflared alagútból), vagy TRUST_PROXY=1 (Docker mögött) —
-// különben a helyi hálón bárki hamis IP-vel kerülhetné meg a belépési korlátot.
+// A játékos IP-je (a belépési és regisztrációs korláthoz).
+// - Ha a kérés a gépről magáról jön (a cloudflared alagút): a CF-Connecting-IP (azt a Cloudflare írja felül).
+// - TRUST_PROXY=1 (Docker-konténer egy nginx / Nginx Proxy Manager mögött): az X-Forwarded-For UTOLSÓ eleme.
+//   Az nginx a látogató által küldött listához fűzi hozzá a valódi címet: az eleje hamisítható, a vége nem.
+// - Különben a kapcsolat címe: a továbbító fejlécek ilyenkor nem számítanak, azt bárki küldhet.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const ipOf = req => {
   const remote = String((req.socket && req.socket.remoteAddress) || '');
-  if (!TRUST_PROXY && !LOOPBACK.has(remote)) return remote;
-  return String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || remote).split(',')[0].trim();
+  if (TRUST_PROXY) return String(req.headers['x-forwarded-for'] || remote).split(',').pop().trim();
+  if (LOOPBACK.has(remote)) return String(req.headers['cf-connecting-ip'] || remote).trim();
+  return remote;
 };
 function throttled(req) {
   const f = loginFails.get(ipOf(req));
@@ -332,17 +335,17 @@ function regLimited(req) {
   return false;
 }
 
-function handleAccountApi(pathname, body, req, res) {
+async function handleAccountApi(pathname, body, req, res) {
   if (pathname === '/api/register') {
     if (regLimited(req)) return sendJson(res, 429, { error: 'Innen most túl sok fiók készült. Próbáld később!' });
-    const r = ACC.register(body.name, body.pass);
+    const r = await ACC.register(body.name, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
     setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
   }
   if (pathname === '/api/login') {
     if (throttled(req)) return sendJson(res, 429, { error: 'Túl sok próbálkozás. Várj pár percet!' });
-    const r = ACC.login(body.name, body.pass);
+    const r = await ACC.login(body.name, body.pass);
     if (r.error) { failed(req); return sendJson(res, 401, { error: r.error }); }
     setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
@@ -356,13 +359,13 @@ function handleAccountApi(pathname, body, req, res) {
   if (!user) return sendJson(res, 401, { error: 'Jelentkezz be!' });
   if (limited('u' + user.id)) return sendJson(res, 429, { error: 'Lassabban! Túl sok kérés.' });
   if (pathname === '/api/password') {
-    const r = ACC.changePassword(user.id, body.old, body.pass);
+    const r = await ACC.changePassword(user.id, body.old, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
     setSession(res, r.token, req);
     return sendJson(res, 200, { user: r.user });
   }
   if (pathname === '/api/delete') {
-    const r = ACC.deleteAccount(user.id, body.pass);
+    const r = await ACC.deleteAccount(user.id, body.pass);
     if (r.error) return sendJson(res, 400, { error: r.error });
     setSession(res, null, req);
     return sendJson(res, 200, { ok: true });
@@ -389,7 +392,12 @@ function handleAccountApi(pathname, body, req, res) {
 const ACCOUNT_API = ['/api/register', '/api/login', '/api/logout', '/api/buy', '/api/look', '/api/egg', '/api/petname', '/api/password', '/api/delete'];
 function handleApi(pathname, body, res, req) {
   if (!body) return sendJson(res, 400, { error: 'Hibás kérés.' });
-  if (ACCOUNT_API.includes(pathname)) return handleAccountApi(pathname, body, req, res);
+  if (ACCOUNT_API.includes(pathname)) {
+    return handleAccountApi(pathname, body, req, res).catch(e => {
+      console.error('[fiók] ' + pathname + ': ' + (e && e.stack || e));
+      if (!res.headersSent) sendJson(res, 500, { error: 'Szerverhiba, próbáld újra!' });
+    });
+  }
   // A 2D faluba csak fiókkal lehet belépni: a neved és a kinézeted a fiókodé.
   const user = req ? userOf(req) : null;
 
