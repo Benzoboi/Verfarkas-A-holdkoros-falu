@@ -1057,8 +1057,7 @@
     for (let dir = 0; dir < 4; dir++) {
       for (let f = 0; f < 3; f++) tex.add(dir * 3 + f, 0, f * ART.CH_W, dir * ART.CH_H, ART.CH_W, ART.CH_H);
     }
-    // emote-karállások (a karakterlap ötödik sora): 12., 13., … képkocka
-    if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);
+    ART.addWalkFrames(tex, canvas);   // emote-karállások (12+) és a járás köztes kockái (40+)
   }
 
   const lookKey = look => look ? [look.skin, look.hair, look.style, look.tunic, look.hat, look.extra, look.shirt | 0, look.pants | 0, look.shoes | 0].join('-') : 'x';
@@ -1597,7 +1596,7 @@
     for (const wg of sc.winGlass) if (S.lit.has(wg.home)) rt.erase('light-win', wg.x - 26, wg.y - 20);
     // Töklámpások
     if (!(S.event && S.event.key === 'storm')) for (const [gx, gy] of F.GLOWS) rt.erase('light-win', gx - 26, gy - 26);
-    if (!(S.event && S.event.key === 'storm')) for (const b of sc.moonBeams) rt.erase(sc.moonCut.setAlpha(b.cloud == null ? 1 : b.cloud), b.x, b.y);
+    if (!(S.event && ['storm', 'rain', 'snow'].includes(S.event.key))) for (const b of sc.moonBeams) rt.erase(sc.moonCut.setAlpha(b.cloud == null ? 1 : b.cloud), b.x, b.y);
     for (const [px, py] of sc.propLights) rt.erase('light-lamp', px - 52, py - 46);
     for (const b of sc.festoon) if (b.i % 3 === 0) rt.erase('light-win', b.img.x - 26, b.img.y - 20);
   }
@@ -1927,7 +1926,6 @@
     rt.erase(er);
   }
 
-  const WALK = [1, 0, 2, 0];
   let lastArea = null;
 
   function update(time, delta) {
@@ -2055,12 +2053,13 @@
       const disg = (e.flags & 131072) && e.prop ? e.prop : null;   // bújócska: tárggyá álcázva
       const tex = disg ? 'hp-' + disg : isWolfForm ? wolfTexture(e.fur) : (e.humanKey || 'wolf');
       if (e.sprite.texture.key !== tex) e.sprite.setTexture(tex, 0);
-      const frame = disg ? 0 : e.dir * 3 + (e.moving && !dying ? WALK[Math.floor(time / 130) % 4] : 0);
+      const pass = e.sprite.texture.has(40);   // vannak-e a lapon köztes járáskockák (embernek igen, farkasnak nem)
+      const frame = disg ? 0 : ART.walkFrame(e.dir, time, e.moving && !dying, pass);
       e.sprite.setVisible(visible).setPosition(ex, ey).setFrame(frame).setDepth(e.y)
         .setAngle(disg ? (e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
         .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
       // Járás közben lépésenként egy képpontnyit „ugrik”, állva lassan lélegzik.
-      if (e.moving && !disg && !dying && !asleep && !ghost) e.sprite.y -= Math.floor(time / 130) % 2;
+      if (e.moving && !disg && !dying && !asleep && !ghost && !pass) e.sprite.y -= Math.floor(time / 115) % 2;   // farkasnál (köztes kockák nélkül)
       if (e.flashUntil > performance.now()) e.sprite.setTintFill(0xffffff);
       else if (dying) e.sprite.setTint(0xff8a8a);
       else if (scent) e.sprite.setTintFill(0xc0302a);
@@ -2179,7 +2178,7 @@
     for (const b of this.festoon) b.img.setBlendMode(level > 0.3 ? 'ADD' : 'NORMAL').setAlpha(level > 0.3 ? (Math.floor(time / 500 + b.i) % 3 ? 1 : 0.4) : 0.9);
     // Aki a vitorla mögött jár, annak a vitorla áttetsző — ne takarja el.
     for (const s of this.sails) s.img.setAlpha(me.x > s.x0 && me.x < s.x1 && me.y > s.y0 && me.y < s.by ? 0.35 : 0.97);
-    const moonOn = level > 0.15 && vp.area === 0 && !(S.event && S.event.key === 'storm');
+    const moonOn = level > 0.15 && vp.area === 0 && !(S.event && ['storm', 'rain', 'snow'].includes(S.event.key));   // felhős égen nincs holdsugár
     // Élő holdfény: lassan átúszó felhők halványítják, aztán újra kivilágosodik (sugaranként más ütemben).
     for (const b of this.moonBeams) {
       const w = 0.5 + 0.5 * Math.sin(time / 7000 + b.x / 240 + b.y / 400);

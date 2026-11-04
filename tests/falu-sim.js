@@ -1254,9 +1254,17 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     say(S0, { t: 'mv', x: sx + 4, y: S0.a.y, d: 2, m: 1 });
     ok(S0.a.x === sx, 'számolás közben a kereső nem mozdulhat');
     // álcázás: csak a mellette álló tárgyat másolhatja le
-    const nobody = G.hide.decoys.filter(d => Object.values(B).every(x => Math.hypot(x.a.x - d.x, x.a.y - d.y) > 80));
-    const src = nobody.find(d => G.hide.decoys.every(o => o === d || Math.hypot(o.x - d.x, o.y - d.y) > 40));
-    place(H1, src.x + 60, src.y);
+    // A legmagányosabb csalitárgy (a legtávolabb a többitől), és egy tárgymentes, járható pont a pályán.
+    const nn = d => Math.min(...G.hide.decoys.filter(o => o !== d).map(o => Math.hypot(o.x - d.x, o.y - d.y)));
+    const src = G.hide.decoys.slice().sort((a, b) => nn(b) - nn(a))[0];
+    const WB = FALU.get('nyar', LB.settings.houses, true);
+    let free = null;
+    for (let ty = 2; ty < FALU.H - 2 && !free; ty++) for (let tx = 2; tx < FALU.MAIN_W - 2 && !free; tx++) {
+      const x = tx * T + 8, y = ty * T + 8;
+      if (!WB.blocked(x, y) && WB.areaAt(x, y) === 0 && G.hide.decoys.every(d => Math.hypot(d.x - x, d.y - y) > 40)) free = [x, y];
+    }
+    for (const x of Object.values(B)) if (x !== H1) place(x, free[0] + 200, free[1]);   // a többiek ne zavarjanak
+    place(H1, free[0], free[1]);
     const r0 = MODE._internal.actionsFor(LB, H1.a).R;
     say(H1, { t: 'act', k: 'R', on: true });
     ok(r0 && !r0.id && !H1.a.disguise, 'tárgy nélkül nincs mit lemásolni');
@@ -1291,7 +1299,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(S0.a.pokeCd > Date.now() && S0.ws.last('flash') && /volt/.test(S0.ws.last('flash').text) && hide.every(x => x.a.alive), 'igazi tárgyat bökött meg: megtorpan, senki sem esik ki');
     S0.a.pokeCd = 0; S0.a.stunUntil = 0;
     // a bújó tárgy megbökése (a bújó a csalitárgy mellől a nyílt térre lép, hogy a kereső biztosan őt böki meg)
-    place(H1, ...plaza(0, 0));
+    place(H1, free[0], free[1]);   // tárgymentes hely: biztosan a bújót böki meg, nem egy közeli csalitárgyat
     place(S0, H1.a.x + 10, H1.a.y);
     const lab2 = MODE._internal.actionsFor(LB, S0.a).E;
     ok(lab2 && lab2.label === 'Megbökni', 'az álcázott bújó előtt ugyanez a felirat');
@@ -1300,7 +1308,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(!H1.ws.all('say').length && !Object.values(B).some(x => x.ws.all('death').length), 'a találatról nincs chatüzenet');
     // álca nélkül látott bújó elkapása
     S0.a.pokeCd = 0;
-    place(H2, ...plaza(-30, 20)); place(S0, H2.a.x + 12, H2.a.y);
+    place(H2, free[0], free[1]); place(S0, H2.a.x + 12, H2.a.y);
     const lab3 = MODE._internal.actionsFor(LB, S0.a).E;
     ok(lab3 && lab3.id === 'catch', 'akit álca nélkül lát, azt elkaphatja');
     say(S0, { t: 'act', k: 'E', on: true });

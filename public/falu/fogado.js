@@ -351,8 +351,7 @@
     if (scene.textures.exists(key)) return key;
     const tex = scene.textures.addCanvas(key, canvas);
     for (let dir = 0; dir < 4; dir++) for (let f = 0; f < 3; f++) tex.add(dir * 3 + f, 0, f * ART.CH_W, dir * ART.CH_H, ART.CH_W, ART.CH_H);
-    // emote-karállások (a karakterlap ötödik sora)
-    if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);
+    ART.addWalkFrames(tex, canvas);   // emote-karállások és a járás köztes kockái
     return key;
   }
   const lookKey = l => 'hc_' + Object.keys(SHOP.SLOTS).map(k => l[k] | 0).join('-');
@@ -590,7 +589,7 @@
     for (const [uid, e] of ents) {
       if (uid === myUid) { e.x = pos.x; e.y = pos.y; e.dir = pos.dir; e.moving = pos.moving; }
       else { e.x += (e.tx - e.x) * Math.min(1, dt * 10); e.y += (e.ty - e.y) * Math.min(1, dt * 10); }
-      const frame = e.dir * 3 + (e.moving ? [1, 0, 2, 0][Math.floor(time / 130) % 4] : 0);
+      const frame = ART.walkFrame(e.dir, time, e.moving, e.spr.texture.has(40));
       e.spr.setPosition(Math.round(e.x), Math.round(e.y)).setFrame(frame).setDepth(e.y);
       // emote (tánc, ugrás…) — mozdulásra abbamarad
       if (e.emote && (e.moving || performance.now() - e.emote.t0 > EMOTE.LIST[e.emote.k][2])) e.emote = null;
@@ -808,7 +807,7 @@
     if (!pv.scene.textures.exists(key)) {
       const tex = pv.scene.textures.addCanvas(key, canvas);
       for (let d = 0; d < 4; d++) for (let f = 0; f < 3; f++) tex.add(d * 3 + f, 0, f * ART.CH_W, d * ART.CH_H, ART.CH_W, ART.CH_H);
-      if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);   // emote-karállások
+      ART.addWalkFrames(tex, canvas);   // emote-karállások és a járás köztes kockái
     }
     return key;
   };
@@ -861,7 +860,7 @@
     if (w) {
       w.x += w.v / 60;
       if (w.x > 28 || w.x < -28) w.v = -w.v;
-      w.spr.setPosition(w.x, 0).setFrame((w.v > 0 ? 2 : 1) * 3 + [1, 0, 2, 0][Math.floor(time / 130) % 4]);
+      w.spr.setPosition(w.x, 0).setFrame(ART.walkFrame(w.v > 0 ? 2 : 1, time, true, w.spr.texture.has(40)));
       if (w.k && time > w.next) { w.next = time + 70; EMOTE.trail(pv.scene, w.x, 0, w.k, -0.5); }
     }
     const e = pv.emote;

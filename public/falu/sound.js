@@ -186,6 +186,11 @@
     poison({ t, out }) { for (let i = 0; i < 8; i++) tone('sine', 200 + Math.random() * 300, t + i * 0.08, 0.08, out, 0.2, 0.005, 600); },
     chime({ t, out }) { tone('sine', 880, t, 0.5, out, 0.18); tone('sine', 1320, t + 0.12, 0.7, out, 0.16); },
     fizzle({ t, out }) { burst(t, 0.5, out, { type: 'highpass', freq: 5000, endFreq: 800, peak: 0.3 }); },
+    /** Eső: halk, sűrű sistergés (kb. 2 mp-enként újraindul, így folyamatosnak hat). */
+    rain({ t, out }) {
+      burst(t, 2.3, out, { type: 'highpass', freq: 2600, peak: 0.045, a: 0.4 });
+      burst(t, 2.3, out, { type: 'bandpass', freq: 900, q: 0.6, peak: 0.02, a: 0.4 });
+    },
     /** Bújócska: a bújó kiált — „ku-kucs!” (két hangú füttyszó, mint a kakukk). */
     cuckoo({ t, out }) {
       tone('sine', 784, t, 0.22, out, 0.34, 0.02, 760); tone('triangle', 784, t, 0.22, out, 0.08, 0.02, 760);

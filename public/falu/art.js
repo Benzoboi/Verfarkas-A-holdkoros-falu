@@ -2161,14 +2161,38 @@
   }
 
   /** Sötét körvonal (hogy a fűből is kiváljon) és árnyék a talp alatt. */
+  /**
+   * Egy kocka befejezése: fény-árnyék, színes körvonal, árnyék a talpak alatt.
+   * Mindenre egyformán hat (ember, farkas, minden ruha és bunda), így nem kell egyenként átrajzolni őket.
+   */
   function finishFrame(c) {
     const img = c.getImageData(0, 0, CH_W, CH_H);
     const d = img.data;
     const solid = (x, y) => x >= 0 && y >= 0 && x < CH_W && y < CH_H && d[(y * CH_W + x) * 4 + 3] > 0;
-    c.fillStyle = '#1a120d';
+    // Fény balról-felülről: a bal és felső szélek egy árnyalattal világosabbak, a jobb és alsó szélek sötétebbek.
+    const src = new Uint8ClampedArray(d);
+    const tint = (i, k) => { d[i] = Math.min(255, src[i] * k); d[i + 1] = Math.min(255, src[i + 1] * k); d[i + 2] = Math.min(255, src[i + 2] * k); };
     for (let y = 0; y < CH_H; y++) {
       for (let x = 0; x < CH_W; x++) {
-        if (!solid(x, y) && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))) c.fillRect(x, y, 1, 1);
+        if (!solid(x, y) || src[(y * CH_W + x) * 4 + 3] < 200) continue;
+        const i = (y * CH_W + x) * 4;
+        const L = !solid(x - 1, y), R = !solid(x + 1, y), U = !solid(x, y - 1), D = !solid(x, y + 1);
+        if (R && !L) tint(i, 0.8);
+        else if (D && !U) tint(i, 0.86);
+        else if ((U || L) && !(R || D)) tint(i, 1.14);
+      }
+    }
+    c.putImageData(img, 0, 0);
+    // Színes körvonal: a szomszédos szín sötét árnyalata (a mindenhol egyforma fekete helyett puhább, részletesebb).
+    for (let y = 0; y < CH_H; y++) {
+      for (let x = 0; x < CH_W; x++) {
+        if (solid(x, y)) continue;
+        let nb = -1;
+        for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) if (solid(x + dx, y + dy)) { nb = ((y + dy) * CH_W + x + dx) * 4; break; }
+        if (nb < 0) continue;
+        const r = Math.round(src[nb] * 0.28 + 14), g = Math.round(src[nb + 1] * 0.24 + 9), b = Math.round(src[nb + 2] * 0.24 + 7);
+        c.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+        c.fillRect(x, y, 1, 1);
       }
     }
     c.globalCompositeOperation = 'destination-over';
@@ -2207,7 +2231,8 @@
     const skin = SKINS[look.skin % SKINS.length];
     const pants = PANTS[look.pants | 0] || PANTS[0];
     const shoe = SHOES[look.shoes | 0];
-    const b = f === 0 ? 0 : 1;              // lépéskor egy képpontot süllyed
+    // f: 0 áll · 1 bal lépés · 2 jobb lépés · 3–4 köztes kocka (a lábak egymás mellett, a karok lendülnek)
+    const b = f === 1 || f === 2 ? 1 : 0;   // lépéskor egy képpontot süllyed
     const lUp = f === 1 ? 1 : 0, rUp = f === 2 ? 1 : 0;
     const front = dir === 0, back = dir === 3, side = dir === 1 || dir === 2;
     const backX = dir === 1 ? 9 : 5;        // oldalnézetben a tarkó felőli oldal
@@ -2250,12 +2275,13 @@
       if (look.shoes === 1 || look.shoes === 6) { p.px(6, 13 - lUp, shoe); p.px(10, 13 - rUp, shoe); }
     } else {
       const fx = dir === 1 ? 6 : 9, bx = dir === 1 ? 9 : 6;
-      p.rect(bx, 12, 2, 3 - (f === 2 ? 1 : 0), shade(pants, 0.8));
+      p.rect(bx, 12, 2, 3 - (f === 2 || f === 3 ? 1 : 0), shade(pants, 0.8));
       const fxx = fx + (f === 1 ? (dir === 1 ? -1 : 1) : 0);
-      p.rect(fxx, 12, 2, 3, pants);
-      for (let y = 12; y < 14; y++) for (let x = fxx; x < fxx + 2; x++) legPx(x, y);
+      const fLift = f === 4 ? 1 : 0;   // az elülső láb átlendül
+      p.rect(fxx, 12, 2, 3 - fLift, pants);
+      for (let y = 12; y < 14 - fLift; y++) for (let x = fxx; x < fxx + 2; x++) legPx(x, y);
       if (pv === 13) p.rect(5, 11 + b, 7, 2, pants);
-      shoeAt(fxx, 14);
+      shoeAt(fxx, 14 - fLift);
     }
 
     // test és karok — a felső (ing, páncél, dzseki…) saját színekkel
@@ -2306,10 +2332,12 @@
     if (emoteArms) {
       // Emote: a karokat a végén rajzoljuk (a fej, a haj és a kalap fölé), hogy a felemelt kéz ne tűnjön el
     } else if (!side) {
-      p.rect(4, 8 + b, 1, 3, arm); p.px(4, 11 + b - (f === 1 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
-      p.rect(12, 8 + b, 1, 3, arm); p.px(12, 11 + b - (f === 2 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
+      const lSw = f === 1 || f === 4 ? 1 : 0, rSw = f === 2 || f === 3 ? 1 : 0;   // melyik kar lendül előre
+      p.rect(4, 8 + b, 1, 3, arm); p.px(4, 11 + b - lSw, sh === 6 || sh === 17 ? arm : skin);
+      p.rect(12, 8 + b, 1, 3, arm); p.px(12, 11 + b - rSw, sh === 6 || sh === 17 ? arm : skin);
     } else {
-      const ax = dir === 1 ? 8 + (f === 1 ? 1 : f === 2 ? -1 : 0) : 8 - (f === 1 ? 1 : f === 2 ? -1 : 0);
+      const sw = f === 1 || f === 4 ? 1 : f === 2 || f === 3 ? -1 : 0;   // a kar előre-hátra lendül
+      const ax = dir === 1 ? 8 + sw : 8 - sw;
       p.rect(ax, 9 + b, 1, 3, arm); p.px(ax, 12 + b, sh === 6 || sh === 17 ? arm : skin);
     }
     if (wings && back) drawWings();
@@ -2773,9 +2801,10 @@
     }
   }
 
-  function sheet(drawFn, extraN, extraFn) {
+  function sheet(drawFn, extraN, extraFn, frames) {
+    const nf = frames || 3;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(3, extraN || 0) * CH_W;
+    canvas.width = Math.max(nf, extraN || 0) * CH_W;
     canvas.height = (extraN ? 5 : 4) * CH_H;
     const ctx = canvas.getContext('2d');
     const frame = (draw, x, y) => {
@@ -2786,7 +2815,7 @@
       finishFrame(c);
       ctx.drawImage(fr, x, y);
     };
-    for (let dir = 0; dir < 4; dir++) for (let f = 0; f < 3; f++) frame(c => drawFn(c, dir, f), f * CH_W, dir * CH_H);
+    for (let dir = 0; dir < 4; dir++) for (let f = 0; f < nf; f++) frame(c => drawFn(c, dir, f), f * CH_W, dir * CH_H);
     // ötödik sor: az emote-karállások (szemből)
     for (let i = 0; i < (extraN || 0); i++) frame(c => extraFn(c, i), i * CH_W, 4 * CH_H);
     return canvas;
@@ -2795,11 +2824,29 @@
   /**
    * 4 irány × 3 kocka; a keret bal felső sarka: (kocka * 16, irány * 20).
    * Az ötödik sorban az emote-karállások: az i. kocka a (i * 16, 80) pontban (a játékban a 12 + i. képkocka).
+   * A 3. és 4. oszlopban a járás köztes kockái (a játékban a 40 + irány * 2 + 0/1. képkocka).
    */
   function characterSheet(look) {
-    return sheet((c, dir, f) => drawHuman(c, look, dir, f), ARM_POSES.length, (c, i) => drawHuman(c, look, 0, 0, i));
+    return sheet((c, dir, f) => drawHuman(c, look, dir, f), ARM_POSES.length, (c, i) => drawHuman(c, look, 0, 0, i), 5);
   }
   function wolfSheet(fur) { return sheet((c, dir, f) => drawWolf(c, dir, f, fur)); }
+
+  /**
+   * Járás: bal lépés → köztes → jobb lépés → köztes (a köztes kockákban lendülnek a karok, átlendül a láb).
+   * Ha a lapnak nincsenek köztes kockái (pl. farkas), a köztes helyen az álló kocka áll — mint eddig.
+   */
+  function walkFrame(dir, time, moving, pass) {
+    if (!moving) return dir * 3;
+    const ph = Math.floor(time / 115) % 4;
+    if (ph === 0) return dir * 3 + 1;
+    if (ph === 2) return dir * 3 + 2;
+    return pass ? 40 + dir * 2 + (ph === 1 ? 0 : 1) : dir * 3;
+  }
+  /** A Phaser-textúrába felveszi az emote-karállásokat (12+) és a járás köztes kockáit (40+), ha a lapon vannak. */
+  function addWalkFrames(tex, canvas) {
+    if (canvas.height >= 5 * CH_H) for (let i = 0; i < ARM_POSES.length; i++) tex.add(12 + i, 0, i * CH_W, 4 * CH_H, CH_W, CH_H);
+    if (canvas.width >= 5 * CH_W) for (let dir = 0; dir < 4; dir++) for (let i = 0; i < 2; i++) tex.add(40 + dir * 2 + i, 0, (3 + i) * CH_W, dir * CH_H, CH_W, CH_H);
+  }
 
   /** Apró kellékek: mancsnyom, csapda, deszka, betört ajtó. */
   function propTextures() {
@@ -3132,7 +3179,7 @@
   root.FALU_ART = {
     flameSheet,
     wallDecor, moonbeamTexture, roofTexture, wheelTextures,
-    ARM_N: ARM_POSES.length, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
+    ARM_N: ARM_POSES.length, walkFrame, addWalkFrames, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

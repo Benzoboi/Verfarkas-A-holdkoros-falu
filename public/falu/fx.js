@@ -713,32 +713,59 @@
 
     /* ------------------------------------------- véletlen események látványa */
 
-    let rain = null, nextBolt = 0, bunting = null;
+    let rain = null, rainKind = null, nextBolt = 0, bunting = null, snowfall = null, nextHiss = 0, nextSplash = 0;
     function eventFx(time, env) {
       const ev = env.event && env.event.key;
       const outside = env.vpArea === 0;
-      // Vihar: zuhogó eső, villámlás, mennydörgés
-      if (ev === 'storm') {
+      // Eső: viharban zuhog (villámlással), csendes esőben finoman, sűrűn szemerkél; a földön kis fröccsenések.
+      const wantRain = ev === 'storm' ? 'storm' : ev === 'rain' ? 'light' : null;
+      if (wantRain !== rainKind && rain) { for (const r of rain) r.img.destroy(); rain = null; }
+      rainKind = wantRain;
+      if (wantRain) {
+        const storm = wantRain === 'storm';
         if (!rain) {
           rain = [];
-          for (let i = 0; i < 140; i++) {
-            rain.push({ img: scene.add.image(0, 0, 'rain').setTint(0xaec4e0).setAlpha(rnd(0.35, 0.7)).setDepth(DARK_DEPTH + 4).setAngle(14), fx: Math.random(), fy: Math.random(), sp: rnd(1.6, 2.4) });
+          for (let i = 0; i < (storm ? 140 : 170); i++) {
+            rain.push({ img: scene.add.image(0, 0, 'rain').setTint(storm ? 0xaec4e0 : 0xc4d4ea).setAlpha(storm ? rnd(0.35, 0.7) : rnd(0.22, 0.45))
+              .setScale(storm ? 1 : 0.75).setDepth(DARK_DEPTH + 4).setAngle(storm ? 14 : 6), fx: Math.random(), fy: Math.random(), sp: storm ? rnd(1.6, 2.4) : rnd(1.1, 1.5) });
           }
         }
         const v = env.cam.worldView;
         for (const r of rain) {
-          r.fy += r.sp * 0.016; r.fx -= 0.004;
+          r.fy += r.sp * 0.016; r.fx -= storm ? 0.004 : 0.0015;
           if (r.fy > 1) { r.fy = 0; r.fx = Math.random() + 0.1; }
           if (r.fx < 0) r.fx += 1.1;
           r.img.setVisible(outside).setPosition(v.x + r.fx * v.width, v.y + r.fy * v.height);
         }
+        if (outside && time >= nextSplash) {
+          nextSplash = time + (storm ? 40 : 70);
+          const x = v.x + Math.random() * v.width, y = v.y + Math.random() * v.height;
+          const sp = scene.add.image(x, y, 'dot').setTint(0xd8e4f4).setAlpha(0.7).setScale(0.5).setDepth(0.3);
+          scene.tweens.add({ targets: sp, scaleX: 2.2, scaleY: 0.8, alpha: 0, duration: 380, onComplete: () => sp.destroy() });
+        }
+        if (time >= nextHiss) { nextHiss = time + 1900; SND.play('rain', { vol: (storm ? 1 : 0.7) * (outside ? 1 : 0.4), muffled: !outside }); }
+      }
+      // Havazás (esemény): sűrű, nagy pelyhek a kamera előtt
+      if (ev === 'snow') {
+        if (!snowfall) {
+          snowfall = [];
+          for (let i = 0; i < 120; i++) snowfall.push({ img: scene.add.image(0, 0, 'dot').setTint(0xffffff).setAlpha(rnd(0.55, 0.95)).setScale(rnd(0.6, 1.3)).setDepth(DARK_DEPTH + 4), fx: Math.random(), fy: Math.random(), sp: rnd(0.25, 0.5), ph: rnd(0, 10) });
+        }
+        const v = env.cam.worldView;
+        for (const f of snowfall) {
+          f.fy += f.sp * 0.006; f.fx += Math.sin(time / 900 + f.ph) * 0.0008;
+          if (f.fy > 1) { f.fy = 0; f.fx = Math.random(); }
+          f.img.setVisible(outside).setPosition(v.x + (((f.fx % 1) + 1) % 1) * v.width, v.y + f.fy * v.height);
+        }
+      } else if (snowfall) { for (const f of snowfall) f.img.destroy(); snowfall = null; }
+      if (ev === 'storm') {
         if (!nextBolt) nextBolt = time + rnd(4000, 9000);
         if (time >= nextBolt) {
           nextBolt = time + rnd(6000, 14000);
           if (outside) env.cam.flash(140, 230, 235, 255);
           setTimeout(() => SND.play('thunder', { vol: outside ? 1 : 0.5, muffled: !outside }), rnd(200, 1400));
         }
-      } else if (rain) { for (const r of rain) r.img.destroy(); rain = null; nextBolt = 0; }
+      } else nextBolt = 0;   // az esőt fönt kezeljük (a csendes eső villám nélkül marad)
 
       // Vásárnap: színes zászlófüzérek a főtér körül
       if (ev === 'market' && !bunting && F.PLAZA) {

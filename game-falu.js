@@ -909,11 +909,24 @@ const EVENTS = {
   moon:   { emoji: '🌕', name: 'Telihold',  text: 'Telihold van — a farkasok ma éjjel gyorsabbak, és messzebbre látnak!' },
   storm:  { emoji: '⛈️', name: 'Vihar',     text: 'Vihar tombol — kialudtak a lámpások, alig látni valamit!' },
   market: { emoji: '🎪', name: 'Vásárnap',  text: 'Vásárnap van — bőven van kenyér, ma kettő is jár mindenkinek!' },
-  fog:    { emoji: '🌫️', name: 'Sűrű köd',  text: 'Sűrű köd ereszkedett a falura — csak a közelben látni.' }
+  fog:    { emoji: '🌫️', name: 'Sűrű köd',  text: 'Sűrű köd ereszkedett a falura — csak a közelben látni.' },
+  // Csak hangulat: a felhők eltakarják a holdat (a havas pályákon eső helyett havazás)
+  rain:   { emoji: '💧', name: 'Eső',       text: 'Csendesen esik az eső — a felhők eltakarják a holdat.' },
+  snow:   { emoji: '❄️', name: 'Havazás',   text: 'Sűrű pelyhekben hull a hó.' }
 };
 // Esélyek napszakonként (az első napon nincs esemény).
-const HUNT_EVENT_ODDS = [['moon', 0.3], ['fog', 0.25], ['storm', 0.15]];
-const EVENT_ODDS = { night: [['moon', 0.2], ['storm', 0.18], ['fog', 0.1]], day: [['market', 0.22], ['fog', 0.12]] };
+const HUNT_EVENT_ODDS = [['moon', 0.25], ['fog', 0.2], ['storm', 0.13], ['rain', 0.18]];
+const EVENT_ODDS = { night: [['moon', 0.2], ['storm', 0.16], ['fog', 0.1], ['rain', 0.14]], day: [['market', 0.22], ['fog', 0.12], ['rain', 0.14]] };
+
+/** Az esemény a pályához igazítva: havas pályán eső helyett havazás, a kastélyban (fedett) nincs eső. */
+function makeEvent(lobby, key, phase) {
+  const th = WD(lobby).MAP.theme || {};
+  if (key === 'rain') {
+    if (th.indoor) return null;
+    if (th.ground === 'snow') key = 'snow';
+  }
+  return Object.assign({ key, phase }, EVENTS[key]);
+}
 
 const eventOf = lobby => (GAME(lobby) && GAME(lobby).event) || null;
 const eventIs = (lobby, key) => { const e = eventOf(lobby); return !!e && e.key === key; };
@@ -925,11 +938,11 @@ function rollEvent(lobby, phase) {
   // Teszteléshez: FALU_EVENT=storm node server.js — minden megfelelő napszakban ez az esemény jön.
   const forced = process.env.FALU_EVENT;
   if (forced && EVENTS[forced] && EVENT_ODDS[phase].some(([k]) => k === forced)) {
-    game.event = Object.assign({ key: forced, phase }, EVENTS[forced]);
+    game.event = makeEvent(lobby, forced, phase);
   } else if (!lobby.settings.events || (phase === 'day' && game.day <= 1)) return;
   let r = forced ? 1 : Math.random();
   for (const [key, p] of EVENT_ODDS[phase]) {
-    if (r < p) { game.event = Object.assign({ key, phase }, EVENTS[key]); break; }
+    if (r < p) { game.event = makeEvent(lobby, key, phase); break; }
     r -= p;
   }
   if (key0(game.event) === 'market') {
@@ -1407,7 +1420,7 @@ function startHunt(lobby, ws) {
   const forced = process.env.FALU_EVENT;
   let r = Math.random();
   for (const [key, p] of HUNT_EVENT_ODDS) {
-    if (forced ? key === forced : r < p) { game.event = Object.assign({ key, phase: 'night' }, EVENTS[key]); break; }
+    if (forced ? key === forced : r < p) { game.event = makeEvent(lobby, key, 'night'); break; }
     r -= p;
   }
   for (const p of lobby.players) lobby.g.avatars[p.id].lamp = true;
