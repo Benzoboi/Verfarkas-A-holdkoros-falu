@@ -351,6 +351,8 @@
     if (scene.textures.exists(key)) return key;
     const tex = scene.textures.addCanvas(key, canvas);
     for (let dir = 0; dir < 4; dir++) for (let f = 0; f < 3; f++) tex.add(dir * 3 + f, 0, f * ART.CH_W, dir * ART.CH_H, ART.CH_W, ART.CH_H);
+    // emote-karállások (a karakterlap ötödik sora)
+    if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);
     return key;
   }
   const lookKey = l => 'hc_' + Object.keys(SHOP.SLOTS).map(k => l[k] | 0).join('-');
@@ -595,6 +597,7 @@
       if (e.emote) {
         const po = EMOTE.pose(e.emote.k, performance.now() - e.emote.t0);
         if (po.dir != null) e.spr.setFrame(po.dir * 3 + po.step);
+        if (po.arms != null && e.spr.texture.has(12 + po.arms)) e.spr.setFrame(12 + po.arms);
         e.spr.y += po.dy; e.spr.setAngle(po.ang).setScale(po.sx, po.sy);
       } else if (e.spr.angle || e.spr.scaleX !== 1 || e.spr.scaleY !== 1) e.spr.setAngle(0).setScale(1);
       if (e.trail && e.moving && time > (e.trailAt || 0)) { e.trailAt = time + 70; EMOTE.trail(scene, e.x, e.y, e.trail, e.y - 1); }
@@ -805,6 +808,7 @@
     if (!pv.scene.textures.exists(key)) {
       const tex = pv.scene.textures.addCanvas(key, canvas);
       for (let d = 0; d < 4; d++) for (let f = 0; f < 3; f++) tex.add(d * 3 + f, 0, f * ART.CH_W, d * ART.CH_H, ART.CH_W, ART.CH_H);
+      if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);   // emote-karállások
     }
     return key;
   };
@@ -863,7 +867,10 @@
     const e = pv.emote;
     if (e) {
       const t = performance.now() - e.t0;
-      if (t < EMOTE.LIST[e.k][2]) { const po = EMOTE.pose(e.k, t); e.spr.setFrame((po.dir == null ? 0 : po.dir) * 3 + po.step).setPosition(0, po.dy).setAngle(po.ang).setScale(po.sx, po.sy); }
+      if (t < EMOTE.LIST[e.k][2]) {
+        const po = EMOTE.pose(e.k, t);
+        e.spr.setFrame(po.arms != null && e.spr.texture.has(12 + po.arms) ? 12 + po.arms : (po.dir == null ? 0 : po.dir) * 3 + po.step).setPosition(0, po.dy).setAngle(po.ang).setScale(po.sx, po.sy);
+      }
       else e.spr.setFrame(0).setPosition(0, 0).setAngle(0).setScale(1);
     }
   }

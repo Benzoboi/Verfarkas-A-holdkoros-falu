@@ -1057,6 +1057,8 @@
     for (let dir = 0; dir < 4; dir++) {
       for (let f = 0; f < 3; f++) tex.add(dir * 3 + f, 0, f * ART.CH_W, dir * ART.CH_H, ART.CH_W, ART.CH_H);
     }
+    // emote-karállások (a karakterlap ötödik sora): 12., 13., … képkocka
+    if (canvas.height >= 5 * ART.CH_H) for (let i = 0; i < ART.ARM_N; i++) tex.add(12 + i, 0, i * ART.CH_W, 4 * ART.CH_H, ART.CH_W, ART.CH_H);
   }
 
   const lookKey = look => look ? [look.skin, look.hair, look.style, look.tunic, look.hat, look.extra, look.shirt | 0, look.pants | 0, look.shoes | 0].join('-') : 'x';
@@ -2073,6 +2075,7 @@
       if (e.emote && EM) {
         const po = EM.pose(em.k, performance.now() - em.t0);
         if (po.dir != null) e.sprite.setFrame(po.dir * 3 + po.step);
+        if (po.arms != null && e.sprite.texture.has(12 + po.arms)) e.sprite.setFrame(12 + po.arms);   // integető kéz, taps…
         e.sprite.y += po.dy; e.sprite.setAngle(po.ang).setScale(po.sx, po.sy);
       } else {
         const idle = !e.moving && !disg && !dying && !asleep && !isWolfForm;

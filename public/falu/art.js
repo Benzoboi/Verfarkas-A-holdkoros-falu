@@ -2180,7 +2180,27 @@
   }
 
   /** Egy ember-kocka. dir: 0 le, 1 balra, 2 jobbra, 3 fel; f: 0 áll, 1–2 lépés. */
-  function drawHuman(c, look, dir, f) {
+  /**
+   * Emote-karállások (szemből): mindegyik [bal kar képpontjai, bal kéz, jobb kar képpontjai, jobb kéz].
+   * A vállak a (4, 8) és (12, 8) pontban; a fej az x = 5–11, y = 2–7 tartomány.
+   */
+  const sq = (x, y) => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];   // 2×2-es kéz
+  const DOWN_L = [[[4, 8], [4, 9], [4, 10]], [[4, 11]]], DOWN_R = [[[12, 8], [12, 9], [12, 10]], [[12, 11]]];
+  const UP_L = [[[4, 8], [3, 7], [3, 6], [3, 5]], sq(2, 3)], UP_R = [[[12, 8], [13, 7], [13, 6], [13, 5]], sq(13, 3)];
+  const ARM_POSES = [
+    /* 0 integetés: kéz befelé */ [DOWN_L, [[[12, 8], [12, 7], [12, 6], [12, 5]], sq(11, 3)]],
+    /* 1 integetés: kéz kifelé */ [DOWN_L, [[[12, 8], [13, 7], [13, 6], [14, 5]], sq(13, 3)]],
+    /* 2 taps, nyitva */ [[[[4, 8], [4, 9], [5, 10]], [[6, 10], [6, 11]]], [[[12, 8], [12, 9], [11, 10]], [[10, 10], [10, 11]]]],
+    /* 3 taps, csatt */ [[[[4, 8], [4, 9], [5, 10], [6, 10]], [[7, 10], [8, 9], [8, 10], [7, 11], [8, 11]]], [[[12, 8], [12, 9], [11, 10], [10, 10]], [[9, 10], [9, 11]]]],
+    /* 4 két kéz fent */ [UP_L, UP_R],
+    /* 5 izmozás */ [[[[4, 8], [3, 8], [2, 8], [2, 7], [2, 6]], sq(2, 4)], [[[12, 8], [13, 8], [14, 8], [14, 7], [14, 6]], sq(13, 4)]],
+    /* 6 tánc: bal fent */ [UP_L, DOWN_R],
+    /* 7 tánc: jobb fent */ [DOWN_L, UP_R],
+    /* 8 kéz a szíven */ [[[[4, 8], [4, 9], [5, 9], [6, 9]], [[7, 9], [7, 10]]], [[[12, 8], [12, 9], [11, 9], [10, 9]], [[8, 9], [9, 9], [8, 10], [9, 10]]]],
+    /* 9 összefont kéz lent */ [[[[4, 8], [4, 9], [5, 10], [6, 11]], [[7, 11], [8, 11]]], [[[12, 8], [12, 9], [11, 10], [10, 11]], [[9, 11]]]]
+  ];
+
+  function drawHuman(c, look, dir, f, arms) {
     const p = painter(c, 0, OY);
     const tunic = TUNICS[look.tunic % TUNICS.length], tunicDark = shade(tunic, 0.72);
     const hair = HAIRS[look.hair % HAIRS.length];
@@ -2282,7 +2302,10 @@
     else if (sh === 15) { p.rect(5, 11, 7, 1, '#c0443a'); if (!back) p.rect(7, 8 + b, 3, 1, '#2b2a2e'); }                           // nindzsa
     else if (sh === 16) rows((x, y) => { if ((x * 3 + y * 5) % 4 === 0) p.px(x, y, (x + y) % 2 ? '#3e4a26' : '#7a6a4a'); });      // terepminta
     if (!OUTFIT[sh] || sh === 16) { p.rect(5, 11, 7, 1, shade(body, 0.72)); if (sh < 4 || sh === 8 || sh === 16) p.px(8, 11, '#d9b24a'); }
-    if (!side) {
+    const emoteArms = arms != null && ARM_POSES[arms];
+    if (emoteArms) {
+      // Emote: a karokat a végén rajzoljuk (a fej, a haj és a kalap fölé), hogy a felemelt kéz ne tűnjön el
+    } else if (!side) {
       p.rect(4, 8 + b, 1, 3, arm); p.px(4, 11 + b - (f === 1 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
       p.rect(12, 8 + b, 1, 3, arm); p.px(12, 11 + b - (f === 2 ? 1 : 0), sh === 6 || sh === 17 ? arm : skin);
     } else {
@@ -2467,6 +2490,14 @@
       p.px(5, 0 + b, '#ffffff'); p.px(6, 1 + b, '#ffffff');
     } else if (hat === 25) {                            // nyuszifül
       for (const x of [6, 9]) { p.rect(x, -4 + b, 2, 5, '#f6f6f2'); p.px(x + (back ? 0 : 1), -3 + b, '#f0a0b8'); p.px(x + (back ? 0 : 1), -2 + b, '#f0a0b8'); }
+    }
+    // Emote-karok (integetés, taps, izmozás…): a kar a ruha színe, a kéz bőrszínű (páncélban kesztyűs)
+    if (emoteArms) {
+      const hand = sh === 6 || sh === 17 ? shade(arm, 1.15) : skin;
+      for (const [pts, hands] of ARM_POSES[arms]) {
+        for (const [x, y] of pts) p.px(x, y, arm);
+        for (const [x, y] of hands) p.px(x, y, hand);
+      }
     }
   }
 
@@ -2742,26 +2773,32 @@
     }
   }
 
-  function sheet(drawFn) {
+  function sheet(drawFn, extraN, extraFn) {
     const canvas = document.createElement('canvas');
-    canvas.width = 3 * CH_W;
-    canvas.height = 4 * CH_H;
+    canvas.width = Math.max(3, extraN || 0) * CH_W;
+    canvas.height = (extraN ? 5 : 4) * CH_H;
     const ctx = canvas.getContext('2d');
-    for (let dir = 0; dir < 4; dir++) {
-      for (let f = 0; f < 3; f++) {
-        const fr = document.createElement('canvas');
-        fr.width = CH_W; fr.height = CH_H;
-        const c = fr.getContext('2d');
-        drawFn(c, dir, f);
-        finishFrame(c);
-        ctx.drawImage(fr, f * CH_W, dir * CH_H);
-      }
-    }
+    const frame = (draw, x, y) => {
+      const fr = document.createElement('canvas');
+      fr.width = CH_W; fr.height = CH_H;
+      const c = fr.getContext('2d');
+      draw(c);
+      finishFrame(c);
+      ctx.drawImage(fr, x, y);
+    };
+    for (let dir = 0; dir < 4; dir++) for (let f = 0; f < 3; f++) frame(c => drawFn(c, dir, f), f * CH_W, dir * CH_H);
+    // ötödik sor: az emote-karállások (szemből)
+    for (let i = 0; i < (extraN || 0); i++) frame(c => extraFn(c, i), i * CH_W, 4 * CH_H);
     return canvas;
   }
 
-  /** 4 irány × 3 kocka; a keret bal felső sarka: (kocka * 16, irány * 20). */
-  function characterSheet(look) { return sheet((c, dir, f) => drawHuman(c, look, dir, f)); }
+  /**
+   * 4 irány × 3 kocka; a keret bal felső sarka: (kocka * 16, irány * 20).
+   * Az ötödik sorban az emote-karállások: az i. kocka a (i * 16, 80) pontban (a játékban a 12 + i. képkocka).
+   */
+  function characterSheet(look) {
+    return sheet((c, dir, f) => drawHuman(c, look, dir, f), ARM_POSES.length, (c, i) => drawHuman(c, look, 0, 0, i));
+  }
   function wolfSheet(fur) { return sheet((c, dir, f) => drawWolf(c, dir, f, fur)); }
 
   /** Apró kellékek: mancsnyom, csapda, deszka, betört ajtó. */
@@ -3095,7 +3132,7 @@
   root.FALU_ART = {
     flameSheet,
     wallDecor, moonbeamTexture, roofTexture, wheelTextures,
-    T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
+    ARM_N: ARM_POSES.length, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

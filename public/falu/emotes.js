@@ -21,21 +21,34 @@
 
   /**
    * A karakter testtartása az emote t. ezredmásodpercében:
-   * dy (fel-le), ang (fok), sx/sy (nyújtás), dir (merre néz, null = marad), step (lépés-képkocka).
+   * dy (fel-le), ang (fok), sx/sy (nyújtás), dir (merre néz, null = marad), step (lépés-képkocka),
+   * arms: a karállás (a karakterlap ötödik sora, szemből; null = a szokásos karok).
+   *   0–1 integető kéz · 2–3 taps (nyitva / csatt) · 4 két kéz fent · 5 izmozás · 6–7 tánc (bal / jobb kar fent)
+   *   8 kéz a szíven · 9 összefont kéz lent
    */
   function pose(k, t) {
-    const o = { dy: 0, ang: 0, sx: 1, sy: 1, dir: null, step: 0 };
+    const o = { dy: 0, ang: 0, sx: 1, sy: 1, dir: null, step: 0, arms: null };
     switch (k) {
-      case 0: o.ang = Math.sin(t / 90) * 7; o.dir = 0; break;
-      case 1: { const p = Math.min(1, t / 250) * Math.min(1, (1400 - t) / 250); o.sy = 1 - 0.18 * p; o.dy = 0; o.dir = 0; break; }
-      case 2: o.sx = 1 + 0.06 * Math.abs(Math.sin(t / 70)); o.dir = 0; break;
-      case 3: o.dir = [0, 1, 0, 2][Math.floor(t / 250) % 4]; o.step = Math.floor(t / 125) % 2 ? 1 : 2; o.dy = -Math.abs(Math.sin(t / 125)) * 2; break;
-      case 4: o.dir = [0, 2, 3, 1][Math.floor(t / 90) % 4]; o.dy = -1; break;
-      case 5: o.dy = -Math.abs(Math.sin(t / 180 * Math.PI / 1.75)) * 8; o.dir = 0; break;
-      case 6: o.sx = 1 + 0.14 * Math.abs(Math.sin(t / 160)); o.sy = 1 - 0.04 * Math.abs(Math.sin(t / 160)); o.dir = 0; break;
-      case 7: if (t < 800) { const p = t / 800; o.dy = -Math.sin(Math.PI * p) * 14; o.ang = -360 * p; } o.dir = 0; break;
+      // Integetés: a jobb kéz a feje fölött jobbra-balra leng
+      case 0: o.dir = 0; o.arms = Math.floor(t / 160) % 2; o.ang = Math.sin(t / 160) * 2; break;
+      // Meghajlás: összefont kézzel előrebólint
+      case 1: { const p = Math.min(1, t / 250) * Math.min(1, (1400 - t) / 250); o.sy = 1 - 0.18 * p; o.dir = 0; o.arms = 9; break; }
+      // Taps: két kéz összecsap, ütemre
+      case 2: { const shut = Math.floor(t / 120) % 2 === 1; o.dir = 0; o.arms = shut ? 3 : 2; o.sy = shut ? 0.97 : 1; break; }
+      // Tánc: forog, és ha szemből látszik, felváltva emeli a karját
+      case 3: o.dir = [0, 1, 0, 2][Math.floor(t / 250) % 4]; o.step = Math.floor(t / 125) % 2 ? 1 : 2; o.dy = -Math.abs(Math.sin(t / 125)) * 2;
+        if (o.dir === 0) o.arms = Math.floor(t / 125) % 2 ? 6 : 7; break;
+      // Piruett: két kézzel a magasban pörög
+      case 4: o.dir = [0, 2, 3, 1][Math.floor(t / 90) % 4]; o.dy = -1; if (o.dir === 0) o.arms = 4; break;
+      // Ugrálás: a levegőben a kezek fent
+      case 5: o.dy = -Math.abs(Math.sin(t / 180 * Math.PI / 1.75)) * 8; o.dir = 0; o.arms = o.dy < -3 ? 4 : null; break;
+      // Izmozás: behajlított, felemelt karok, ütemre feszít
+      case 6: o.sx = 1 + 0.1 * Math.abs(Math.sin(t / 160)); o.sy = 1 - 0.03 * Math.abs(Math.sin(t / 160)); o.dir = 0; o.arms = 5; break;
+      // Hátraszaltó: a kezek fent
+      case 7: if (t < 800) { const p = t / 800; o.dy = -Math.sin(Math.PI * p) * 14; o.ang = -360 * p; } o.dir = 0; o.arms = t < 800 ? 4 : null; break;
       case 8: o.dir = 3; o.ang = -8 + Math.sin(t / 60) * 2; o.sy = 1.06; break;
-      case 9: o.dy = -Math.abs(Math.sin(t / 200)) * 2; o.dir = 0; break;
+      // Szívecskék: kéz a szíven, ringatózik
+      case 9: o.dy = -Math.abs(Math.sin(t / 200)) * 2; o.dir = 0; o.arms = 8; break;
     }
     return o;
   }
