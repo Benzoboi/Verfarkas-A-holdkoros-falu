@@ -215,6 +215,15 @@
         spray(6, m.x, m.y - 6, { key: 'puff', color: [0x9a8a78, 0xb8a888], speed: [4, 10], grow: 1.6, scale: 0.3, life: 500, alpha: 0.6 });
         return ['thud'];
       },
+      // Bújócska: a bújó kiált — aki rálát, a feliratot is látja, a többiek csak hallják (merről).
+      taunt(m) {
+        if (m.seen && scene) {
+          const tx = scene.add.text(m.x, m.y - 22, 'Kukucs!', { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '9px', fontStyle: 'bold', color: '#ffe08a', stroke: '#0a0912', strokeThickness: 3 })
+            .setOrigin(0.5, 1).setResolution(4).setDepth(DARK_DEPTH + 5);
+          scene.tweens.add({ targets: tx, y: m.y - 36, alpha: { from: 1, to: 0 }, duration: 1600, ease: 'Sine.easeOut', onComplete: () => tx.destroy() });
+        }
+        return ['cuckoo'];
+      },
       caught(m) {
         spray(16, m.x, m.y - 8, { color: [0xffe08a, 0xffffff, 0xf2c94c], speed: [8, 22], life: 800, blend: 'ADD', depth: DARK_DEPTH + 2 });
         return ['chime'];

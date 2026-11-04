@@ -186,6 +186,11 @@
     poison({ t, out }) { for (let i = 0; i < 8; i++) tone('sine', 200 + Math.random() * 300, t + i * 0.08, 0.08, out, 0.2, 0.005, 600); },
     chime({ t, out }) { tone('sine', 880, t, 0.5, out, 0.18); tone('sine', 1320, t + 0.12, 0.7, out, 0.16); },
     fizzle({ t, out }) { burst(t, 0.5, out, { type: 'highpass', freq: 5000, endFreq: 800, peak: 0.3 }); },
+    /** Bújócska: a bújó kiált — „ku-kucs!” (két hangú füttyszó, mint a kakukk). */
+    cuckoo({ t, out }) {
+      tone('sine', 784, t, 0.22, out, 0.34, 0.02, 760); tone('triangle', 784, t, 0.22, out, 0.08, 0.02, 760);
+      tone('sine', 622, t + 0.3, 0.32, out, 0.34, 0.02, 600); tone('triangle', 622, t + 0.3, 0.32, out, 0.08, 0.02, 600);
+    },
     owl({ t, out }) {
       tone('sine', 390, t, 0.3, out, 0.22, 0.08, 340);
       tone('sine', 390, t + 0.55, 0.55, out, 0.22, 0.08, 330);

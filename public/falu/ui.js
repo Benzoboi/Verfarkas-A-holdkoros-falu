@@ -676,7 +676,9 @@
       if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
       if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
       if (c.phase === 'hide' || c.phase === 'seek') {
-        const h = S.hide ? ' · ' + S.hide.left + '/' + S.hide.total + ' bújó' : '';
+        let h = S.hide ? ' · ' + S.hide.left + '/' + S.hide.total + ' bújó' : '';
+        // a következő kiáltásig hátralévő idő (a bújók innen tudják, mikor szólalnak meg)
+        if (c.phase === 'seek' && S.hide && S.hide.tauntAt) h += ' · kiáltás ' + Math.max(0, Math.ceil((S.hide.tauntAt - t) / 1000)) + ' mp';
         return '🙈 Bújócska · ' + (c.phase === 'hide' ? 'elbújás: ' + mmss : mmss + ' van hátra') + h;
       }
       if (c.phase === 'judge') return '⚖️ Ítélet: bűnös vagy ártatlan? · ' + mmss;

@@ -530,7 +530,7 @@ function connect(lobby, p, ws) {
     sendBoard(lobby, ws);
     sendTrial(lobby, ws);
     if (game.hunt) { sendGun(lobby, ws); sendCoins(lobby); }
-    if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null }); }
+    if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null }); sendPistol(lobby, p.id); }
   }
   send(ws, { t: 'will', text: a.will || '' });
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
@@ -597,6 +597,7 @@ function handle(lobby, p, a, ws, msg) {
     case 'will': return onWill(lobby, a, msg);
     case 'shoot': return onShoot(lobby, a, msg);
     case 'fire':
+      if (lobby.phase === 'play' && isHide(lobby) && GAME(lobby)) { fireHideGun(lobby, a, Number(msg.a)); return; }
       if (lobby.phase !== 'play' || !isHunt(lobby) || !GAME(lobby)) return;
       if (GAME(lobby).hunt && GAME(lobby).hunt.gunOwner === a.pid) fireGun(lobby, a, Number(msg.a)); else fireArrow(lobby, a, Number(msg.a));
       return;
@@ -1812,7 +1813,10 @@ const isHide = lobby => lobby.settings.variant === 'hide';
 const HIDE_MS = (Number(process.env.FALU_HIDE_SEC) || 30) * 1000;
 const POKE_REACH = 18, CATCH_REACH = 20, POKE_MISS_MS = 1300, POKE_HIT_MS = 400;
 const COPY_REACH = 22;   // ennyire kell állnia a bújónak a tárgytól, hogy lemásolhassa
-const TAUNT_MS = 30000;
+const TAUNT_MS = (Number(process.env.FALU_TAUNT_SEC) || 30) * 1000;   // ennyi időnként kiált minden bújó
+const TAUNT_RANGE = 18 * T;      // a kiáltás ennyire hallatszik
+// A kereső pisztolya: ha bújót talál, megvan; ha igazi tárgyat, a golyó lepattan, és büntetésből tovább tölt.
+const PISTOL_RANGE = 7 * T, PISTOL_RELOAD_MS = 1200, PISTOL_MISS_MS = 3500, PROP_R = 7;
 const DISGUISE_SLOW = 0.75;
 const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök' };
 
@@ -1870,6 +1874,7 @@ function startHide(lobby, ws) {
   sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
   setClock(lobby, 'hide', HIDE_MS, 'seek');
   sendHide(lobby);
+  sendPistol(lobby);
   for (const p of lobby.players) sendDisguise(lobby, lobby.g.avatars[p.id]);
   broadcast(lobby, { t: 'lamp', on: true });
 }
@@ -1893,7 +1898,7 @@ function hidersLeft(lobby) { return hiders(lobby).filter(p => lobby.g.avatars[p.
 function sendHide(lobby, ws) {
   const game = GAME(lobby), h = game && game.hide;
   if (!h) return;
-  const msg = { t: 'hide', left: hidersLeft(lobby), total: h.total, kinds: h.kinds };
+  const msg = { t: 'hide', left: hidersLeft(lobby), total: h.total, kinds: h.kinds, tauntAt: h.tauntAt || 0, tauntMs: TAUNT_MS, now: now() };
   if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
 /** A bújónak: mivé változik (és mivé tud). */
@@ -2001,6 +2006,77 @@ function catchHider(lobby, seeker, b) {
   checkWin(lobby, 'hide');
 }
 
+/** A bújó kiált: a közelben hallani (merről), és aki rálát a helyre, a „Kukucs!” feliratot is látja. */
+function taunt(lobby, a) {
+  const spot = { pid: null, x: a.x, y: a.y, area: a.area, alive: true, lamp: false };
+  for (const s of lobby.g.sockets) {
+    const b = lobby.g.avatars[s.pid];
+    if (!b) continue;
+    const vp = viewPoint(lobby, b);
+    let x = a.x, y = a.y, area = a.area, muffled = false;
+    if (vp.area !== a.area) {
+      // házból kiszűrődő kiáltás: a ház előtt hallani, tompán
+      if (a.area > 0 && vp.area === 0) { const h = WD(lobby).HOMES[a.area - 1]; x = h.front[0]; y = h.front[1]; area = 0; muffled = true; } else continue;
+    }
+    if (Math.hypot(vp.x - x, vp.y - y) > TAUNT_RANGE) continue;
+    const seen = !muffled && (b === a || canSee(lobby, b, spot) === 1);
+    send(s.ws, { t: 'fx', kind: 'taunt', x: Math.round(x), y: Math.round(y), area, muffled, seen });
+  }
+}
+
+/** A keresők pisztolya (a kliens a vadászat célzását használja): kinek van, és mikor tölt újra. */
+function sendPistol(lobby, only) {
+  const game = GAME(lobby), h = game && game.hide;
+  if (!h) return;
+  const seek = phaseOf(lobby) === 'seek' && !game.result;
+  for (const p of lobby.players) {
+    if (only && p.id !== only) continue;
+    const a = lobby.g.avatars[p.id];
+    const mine = !!a && a.alive && game.roles[p.id] === 'seeker';
+    sendTo(lobby, p.id, { t: 'gun', drop: null, mine, drawn: mine && seek, pistol: true, readyAt: mine ? a.gunReadyAt || 0 : 0,
+                          reloadMs: PISTOL_RELOAD_MS, range: PISTOL_RANGE, now: now() });
+  }
+}
+
+/** Lövés a pisztollyal: az első tárgy vagy bújó a golyó útjában (a fal előtt). */
+function fireHideGun(lobby, a, ang) {
+  const game = GAME(lobby), h = game && game.hide, t = now();
+  if (!h || game.result || !a.alive || roleOf(lobby, a.pid) !== 'seeker' || phaseOf(lobby) !== 'seek' || !Number.isFinite(ang)) return;
+  if ((a.gunReadyAt || 0) > t) { sendTo(lobby, a.pid, { t: 'fx', kind: 'dryFire', x: Math.round(a.x), y: Math.round(a.y), area: a.area }); return; }
+  a.gunReadyAt = t + PISTOL_RELOAD_MS;
+  a.aim = ang;
+  const W = WD(lobby), cx = Math.cos(ang), cy = Math.sin(ang), ox = a.x, oy = a.y;
+  a.dir = Math.abs(cx) > Math.abs(cy) ? (cx < 0 ? 1 : 2) : (cy < 0 ? 3 : 0);
+  let wallD = PISTOL_RANGE, hitKind = 'air';
+  for (let d = 4; d < PISTOL_RANGE; d++) {
+    const c = W.tileAt(Math.floor((ox + cx * d) / T), Math.floor((oy + cy * d) / T));
+    if (FALU.SOLID.has(c) && !SHOT_PASS.has(c)) { wallD = d; hitKind = 'wall'; break; }
+  }
+  // Célpontok: csalitárgyak és bújók (álcában vagy anélkül) — az első, amelyiken átmenne a golyó.
+  const marks = h.decoys.filter(d => d.area === a.area).map(d => ({ x: d.x, y: d.y, r: PROP_R, decoy: d }));
+  for (const b of Object.values(lobby.g.avatars)) {
+    if (b === a || !b.alive || b.area !== a.area || roleOf(lobby, b.pid) !== 'hider') continue;
+    marks.push({ x: b.x, y: b.y, r: b.disguise ? PROP_R : BODY_R, b });
+  }
+  let hit = null, vd = wallD;
+  for (const m of marks) {
+    const bx = m.x - ox, by = m.y - oy, along = bx * cx + by * cy;
+    if (along < 2 || along > vd) continue;
+    if (Math.abs(bx * cy - by * cx) <= m.r) { hit = m; vd = along; }
+  }
+  const endD = hit ? vd : Math.max(4, wallD - 1);
+  broadcast(lobby, { t: 'fx', kind: 'shot', by: a.pid, hit: hit && hit.b ? hit.b.pid : undefined, hitKind: hit ? (hit.b ? 'body' : 'wall') : hitKind,
+    ang: Math.round(ang * 1000) / 1000, x: Math.round(ox), y: Math.round(oy) - 7, tx: Math.round(ox + cx * endD), ty: Math.round(oy + cy * endD) - 7, area: a.area });
+  noise(lobby, a.x, a.y, '💥 Lövés dördült', a.pid);
+  lobby.g.dirty = true;
+  if (hit && hit.b) { catchHider(lobby, a, hit.b); sendPistol(lobby, a.pid); return; }
+  if (hit && hit.decoy) {
+    a.gunReadyAt = t + PISTOL_MISS_MS;
+    flash(lobby, a.pid, 'Csak egy ' + PROP_NAMES[hit.decoy.kind] + ' volt… (lassabban töltesz újra)');
+  }
+  sendPistol(lobby, a.pid);
+}
+
 function evaluateHide(lobby) {
   if (hidersLeft(lobby) > 0) return null;
   return { headline: '🔦 A keresők győztek!', explain: 'Minden bújót megtaláltak, mielőtt lejárt volna az idő.',
@@ -2014,6 +2090,8 @@ function advanceHide(lobby, phase) {
     setClock(lobby, 'seek', (lobby.settings.huntSec || 240) * 1000, 'end');
     h.tauntAt = now() + TAUNT_MS;
     broadcast(lobby, { t: 'seekStart' });
+    sendHide(lobby);
+    sendPistol(lobby);
     return;
   }
   const left = hidersLeft(lobby);
@@ -2025,12 +2103,11 @@ function tickHide(lobby, t) {
   const game = GAME(lobby), h = game.hide;
   tickHolds(lobby, t);
   if (game.result) return;
-  // Kukucs: fél percenként minden bújó megzörren — a közelben hallani, merről.
+  // Kukucs! Időnként minden bújó elkiáltja magát: messzire hallani, merről jött; aki rálát, a feliratot is látja.
   if (phaseOf(lobby) === 'seek' && t >= h.tauntAt) {
     h.tauntAt = t + TAUNT_MS;
-    for (const a of Object.values(lobby.g.avatars)) {
-      if (a.alive && roleOf(lobby, a.pid) === 'hider') fx(lobby, 'rustle', a.x, a.y, a.area, { range: 10 * T });
-    }
+    for (const a of Object.values(lobby.g.avatars)) if (a.alive && roleOf(lobby, a.pid) === 'hider') taunt(lobby, a);
+    sendHide(lobby);
   }
 }
 
@@ -2503,8 +2580,10 @@ function snapshotFor(lobby, pid) {
     if (vis === 2) flags |= 128;
     if (lanternLit(lobby, a)) flags |= 256;
     if (a.sleeping) flags |= 2048;
-    const armed = game && game.hunt && game.hunt.gunOwner === p.id && game.hunt.drawn && a.alive;
+    const pistol = hide && a.alive && game.roles[p.id] === 'seeker' && phaseOf(lobby) === 'seek';
+    const armed = (game && game.hunt && game.hunt.gunOwner === p.id && game.hunt.drawn && a.alive) || pistol;
     if (armed) flags |= 4096;
+    if (pistol) flags |= 262144;
     const bow = game && game.hunt && a.bowDrawn && a.alive && !a.wolfForm;
     if (bow) flags |= 32768;
     if (a.alive && a.bloodyUntil > t) flags |= a.bloodyUntil - t > BLOODY_MS - 10000 ? 8192 : 16384;

@@ -54,7 +54,7 @@ Mind a vadászpályákon megy, botokkal is.
   egy tárgy mellé állnak, és [R]-rel lemásolják (hordó, láda, zsák, szénakazal, bokor, Halloweenkor tök) — olyanná
   válnak, mint a mellettük álló igazi tárgy. A pályán sok ilyen csalitárgy áll. A kereső [E]-vel megböki a gyanús tárgyat: ha bújó volt, megvan, ha igazi, egy
   pillanatra megtorpan. A keresőknek a szerver is csak névtelen tárgyakat küld, így a böngészőből sem lehet kilesni,
-  melyik a játékos. Fél percenként minden bújó megzörren. Ha lejár az idő és maradt bújó, a bújók nyernek.
+  melyik a játékos. Fél percenként minden bújó elkiáltja magát („Kukucs!”). A keresőnél pisztoly is van: messziről is lőhet a gyanús tárgyra, de ha igazi tárgyat talál, lassabban tölt újra. Ha lejár az idő és maradt bújó, a bújók nyernek.
 - Tervben, ebben a sorrendben: túlélőverseny (ládák, szűkülő köd, az utolsó túlélő nyer), sumo, eltűnő padló
   (spleef), fogócska (akit elkapnak, maga is fogó lesz), lámpásőrzés (lopd el a másik csapat lámpását).
 

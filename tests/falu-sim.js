@@ -1332,8 +1332,8 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(LQ.players.length === 5, 'négy bot a bújócskában');
     say(Q.Olga, { t: 'start' });
     const G = game(LQ);
-    LQ.g.clock.end = Date.now() + 2500;   // rövid elbújás
-    await sleep(3200);
+    LQ.g.clock.end = Date.now() + 7000;   // rövidebb elbújás (élesben 30 mp): ennyi alatt a botok odaérnek egy tárgyhoz
+    await sleep(7600);
     const bots = LQ.players.filter(p => p.bot).map(p => LQ.g.avatars[p.id]);
     const botHiders = bots.filter(a => G.roles[a.pid] === 'hider');
     ok(LQ.g.clock.phase === 'seek' && botHiders.some(a => a.disguise), 'a bot bújók elbújtak és tárggyá változtak');
