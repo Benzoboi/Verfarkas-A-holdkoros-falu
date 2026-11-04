@@ -1028,7 +1028,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     H.Lili.a.bloodyUntil = 0;
     await hold(H.Lili, 'R');
     ok(MODE._internal.actionsFor(LH, H.Lili.a).E === null || !MODE._internal.actionsFor(LH, H.Lili.a).E.id, 'a farkasnak utána pihennie kell');
-    // Sötétedés után is azonnal kiderül a halál (vadászatkor nincs hajnal, amikor bejelentenék)
+    // Vadászatkor a halált senki sem kiáltja ki: csak az tudja meg, aki megtalálja a holttestet
     {
       const c = LH.g.clock, dur = c.end - c.start;
       c.start = Date.now() - dur * 0.5; c.end = c.start + dur;
@@ -1038,8 +1038,14 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
       place(H.Panni, ...plaza(0, 0)); place(H.Lili, ...plaza(10, 0));
       H.Nóra.ws.clear();
       say(H.Lili, { t: 'claw', target: H.Panni.id }); await sleep(80);
+      const hidden = (H.Nóra.ws.last('corpses') || { list: [] }).list.find(k => k.id === H.Panni.id);
+      ok(!H.Panni.a.alive && !hidden && !H.Nóra.ws.all('death').some(m => m.id === H.Panni.id), 'a messze álló Nóra nem tud a halálról, és a holttestet sem látja');
+      ok(!H.Nóra.ws.all('fx').some(m => m.kind === 'attack'), 'a támadást sem látta (nem lát oda)');
+      place(H.Nóra, ...plaza(-12, 0)); H.Nóra.a.lamp = true;
+      await sleep(400);
       const corpse = (H.Nóra.ws.last('corpses') || { list: [] }).list.find(k => k.id === H.Panni.id);
-      ok(!H.Panni.a.alive && corpse && H.Nóra.ws.all('death').some(m => m.id === H.Panni.id), 'éjjel megölt áldozat: holtteste ott fekszik, a halála kiderül');
+      const found = H.Nóra.ws.all('death').find(m => m.id === H.Panni.id);
+      ok(corpse && found && /Megtalálták/.test(found.text), 'odaérve megtalálja a holttestet, és akkor tudja meg mindenki');
       G.hunt.cd[H.Lili.id] = 0;
       // a teszt többi része nappal megy tovább, élő Pannival
       H.Panni.a.alive = true; G.corpses = G.corpses.filter(k => k.id !== H.Panni.id); G.publicDead.delete(H.Panni.id);

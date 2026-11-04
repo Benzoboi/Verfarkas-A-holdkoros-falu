@@ -436,6 +436,16 @@ function fx(lobby, kind, x, y, area, opts) {
   }
 }
 
+/** Mint az fx, de csak annak, aki látja a helyet (és a megadott érintetteknek). */
+function fxSeen(lobby, kind, x, y, area, opts, also) {
+  const msg = JSON.stringify(Object.assign({ t: 'fx', kind, x: Math.round(x), y: Math.round(y), area }, opts || {}));
+  const spot = { pid: null, x, y, area, alive: true, lamp: false };
+  for (const s of lobby.g.sockets) {
+    const b = lobby.g.avatars[s.pid];
+    if (b && ((also || []).includes(s.pid) || canSee(lobby, b, spot) === 1)) s.ws.send(msg);
+  }
+}
+
 /* =============================================================== kapcsolat */
 
 /* ============================================================ fiókok, arany */
@@ -1125,11 +1135,18 @@ function die(lobby, pid, cause) {
   if (isHunt(lobby) && game.hunt && game.hunt.gunOwner === pid) dropGun(lobby, a);
   note(lobby, '☠️ ' + DEATH_TEXT[cause](who(lobby, pid)));
   const news = { id: pid, cause, place: a.area > 0 ? 'egy házban' : WD(lobby).placeName(a.x, a.y) };
-  // Az éjszakai halálesetekről csak hajnalban tud a falu. Vadászatkor nincs hajnal: azonnal kiderül.
-  const hush = isNight(lobby) && !isHunt(lobby);
-  if (hush && ['wolf', 'poison', 'grief', 'starve', 'cold'].includes(cause)) game.nightNews.push(news);
-  else announceDeath(lobby, news);
-  if (!hush) sendCorpses(lobby);
+  // Vadászatkor senki sem kiáltja ki a halált: csak akkor derül ki, ha valaki megtalálja a holttestet.
+  if (isHunt(lobby)) {
+    (game.unfound = game.unfound || []).push(news);
+    lobby.g.dirty = true;
+    findCorpses(lobby);
+  } else {
+    // Az éjszakai halálesetekről csak hajnalban tud a falu.
+    const hush = isNight(lobby);
+    if (hush && ['wolf', 'poison', 'grief', 'starve', 'cold'].includes(cause)) game.nightNews.push(news);
+    else announceDeath(lobby, news);
+    if (!hush) sendCorpses(lobby);
+  }
   lobby.g.dirty = true;
 
   if (game.lovers && game.lovers.includes(pid)) {
@@ -1148,6 +1165,27 @@ function die(lobby, pid, cause) {
   }
 }
 
+/**
+ * Vadászat: a még meg nem talált holttestek. Ha egy élő (nem farkas) játékos meglátja — ugyanúgy,
+ * ahogy egy élő embert látna: közel, fal nélkül, a sötétben csak a fényköréig —, kiderül, és mindenki megtudja.
+ */
+function findCorpses(lobby) {
+  const game = GAME(lobby);
+  if (!game || !game.unfound || !game.unfound.length || game.result) return;
+  for (let i = game.unfound.length - 1; i >= 0; i--) {
+    const n = game.unfound[i];
+    const c = game.corpses.find(x => x.id === n.id);
+    if (!c) { game.unfound.splice(i, 1); continue; }
+    const spot = { pid: null, x: c.x, y: c.y, area: c.area, alive: true, lamp: false };
+    const finder = Object.values(lobby.g.avatars).find(b =>
+      b.alive && !b.dyingUntil && roleOf(lobby, b.pid) && !isWolf(lobby, b.pid) && canSee(lobby, b, spot) === 1);
+    if (!finder) continue;
+    game.unfound.splice(i, 1);
+    n.finder = finder.pid;
+    announceDeath(lobby, n);
+  }
+}
+
 function announceDeath(lobby, n) {
   const game = GAME(lobby);
   const name = nameOf(lobby, n.id);
@@ -1158,8 +1196,9 @@ function announceDeath(lobby, n) {
   // Vizsgálós módban az éjszakai halál oka titok: oda kell menni és megnézni.
   // (Vadászatkor nincs vizsgálat, ott mindig kiderül.)
   const secret = lobby.settings.corpses === 'inspect' && !isHunt(lobby) && !['vote', 'hunter'].includes(n.cause);
-  const text = secret ? 'Holttestet találtak ' + (n.place || 'a faluban') + ': ' + name + '. Hogy mi történt, azt csak a holttest árulja el.'
-                      : DEATH_TEXT[n.cause](name);
+  const text = isHunt(lobby) ? 'Megtalálták ' + name + ' holttestét ' + (n.place || 'a pályán') + '.'
+    : secret ? 'Holttestet találtak ' + (n.place || 'a faluban') + ': ' + name + '. Hogy mi történt, azt csak a holttest árulja el.'
+    : DEATH_TEXT[n.cause](name);
   broadcast(lobby, { t: 'death', id: n.id, name, cause: secret ? null : n.cause, role, text });
   // A főtéri hirdetőtáblára: ki, mikor, hogyan (ha tudni), milyen szerep, és a végrendelete.
   // (Vadászatkor nincs hirdetőtábla és végrendelet.)
@@ -1580,7 +1619,7 @@ function dropGun(lobby, a) {
   h.gunOwner = null;
   h.drawn = false;
   h.gunDrop = { x: Math.round(a.x), y: Math.round(a.y), area: a.area };
-  broadcast(lobby, { t: 'toast', text: '🔫 A puska a földre esett — bárki felveheti!' });
+  // Nem kiáltjuk ki (elárulná, hogy a vadász meghalt): aki arra jár, meglátja a földön.
   sendGun(lobby);
 }
 
@@ -1589,6 +1628,7 @@ function tickHunt(lobby, t) {
   for (const a of Object.values(g.avatars)) if (a.transformUntil && !a.hold) a.transformUntil = 0;
   tickHolds(lobby, t);
   if (game.result) return;
+  if (game.unfound && game.unfound.length && t - (h.lookedAt || 0) >= 250) { h.lookedAt = t; findCorpses(lobby); }
   if (h.readyAt && h.readyAt <= t && !h.reloadSent) { h.reloadSent = true; sendGun(lobby); }
   let changed = false;
   for (const a of Object.values(g.avatars)) {
@@ -1715,7 +1755,8 @@ function huntPerform(lobby, a, act) {
     // Azonnal visszaváltozhat, de a vér egy darabig rajta marad: friss, csöpögő, aztán megszáradt.
     a.bloodyUntil = t + BLOODY_MS;
     // v: melyik halálanimáció (fejleharapás, szétmarcangolás, torokharapás) — mindenkinél ugyanaz.
-    fx(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid, v: Math.floor(Math.random() * 3), fx: Math.round(a.x), fy: Math.round(a.y), kfx: lookOf(a, 'kfx'), fur: lookOf(a, 'fur') });
+    // A támadást csak az látja, aki rálát (fal mögül csak a sikolyt hallani) — különben nem kéne megtalálni a holttestet.
+    fxSeen(lobby, 'attack', b.x, b.y, b.area, { victim: b.pid, v: Math.floor(Math.random() * 3), fx: Math.round(a.x), fy: Math.round(a.y), kfx: lookOf(a, 'kfx'), fur: lookOf(a, 'fur') }, [a.pid, b.pid]);
     noise(lobby, b.x, b.y, '😱 Fájdalmas kiáltás', me);
     countKill(game, me);
     note(lobby, '🐺 ' + nameOf(lobby, me) + ' (vérfarkas) megölte ' + nameOf(lobby, b.pid) + ' (' + roleLabel(roleOf(lobby, b.pid)) + ')' + ' ' + WD(lobby).placeName(b.x, b.y) + '.');
@@ -1727,7 +1768,6 @@ function huntPerform(lobby, a, act) {
     h.gunOwner = me;
     h.drawn = false;
     toast(lobby, me, '🔫 Felvetted a puskát! [Q]: elővenni / eltenni, célozz és kattints a lövéshez. De vigyázz — ha ártatlant lősz, te is meghalsz.');
-    broadcast(lobby, { t: 'toast', text: '🔫 Valaki felvette a puskát…' });
     note(lobby, '🔫 ' + nameOf(lobby, me) + ' felvette a puskát.');
     sendGun(lobby);
   }

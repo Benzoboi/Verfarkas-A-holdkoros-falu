@@ -16,6 +16,7 @@
   const DAWN_MS = 8000;
   const NIGHT_COLOR = 0x070a1c;
   const NAME_RANGE_NIGHT = 2.6 * T;
+  const LANTERN_SEE_PX = 6 * T;   // éjjel ennyire látni lámpással (a szerver LANTERN_SEE-je)
   const DARK_DEPTH_UI = 50003;       // a sötétség fölött
   const WOLF_REACH = 20;
   const SHOT_RANGE = 7 * T;          // a szerver SHOT_RANGE-e: eddig repül a golyó             // a szerver HUNT_KILL_REACH-e: ennyire ér el a farkas karma
@@ -540,7 +541,7 @@
         break;
       case 'peek': if (m.on && !S.peek) SND.play('creak'); S.peek = m.on; camKey = ''; break;
       case 'noise': {
-        logLine(null, m.text + ' ' + m.place + '!', 'noise');
+        // Csak felugró jelzés és hang: a chatbe nem kerül (ott csak a játékosok beszélnek).
         toast(m.text + ' ' + m.place + '!');
         const L = listener();
         const kind = m.text.includes('🚪') ? 'knock' : m.text.includes('💥') ? 'crash' : m.text.includes('⚔') ? 'slash' : 'scream';
@@ -554,10 +555,8 @@
         BANNER.show('Meghaltál', { theme: 'red', emblem: 'skull', sub: 'Szellemként tovább járhatsz és nézheted a többieket.', ms: 3200 });
         break;
       case 'death':
-        logLine(null, '☠️ ' + m.text + ' Szerepe: ' + m.role, 'death');
-        // Mások halála csak a naplóba kerül (a nagy „X meghalt” felirat zavaró volt).
-        if (m.cause === 'hunter') { if (!S.coins) SND.play('shot'); }
-        else if (m.cause !== 'vote') SND.play('toll');
+        // Mások haláláról nincs se felirat, se chatüzenet, se hang: a holttest egyszerűen előkerül
+        // (vadászatkor akkor, amikor valaki megtalálja). A névsor és a holttest-ikon mutatja.
         break;
       case 'alert': S.alert = m; UI.onAlert(m); SND.play('witchAlert'); break;
       case 'shoot': UI.onShoot(m); SND.play('alarm'); break;
@@ -1964,6 +1963,11 @@
     for (const o of this.corpseLayer) {
       o.setVisible(o.area === vp.area && !FX.corpseHeld(o.pid) && corpseSeen.get(o.pid) !== false &&   // a halálanimáció alatt még nem fekszik ott
         !(o.isName && corpseNear.get(o.pid) === false));
+    }
+    // A földön heverő puska (és a fénye) is csak akkor látszik, ha rálátsz — különben elárulná, hol halt meg a vadász.
+    if (this.gunSprite) {
+      const gs = this.gunSprite, seen = gs.area === vp.area && !hiddenBehind(gs, null, vp) && (!nightOut || Math.hypot(gs.x - vp.x, gs.y - vp.y) <= LANTERN_SEE_PX);
+      gs.setVisible(seen); this.gunGlow.setVisible(seen);
     }
     for (const o of this.printLayer) o.setVisible(vp.area === 0);
     for (const o of this.trapLayer) o.setVisible(vp.area === 0);
