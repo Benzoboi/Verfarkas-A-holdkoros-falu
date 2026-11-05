@@ -2540,7 +2540,7 @@
   }
 
   // Páncélszínek szintenként: [alap, árnyék, csillanás] — bőr, vas, arany
-  const ARMOR_COL = [null, ['#8a5a30', '#5e3a1c', '#b8844c'], ['#aab0ba', '#6a707a', '#eef2f6'], ['#e8c040', '#a07a1e', '#fff2a8']];
+  const ARMOR_COL = [null, ['#8a5a30', '#5e3a1c', '#b8844c'], ['#aab0ba', '#6a707a', '#eef2f6'], ['#8a78d8', '#4a3a8a', '#ddd2ff'], ['#e8c040', '#a07a1e', '#fff2a8']];
   /**
    * A páncél a kész alakra: sisak a fejre, mellvért vállvérttel a testre. A láb- és lábfejvértnél a már megrajzolt
    * lábak képpontjait színezzük át — így minden lépéskockán és minden irányból a lábon marad.
@@ -2570,7 +2570,8 @@
       else {
         if (front) { p.px(8, 9 + b, hi); p.rect(8, 10 + b, 1, 2 - b, dk); }
         p.rect(5, 11, 7, 1, dk);                                                           // öv
-        if (bd === 3 && front) p.px(8, 9 + b, '#d83a3a');                                  // drágakő
+        if (bd === 4 && front) { p.px(8, 9 + b, '#d83a3a'); p.px(6, 9 + b, hi); p.px(10, 9 + b, hi); }   // drágakő, aranyveret
+        if (bd === 3 && front) { p.px(7, 9 + b, '#f0eaff'); p.px(8, 10 + b, '#f0eaff'); p.px(7, 11, '#f0eaff'); }   // holdsarló a mellvérten
       }
       if (!side) { p.rect(3, 8 + b, 2, 2, m); p.rect(12, 8 + b, 2, 2, m); p.px(3, 8 + b, hi); p.px(13, 9 + b, dk); }   // vállvért
       else {
@@ -2591,7 +2592,8 @@
         if (front) { p.rect(4, 3 + b, 1, 4, m); p.rect(12, 3 + b, 1, 4, dk); p.rect(5, 3 + b, 7, 1, dk); p.px(8, 4 + b, m); p.px(8, 5 + b, m); }
         else if (back) { p.rect(4, 3 + b, 9, 4, m); p.rect(4, 6 + b, 9, 1, dk); }
         else { p.rect(backX - 1, 3 + b, 4, 4, m); p.rect(dir === 1 ? 4 : 11, 3 + b, 2, 1, dk); }
-        if (h === 3) { p.rect(7, -3 + b, 3, 2, '#c0443a'); p.px(8, -4 + b, '#e86a5a'); }
+        if (h === 3) { p.px(4, -1 + b, '#e8e0d0'); p.px(3, -2 + b, '#e8e0d0'); p.px(12, -1 + b, '#e8e0d0'); p.px(13, -2 + b, '#e8e0d0'); }   // holdacél: két kis szarv
+        if (h === 4) { p.rect(7, -3 + b, 3, 2, '#c0443a'); p.px(8, -4 + b, '#e86a5a'); if (front) p.px(8, 1 + b, '#d83a3a'); }       // arany: taréj, homlokdísz
       }
     }
   }

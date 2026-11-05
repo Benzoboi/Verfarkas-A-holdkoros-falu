@@ -249,6 +249,16 @@
         return ['thunk'];
       },
       svDrop() { return ['thock']; },
+      // csillogás (legendás holmi, aranypáncél, ital hatása), szédülés (buzogány)
+      svGlint(m) { spray(1, m.x, m.y, { color: m.c || 0xffd84a, angle: -Math.PI / 2, spread: 1.2, speed: [2, 6], life: 600, blend: 'ADD', depth: DARK_DEPTH + 3, scale: 0.8 }); return []; },
+      svStun(m) {
+        for (let i = 0; i < 3; i++) {
+          const st = scene.add.image(m.x, m.y - 20, 'dot').setTint(0xfff08a).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(1.2);
+          const o = { a: i * 2.1 };
+          scene.tweens.add({ targets: o, a: o.a + Math.PI * 4, duration: m.ms || 450, onUpdate: () => st.setPosition(m.x + Math.cos(o.a) * 6, m.y - 20 + Math.sin(o.a) * 2), onComplete: () => st.destroy() });
+        }
+        return ['thud'];
+      },
       svFeast() { return ['bell']; },
       // Bombás fogócska: robbanás, átadás, a kanóc meggyullad
       boom(m) {

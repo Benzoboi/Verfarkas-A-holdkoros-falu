@@ -835,9 +835,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sv-slot { width: 44px; height: 44px; }
 .sv-slot img.ic { width: 26px; height: 26px; margin: 0; }
 .sv-slot.sel { border-color: #fff2b0; box-shadow: 0 0 0 2px #f3d36b, 0 0 14px rgba(243, 211, 107, .45); background: rgba(243, 211, 107, .16); transform: translateY(-3px); }
-.sv-slot.t1 { background: linear-gradient(180deg, rgba(184, 132, 76, .16), rgba(255, 255, 255, .02)); }
-.sv-slot.t2 { background: linear-gradient(180deg, rgba(220, 228, 240, .16), rgba(255, 255, 255, .02)); }
-.sv-slot.t3 { background: linear-gradient(180deg, rgba(246, 208, 74, .28), rgba(255, 255, 255, .02)); border-color: rgba(246, 208, 74, .7); }
+.sv-slot.r-c { background: linear-gradient(180deg, rgba(200, 200, 208, .12), rgba(255, 255, 255, .02)); }
+.sv-slot.r-r { background: linear-gradient(180deg, rgba(74, 168, 255, .30), rgba(30, 60, 120, .12)); border-color: rgba(74, 168, 255, .75); }
+.sv-slot.r-e { background: linear-gradient(180deg, rgba(176, 90, 255, .34), rgba(60, 20, 110, .14)); border-color: rgba(192, 112, 255, .85); }
+.sv-slot.r-l { background: linear-gradient(180deg, rgba(255, 181, 42, .42), rgba(120, 70, 10, .16)); border-color: #ffc040;
+  box-shadow: 0 0 10px rgba(255, 192, 64, .45), inset 0 0 8px rgba(255, 220, 120, .25); animation: svLegend 2.4s ease-in-out infinite; }
+@keyframes svLegend { 50% { box-shadow: 0 0 16px rgba(255, 192, 64, .75), inset 0 0 12px rgba(255, 236, 160, .45); } }
 .sv-slot.pick { box-shadow: 0 0 0 2px #9fd18a; border-color: #9fd18a; }
 .sv-slot[data-i="off"].sel { box-shadow: 0 0 0 2px #8ad0f6, 0 0 14px rgba(138, 208, 246, .5); border-color: #8ad0f6; }
 #svLabel { font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-size: .88rem; transition: opacity .3s; white-space: nowrap; }
@@ -882,7 +885,9 @@ body.sv #huntHud, body.sv #huntInv { display: none !important; }
 .sv-info td { padding: 1px 10px 1px 0; }
 .sv-info td:first-child { color: var(--muted); }
 .sv-name { font-size: 1rem; }
-.sv-name.t1 { color: #d8a868; } .sv-name.t2 { color: #e4e8ee; } .sv-name.t3 { color: #ffd84a; }
+.sv-rar { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; font-size: .72rem; font-weight: 800; letter-spacing: .04em; vertical-align: 2px; }
+.sv-rar.r-c { background: rgba(200, 200, 208, .18); color: #d8d8e0; } .sv-rar.r-r { background: rgba(74, 168, 255, .22); color: #8ac4ff; }
+.sv-rar.r-e { background: rgba(176, 90, 255, .25); color: #d4a4ff; } .sv-rar.r-l { background: rgba(255, 181, 42, .28); color: #ffd27a; }
 .sv-btns { display: flex; gap: 6px; margin-top: 8px; }
 
 /* telefon: támadás, pajzs, táska */
@@ -917,3 +922,17 @@ body.touch #svInv { bottom: 100px; }
 #svMap #svMapFg { position: absolute; left: 4px; top: 4px; }
 body.touch #svMap { top: auto; bottom: 150px; left: 12px; right: auto; transform: scale(.75); transform-origin: bottom left; }
 @media (orientation: landscape) and (max-height: 560px) { body.touch #svMap { bottom: auto; top: 150px; transform: scale(.6); transform-origin: top left; } }
+
+/* ritka holmi: nagy felirat középen; italok hatása a szívek fölött */
+#svLoot { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none; text-align: center;
+  font-family: var(--font-display); text-shadow: 0 3px 0 #1a1216, 0 0 18px currentColor; }
+#svLoot small { display: block; font-size: 1rem; font-weight: 800; letter-spacing: .25em; }
+#svLoot b { display: block; font-size: 1.9rem; }
+#svLoot.r-l b { text-shadow: 0 3px 0 #3a2410, 0 0 26px rgba(255, 192, 64, .9); }
+#svLoot.pop { animation: svLootPop 2.6s ease-out forwards; }
+@keyframes svLootPop { 0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; } 12% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+  22% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
+#svBuffs { display: flex; gap: 6px; }
+.sv-buff { font-size: .75rem; font-weight: 800; padding: 1px 8px; border-radius: 99px; color: #fff; text-shadow: 0 1px 1px #000; border: 1px solid rgba(255, 255, 255, .25); }
+.sv-buff.spd { background: rgba(60, 150, 220, .75); } .sv-buff.str { background: rgba(200, 50, 40, .75); }
+.sv-buff.regen { background: rgba(60, 160, 70, .75); } .sv-buff.poison { background: rgba(40, 120, 40, .85); animation: bombPulse .6s ease-in-out infinite alternate; }

@@ -424,8 +424,8 @@ function thinkFighter(lobby, a, B, t, ctx, sv) {
   const slot = pred => s.hot.findIndex(h => h && pred(IT[h.k], h));
   const sel = i => { if (i >= 0 && i !== s.sel) ctx.svMessage(lobby, a, { t: 'sel', i }); };
   let melee = -1, md = 0;
-  s.hot.forEach((h, i) => { const it = h && IT[h.k]; if (it && it.kind === 'melee' && it.dmg > md) { md = it.dmg; melee = i; } });
-  const bow = slot(it => it.kind === 'bow'), arrows = slot(it => it.kind === 'ammo'), food = slot(it => it.kind === 'food');
+  s.hot.forEach((h, i) => { const it = h && IT[h.k]; if (it && it.kind === 'melee' && ctx.ITEMS.power(it) > md) { md = ctx.ITEMS.power(it); melee = i; } });
+  const bow = slot(it => it.kind === 'bow' || it.kind === 'xbow'), arrows = slot(it => it.kind === 'ammo'), food = slot(it => it.kind === 'food' && it.heal > 0);
   // a legközelebbi ellenfél, akit lát
   let foe = null, fd = 6.5 * T;
   for (const o of Object.values(g.avatars)) {
@@ -488,7 +488,8 @@ function thinkFighter(lobby, a, B, t, ctx, sv) {
     const it = IT[l.k], d = Math.hypot(l.x - a.x, l.y - a.y);
     if (d >= bd || d > 10 * T) continue;
     const want = it.slot ? items.better(l, s.eq[it.slot])
-      : it.kind === 'melee' ? it.dmg > md : it.kind === 'bow' ? bow < 0 : it.kind === 'ammo' ? bow >= 0 : it.kind === 'food' ? s.hot.filter(h => h && IT[h.k].kind === 'food').length < 2 : false;
+      : it.kind === 'melee' ? items.power(it) > md : it.kind === 'bow' || it.kind === 'xbow' ? bow < 0 : it.kind === 'ammo' ? bow >= 0
+      : it.kind === 'food' ? s.hot.filter(h => h && IT[h.k].kind === 'food').length < 2 : false;
     if (want && (it.slot || s.hot.includes(null) || (it.stack && s.hot.some(h => h && h.k === l.k)))) { bd = d; best = l; }
   }
   if (best) {

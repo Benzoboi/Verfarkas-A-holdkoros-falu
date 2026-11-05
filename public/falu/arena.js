@@ -28,10 +28,20 @@ window.FALU_ARENA = function (C) {
   const heldIt = () => { const h = heldItem(); return h ? IT[h.k] : IT.fist; };
   const hasArrow = () => !!mine && mine.hot.some(h => h && h.k === 'arrow');
   const scene = () => C.scene();
+  const RAR = I.RARITY, rarOf = it => RAR[(it && it.r) || 'c'];
+  // Az ikonok színváltozatai (arany kard, holdacél sisak…): egyszer, induláskor.
+  for (const it of Object.values(IT)) it.ic = it.tint ? ICONS.variant(it.icon, it.key + '~ic', it.tint) : it.icon;
+  const iconOf = it => (it ? it.ic || it.icon : '');
+  /** Csillogás (legendás fegyver, aranypáncél, ital hatása): néhány fénypötty a megadott helyen. */
+  function glint(x, y, color) {
+    const fx = C.fx && C.fx();
+    if (fx) fx.effect({ kind: 'svGlint', x: Math.round(x), y: Math.round(y), area: C.area(), c: color }, { x: me.x, y: me.y, area: C.area() }, S.myId, ents);
+  }
 
   /* ---------------------------------------------------------------- textúrák */
 
-  const TIER = [null, ['#8a5a30', '#5e3a1c', '#c8925a'], ['#c8ced8', '#7d838e', '#ffffff'], ['#f0c848', '#a07a1e', '#fff2a8']];
+  // Színek fokozatonként: [alap, árnyék, csillanás] — fa/bőr, vas, holdacél, arany
+  const TIER = [null, ['#8a5a30', '#5e3a1c', '#c8925a'], ['#c8ced8', '#7d838e', '#ffffff'], ['#9a88f0', '#5a48a8', '#ece4ff'], ['#f0c848', '#a07a1e', '#fff6c0']];
   function tex(key, w, h, draw) {
     const sc = scene();
     if (!sc.textures.exists(key)) {
@@ -42,36 +52,93 @@ window.FALU_ARENA = function (C) {
     }
     return key;
   }
-  /** Kard: vízszintesen, a markolat bal oldalt (ott fogja a kéz), a hegye jobbra. */
-  const swordTex = tier => tex('svSword' + tier, 17, 5, px => {
+  /**
+   * A kézben tartott fegyver képe: vízszintesen, a markolat bal oldalt (ott fogja a kéz), a hegye jobbra.
+   * Visszaadja a textúra kulcsát és a fogás helyét (ox: 0–1). Minden fegyver más: hossz, forma, szín, díszítés.
+   */
+  const WEAPONS = {
+    // kardok: fa (rövid, barna), vas, holdacél (lila, holdkővel), arany (hosszú, széles keresztvas, rubin)
+    swordW: () => sword('swordW', 1, 15, '#5e3a1c', null),
+    swordI: () => sword('swordI', 2, 16, '#7d838e', null),
+    swordE: () => sword('swordE', 3, 17, '#5a48a8', '#ece4ff'),
+    swordG: () => sword('swordG', 4, 18, '#c08a1a', '#e03030'),
+    knife: () => ({ key: tex('svKnife', 11, 3, px => {
+      px(0, 1, 3, 1, '#3a2a1c'); px(3, 0, 1, 3, '#6a707a');
+      px(4, 0, 6, 2, '#d8dde4'); px(4, 0, 6, 1, '#ffffff'); px(10, 1, 1, 1, '#d8dde4');
+    }), ox: 2 / 11 }),
+    dagger: () => ({ key: tex('svDagger', 12, 5, px => {
+      px(0, 2, 3, 1, '#2a1a2a'); px(3, 1, 1, 3, '#4a8a3a'); px(3, 0, 1, 1, '#9fe59a'); px(3, 4, 1, 1, '#9fe59a');
+      px(4, 1, 7, 2, '#5ad06a'); px(4, 1, 7, 1, '#c8ffc0'); px(11, 2, 1, 1, '#5ad06a'); px(7, 3, 1, 1, '#3aa04a'); px(7, 4, 1, 1, '#5ad06a');   // csöpög a méreg
+    }), ox: 2 / 12 }),
+    axe: () => ({ key: tex('svAxe', 17, 9, px => {
+      px(0, 4, 13, 1, '#7a5230'); px(0, 5, 13, 1, '#5a3a1e');
+      px(11, 1, 4, 7, '#8d939e'); px(12, 0, 4, 9, '#aab0ba'); px(15, 0, 2, 9, '#e4e8ee'); px(13, 2, 1, 5, '#6a707a'); px(11, 3, 1, 3, '#5a5e66');
+    }), ox: 3 / 17 }),
+    spear: () => ({ key: tex('svSpear', 26, 5, px => {
+      px(0, 2, 21, 1, '#8a5a2a'); px(0, 3, 21, 1, '#5e3a1c'); px(18, 1, 1, 3, '#c0443a');   // nyél, piros szalag
+      px(21, 1, 3, 3, '#c8ced8'); px(21, 1, 3, 1, '#ffffff'); px(24, 2, 2, 1, '#e4e8ee'); px(22, 0, 1, 1, '#aab0ba'); px(22, 4, 1, 1, '#7d838e');
+    }), ox: 7 / 26 }),
+    mace: () => ({ key: tex('svMace', 15, 9, px => {
+      px(0, 4, 9, 1, '#6a4a2a'); px(0, 5, 9, 1, '#4a3018');
+      px(9, 2, 5, 5, '#6a707a'); px(10, 1, 3, 7, '#6a707a'); px(10, 2, 3, 3, '#aab0ba'); px(10, 2, 1, 1, '#ffffff');
+      for (const [x, y] of [[11, 0], [11, 8], [14, 4], [9, 1], [13, 1], [9, 7], [13, 7]]) px(x, y, 1, 1, '#e4e8ee');   // tüskék
+    }), ox: 2 / 15 }),
+    xbow: () => ({ key: tex('svXbow', 16, 11, px => {
+      px(0, 5, 12, 2, '#7a5230'); px(0, 5, 12, 1, '#a07040'); px(2, 7, 2, 2, '#5a3a1e');    // tus, ravasz
+      for (let y = 0; y < 11; y++) px(11 + Math.round(Math.abs(y - 5) * 0.3), y, 1, 1, '#4a3018');
+      px(11, 0, 1, 1, '#aab0ba'); px(11, 10, 1, 1, '#aab0ba');
+      for (let y = 1; y < 10; y++) px(9 - Math.round((5 - Math.abs(y - 5)) * 0.5), y, 1, 1, '#e8e0d0');   // a felhúzott húr
+      px(4, 4, 11, 1, '#8a5a2a'); px(15, 4, 1, 1, '#ffffff');                                               // a vessző
+    }), ox: 3 / 16 })
+  };
+  function sword(key, tier, len, guard, gem) {
     const [m, dk, hi] = TIER[tier];
-    px(0, 2, 1, 1, '#e8c040'); px(1, 2, 2, 1, '#5a3a1e');               // gomb, markolat
-    px(3, 0, 1, 5, tier === 1 ? '#5e3a1c' : '#a07a1e');                 // keresztvas
-    px(4, 1, 11, 3, m); px(4, 1, 11, 1, hi); px(4, 3, 11, 1, dk);       // penge
-    px(15, 2, 1, 1, m); px(16, 2, 1, 1, hi);                              // hegye
-  });
-  const knifeTex = () => tex('svKnife', 11, 3, px => {
-    px(0, 1, 3, 1, '#3a2a1c'); px(3, 0, 1, 3, '#6a707a');
-    px(4, 0, 6, 2, '#d8dde4'); px(4, 0, 6, 1, '#ffffff'); px(10, 1, 1, 1, '#d8dde4');
-  });
-  /** Íj: az ív jobbra domborodik; felajzva a húr hátra feszül, rajta a nyíl. */
-  const bowTex = pulled => tex('svBow' + (pulled ? 1 : 0), 14, 15, px => {
-    for (const [x, y] of [[6, 0], [7, 1], [8, 2], [9, 3], [9, 4], [10, 5], [10, 6], [10, 7], [10, 8], [10, 9], [9, 10], [9, 11], [8, 12], [7, 13], [6, 14]]) { px(x, y, 1, 1, '#3a2410'); px(x - 1, y, 1, 1, '#9a6a34'); }
-    if (!pulled) for (let y = 1; y < 14; y++) px(5, y, 1, 1, '#e8e0d0');
-    else {
-      for (let i = 1; i <= 6; i++) { px(5 - Math.round(i * 0.6), i, 1, 1, '#e8e0d0'); px(5 - Math.round(i * 0.6), 14 - i, 1, 1, '#e8e0d0'); }
-      px(1, 7, 1, 1, '#e8e0d0');
-      for (let x = 1; x < 13; x++) px(x, 7, 1, 1, '#7a5230');
-      px(13, 7, 1, 1, '#d8d8e0'); px(12, 6, 1, 1, '#d8d8e0'); px(12, 8, 1, 1, '#d8d8e0'); px(1, 6, 1, 1, '#d83a3a'); px(1, 8, 1, 1, '#d83a3a');
+    return { key: tex('svW_' + key, len + 2, 7, px => {
+      px(0, 3, 1, 1, tier === 4 ? '#fff6c0' : '#e8c040'); px(1, 3, 2, 1, '#5a3a1e');                          // gomb, markolat
+      px(3, tier === 4 ? 0 : 1, 1, tier === 4 ? 7 : 5, guard);                                                // keresztvas
+      if (gem) px(3, 3, 1, 1, gem);
+      px(4, 2, len - 4, 3, m); px(4, 2, len - 4, 1, hi); px(4, 4, len - 4, 1, dk);                            // penge
+      if (tier >= 3) px(5, 3, len - 7, 1, tier === 4 ? '#fff6c0' : '#c8bcff');                                // vércsatorna / ragyogás
+      px(len, 3, 1, 1, m); px(len + 1, 3, 1, 1, hi);                                                          // hegye
+    }), ox: 2 / (len + 2) };
+  }
+  /** Íjak: az ív jobbra domborodik; felajzva a húr hátra feszül, rajta a nyíl. (íj: barna, hosszúíj: sötét és nagyobb, holdíj: ezüst-arany) */
+  const BOWS = { bow: ['#9a6a34', '#3a2410', '#e8e0d0', 15], longbow: ['#5a3a1e', '#2a1a0e', '#ffffff', 19], moonbow: ['#e8e0f8', '#c08a1a', '#fff6c0', 17] };
+  const bowTex = (k, pulled) => {
+    const [wood, dark, str, H] = BOWS[k] || BOWS.bow, mid = (H - 1) / 2;
+    return { key: tex('svBow_' + k + (pulled ? 1 : 0), 14, H, px => {
+      for (let y = 0; y < H; y++) { const x = 6 + Math.round(4 * Math.sin(y / (H - 1) * Math.PI)); px(x, y, 1, 1, dark); px(x - 1, y, 1, 1, wood); }
+      if (k === 'moonbow') { px(9, Math.round(mid) - 1, 2, 3, '#b07cf0'); px(6, 0, 1, 1, '#fff6c0'); px(6, H - 1, 1, 1, '#fff6c0'); }
+      if (!pulled) for (let y = 1; y < H - 1; y++) px(5, y, 1, 1, str);
+      else {
+        for (let i = 1; i <= mid; i++) { const x = 5 - Math.round(i / mid * 4); px(x, i, 1, 1, str); px(x, H - 1 - i, 1, 1, str); }
+        const yy = Math.round(mid);
+        for (let x = 1; x < 13; x++) px(x, yy, 1, 1, k === 'moonbow' ? '#e8e0f8' : '#7a5230');
+        px(13, yy, 1, 1, '#ffffff'); px(12, yy - 1, 1, 1, '#d8d8e0'); px(12, yy + 1, 1, 1, '#d8d8e0'); px(1, yy - 1, 1, 1, '#d83a3a'); px(1, yy + 1, 1, 1, '#d83a3a');
+      }
+    }), ox: 5 / 14 };
+  };
+  const weaponTex = (k, pulled) => (BOWS[k] ? bowTex(k, pulled) : WEAPONS[k] ? WEAPONS[k]() : null);
+  /** Pajzsok szemből: fa, vas aranycímerrel, tüskés holdacél, legendás aranykorong napsugarakkal. */
+  const shieldTex = tier => tex('svShield' + tier, 11, 12, px => {
+    if (tier === 4) {
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 11; x++) {
+        const d = Math.hypot(x - 5, y - 5.5);
+        if (d <= 5.4) px(x, y, 1, 1, d > 4.4 ? '#a07a1e' : d < 1.6 ? '#fff6c0' : (Math.round(Math.atan2(y - 5.5, x - 5) * 4 / Math.PI) & 1) ? '#f0c848' : '#e0a830');
+      }
+      px(2, 2, 2, 1, '#fff6c0');
+      return;
     }
-  });
-  /** Pajzs szemből (fa vasperemmel, illetve vas aranycímerrel). */
-  const shieldTex = tier => tex('svShield' + tier, 9, 11, px => {
-    const iron = tier > 1, rim = iron ? '#6a707a' : '#7d838e', body = iron ? '#aab0ba' : '#8a5a30', dark = iron ? '#7d838e' : '#5e3a1c';
-    px(1, 0, 7, 1, rim); px(0, 1, 9, 7, rim); px(1, 8, 7, 1, rim); px(2, 9, 5, 1, rim); px(3, 10, 3, 1, rim);
-    px(1, 1, 7, 7, body); px(2, 8, 5, 1, body); px(3, 9, 3, 1, body);
-    if (iron) { px(4, 2, 1, 6, '#e8c040'); px(2, 4, 5, 1, '#e8c040'); px(1, 1, 3, 1, '#eef2f6'); }
-    else { px(3, 1, 1, 8, dark); px(6, 1, 1, 7, dark); px(4, 4, 1, 1, '#c8ced8'); px(1, 1, 2, 1, '#b8844c'); }
+    const C = [null, ['#7d838e', '#8a5a30', '#5e3a1c'], ['#6a707a', '#aab0ba', '#7d838e'], ['#3a2a6a', '#8a78d8', '#4a3a8a']][tier];
+    const [rim, body, dark] = C;
+    px(2, 0, 7, 1, rim); px(1, 1, 9, 7, rim); px(2, 8, 7, 1, rim); px(3, 9, 5, 1, rim); px(4, 10, 3, 1, rim);
+    px(2, 1, 7, 7, body); px(3, 8, 5, 1, body); px(4, 9, 3, 1, body);
+    if (tier === 1) { px(4, 1, 1, 8, dark); px(7, 1, 1, 7, dark); px(5, 4, 1, 1, '#c8ced8'); px(2, 1, 2, 1, '#b8844c'); }
+    if (tier === 2) { px(5, 2, 1, 6, '#e8c040'); px(3, 4, 5, 1, '#e8c040'); px(2, 1, 3, 1, '#eef2f6'); }
+    if (tier === 3) {
+      for (const [x, y] of [[0, 2], [0, 5], [10, 2], [10, 5], [5, 11], [2, 9], [8, 9], [4, -0], [6, 0]]) px(x, Math.max(0, y), 1, 1, '#ece4ff');   // tüskék
+      px(5, 3, 1, 3, '#ece4ff'); px(4, 4, 3, 1, '#ece4ff');
+    }
   });
   const arrowTex = () => tex('svArrow', 10, 3, px => {
     px(0, 0, 1, 1, '#d83a3a'); px(0, 2, 1, 1, '#d83a3a'); px(1, 1, 1, 1, '#e8e0d0');
@@ -105,6 +172,14 @@ window.FALU_ARENA = function (C) {
         if (prev && prev.ready > m.ready && inp.swingAt > performance.now() - 500) mine.ready = prev.ready;
         if (prev && m.hp < prev.hp) hurtFlash(prev.hp - m.hp);
         if (prev && JSON.stringify(prev.eq) !== JSON.stringify(m.eq)) popSlotEq();
+        if (prev) {
+          // új epikus / legendás holmi a táskában vagy magadon: nagy felirat
+          const keys = x => x.hot.concat(Object.values(x.eq)).filter(Boolean).map(h => h.k);
+          const had = keys(prev);
+          const fresh = keys(m).filter(k => { const i = had.indexOf(k); if (i >= 0) { had.splice(i, 1); return false; } return true; });
+          const best = fresh.map(k => IT[k]).filter(it => it && (it.r === 'e' || it.r === 'l')).sort((a, b) => rarOf(b).rank - rarOf(a).rank)[0];
+          if (best) lootPopup(best);
+        }
         if (!m.block && inp.block && !m.eq.off) inp.block = false;
         renderHud();
         if (invOpen) renderInv();
@@ -167,6 +242,15 @@ window.FALU_ARENA = function (C) {
       SND.play('bowDraw');
       return;
     }
+    if (it.kind === 'xbow') {
+      if (!hasArrow()) { C.toast('Nincs nyílvessződ.'); return; }
+      if (mine.block || C.serverNow() < (mine.ready || 0) - 30) { SND.play('tick'); return; }
+      mine.ready = C.serverNow() + it.cd;
+      C.send({ t: 'atk', on: 1, a: +me.aim.toFixed(3) });
+      SND.play('twang'); setTimeout(() => SND.play('reload'), 500);
+      const self = ents.get(S.myId); if (self) self.recoil = 1.4;
+      return;
+    }
     if (it.kind === 'food') { C.send({ t: 'atk', on: 1, a: +me.aim.toFixed(3) }); return; }
     swingNow();
   }
@@ -186,7 +270,7 @@ window.FALU_ARENA = function (C) {
     if (!alive()) return;
     if (ang != null) me.aim = ang;
     if (heldIt().kind === 'bow' && mine.draw) {
-      const c = Math.min(1, (C.serverNow() - mine.draw) / IT.bow.draw);
+      const c = Math.min(1, (C.serverNow() - mine.draw) / heldIt().draw);
       C.send({ t: 'atk', on: 0, a: +me.aim.toFixed(3) });
       mine.draw = 0;
       if (c >= 0.2) { SND.play('twang'); const self = ents.get(S.myId); if (self) self.recoil = 1; }
@@ -289,9 +373,10 @@ window.FALU_ARENA = function (C) {
   function speedMul() {
     if (!alive()) return 1;
     if (inp.block && mine.eq.off) return 0.55;
-    if (mine.draw) return 0.6;
-    if (mine.use) return 0.6;
-    return 1;
+    const fast = mine.buff && mine.buff.spd > C.serverNow() ? 1.3 : 1;
+    if (mine.draw) return 0.6 * fast;
+    if (mine.use) return 0.6 * fast;
+    return fast;
   }
   const wantsAim = () => alive();
   /** A rajt előtti visszaszámlálás alatt senki sem mozdulhat. */
@@ -401,33 +486,52 @@ window.FALU_ARENA = function (C) {
     const st = row ? row[3] : 0, held = row && row[1] ? IT[row[1]] : null;
     const blocking = (st & 1) || (id === S.myId && inp.block && mine && mine.eq.off);
     // fegyver a kézben
-    let wkey = null;
-    if (show && held && held.kind === 'melee') wkey = held.key === 'knife' ? knifeTex() : swordTex(held.tier);
-    else if (show && held && held.kind === 'bow') {
+    let wt = null;
+    if (show && held && held.kind === 'bow') {
       const drawing = id === S.myId ? !!(mine && mine.draw) : !!(st & 2);
       if (drawing && !e.drawT0) e.drawT0 = performance.now(); else if (!drawing) e.drawT0 = 0;
-      wkey = bowTex(drawing && performance.now() - e.drawT0 > 220);
-    }
-    if (blocking) wkey = null;   // pajzs mögött a fegyver le van eresztve
-    if (!wkey) { if (e.wSpr) e.wSpr.setVisible(false); }
+      wt = weaponTex(held.key, drawing && performance.now() - e.drawT0 > 220);
+    } else if (show && held && (held.kind === 'melee' || held.kind === 'xbow')) wt = weaponTex(held.key);
+    if (blocking) wt = null;   // pajzs mögött a fegyver le van eresztve
+    const wkey = wt && wt.key;
+    if (!wkey) { if (e.wSpr) e.wSpr.setVisible(false); if (e.wGlow) e.wGlow.setVisible(false); }
     else {
       if (!e.wSpr) e.wSpr = sc.add.image(0, 0, wkey);
       if (e.wSpr.texture.key !== wkey) e.wSpr.setTexture(wkey);
-      const bow = held.kind === 'bow';
-      e.wSpr.setOrigin(bow ? 5 / 14 : 2 / 17, 0.5);
+      const bow = held.kind === 'bow' || held.kind === 'xbow';
+      e.wSpr.setOrigin(wt.ox, 0.5);
       let a = ang, reach = 3;
       const sw = e.swing;
       if (sw) {
         const k = (performance.now() - sw.t0) / sw.ms;
         if (k >= 1) e.swing = null;
-        else if (sw.w === 'knife') { reach = 3 + Math.sin(k * Math.PI) * 6; a = sw.ang; }
+        else if (sw.w === 'knife' || sw.w === 'dagger' || sw.w === 'spear') { reach = 3 + Math.sin(k * Math.PI) * (sw.w === 'spear' ? 10 : 6); a = sw.ang; }
         else { const it = IT[sw.w] || IT.fist; const ease = 1 - Math.pow(1 - k, 2); a = sw.ang - sw.side * it.arc * 1.1 + sw.side * it.arc * 2.2 * ease; }
       } else if (!bow) a = ang + (Math.cos(ang) < 0 ? -1 : 1) * 0.9 * (e.moving ? 1 : 0.85);   // pihenő tartás: a penge ferdén lefelé
       const rc = e.recoil || 0;
       e.recoil = Math.max(0, rc - dt * 6);
       const cx = Math.cos(a), cy = Math.sin(a);
-      e.wSpr.setVisible(true).setPosition(x + cx * reach - Math.cos(ang) * rc * 2, y - 7 + cy * 2).setRotation(a)
+      const wx = x + cx * reach - Math.cos(ang) * rc * 2, wy = y - 7 + cy * 2;
+      e.wSpr.setVisible(true).setPosition(wx, wy).setRotation(a)
         .setFlipY(Math.cos(a) < 0).setDepth(e.y + (Math.sin(a) < -0.35 ? -0.5 : 0.5)).setAlpha(e.sprite.alpha);
+      // Epikus és legendás fegyver: derengő fény a pengén, a legendásból szikrák pattognak
+      const rr = held.r;
+      if (rr === 'e' || rr === 'l') {
+        const L = e.wSpr.width * (1 - wt.ox) * 0.6, gx = wx + cx * L, gy = wy + cy * L;
+        if (!e.wGlow) e.wGlow = sc.add.image(0, 0, 'glow').setBlendMode('ADD');
+        e.wGlow.setVisible(true).setPosition(gx, gy).setDepth(DARK + 1).setTint(RAR[rr].glow)
+          .setScale(rr === 'l' ? 0.6 : 0.42).setAlpha((rr === 'l' ? 0.55 : 0.38) + 0.15 * Math.sin(time / 140 + x));
+        if (rr === 'l' && Math.random() < dt * 9) glint(gx + (Math.random() - 0.5) * 8, gy + (Math.random() - 0.5) * 6, 0xffd84a);
+      } else if (e.wGlow) e.wGlow.setVisible(false);
+    }
+    // aranypáncél: néha megcsillan; ital hatása: zöld (gyógyul), piros (erős), méreg: zöld buborék
+    if (show && row) {
+      if (row[0].includes('4') && Math.random() < dt * 2.5) glint(x + (Math.random() - 0.5) * 10, y - 4 - Math.random() * 12, 0xfff2a8);
+      if ((st & 64) && Math.random() < dt * 5) glint(x + (Math.random() - 0.5) * 10, y - Math.random() * 14, 0x9fe59a);
+      if ((st & 32) && Math.random() < dt * 4) glint(x + (Math.random() - 0.5) * 10, y - Math.random() * 14, 0xff6a4a);
+      if ((st & 16) && e.moving && Math.random() < dt * 8) glint(x - Math.cos(ang) * 6, y - 1, 0x8ad0f6);
+      if ((st & 128) && Math.random() < dt * 4) glint(x + (Math.random() - 0.5) * 8, y - 8 - Math.random() * 8, 0x5ad06a);
+      if (st & 128) e.sprite.setTint(Math.floor(time / 300) % 2 ? 0xb8ffb0 : 0xffffff);
     }
     // ököl: rövid előrelendülés (nincs mit fogni)
     if (show && e.swing && e.swing.w === 'fist') {
@@ -438,7 +542,7 @@ window.FALU_ARENA = function (C) {
     } else if (e.fistSpr) e.fistSpr.setVisible(false);
     // pajzs: felemelve elöl, különben a háton
     if (show && (st & 8)) {
-      const key = shieldTex(st & 16 ? 2 : 1);
+      const key = shieldTex(row[4] || 1);
       if (!e.shSpr) e.shSpr = sc.add.image(0, 0, key);
       if (e.shSpr.texture.key !== key) e.shSpr.setTexture(key);
       if (blocking) {
@@ -453,7 +557,7 @@ window.FALU_ARENA = function (C) {
     } else if (e.shSpr) e.shSpr.setVisible(false);
     // evés: a kenyér / főzet a szája előtt
     if (show && (st & 4) && held) {
-      const key = ICONS.texture(sc, held.icon);
+      const key = ICONS.texture(sc, iconOf(held));
       if (!e.useSpr) e.useSpr = sc.add.image(0, 0, key).setScale(0.5);
       e.useSpr.setTexture(key).setVisible(true).setPosition(x + 4, y - 11 + Math.sin(time / 90) * 1).setDepth(e.y + 0.7);
     } else if (e.useSpr) e.useSpr.setVisible(false);
@@ -471,7 +575,7 @@ window.FALU_ARENA = function (C) {
   }
 
   function forget(e) {
-    for (const k of ['wSpr', 'shSpr', 'useSpr', 'hpBg', 'hpFg', 'fistSpr']) if (e[k]) { e[k].destroy(); e[k] = null; }
+    for (const k of ['wSpr', 'shSpr', 'useSpr', 'hpBg', 'hpFg', 'fistSpr', 'wGlow']) if (e[k]) { e[k].destroy(); e[k] = null; }
   }
 
   /* ------------------------------------------------------- holmik, ládák, nyilak */
@@ -484,17 +588,22 @@ window.FALU_ARENA = function (C) {
       keep.add(id);
       let s = lootSpr.get(id);
       if (!s) {
-        const it = IT[k] || IT.bread;
-        const img = sc.add.image(x, y - 3, ICONS.texture(sc, it.icon)).setScale(0.62).setDepth(y - 1);
-        const glow = sc.add.image(x, y - 3, 'glow').setScale(it.tier === 3 ? 0.55 : 0.35).setBlendMode('ADD').setDepth(y - 1.5).setAlpha(it.tier === 3 ? 0.8 : 0.35)
-          .setTint(it.tier === 3 ? 0xffd84a : it.tier === 2 ? 0xdfe6f0 : 0xffe9a0);
-        s = { img, glow, x, y, area, ph: Math.random() * 6, tier: it.tier || 0 };
+        const it = IT[k] || IT.bread, R = rarOf(it);
+        const img = sc.add.image(x, y - 3, ICONS.texture(sc, iconOf(it))).setScale(0.62).setDepth(y - 1);
+        const glow = sc.add.image(x, y - 3, 'glow').setScale(0.3 + R.rank * 0.1).setBlendMode('ADD').setDepth(y - 1.5).setTint(R.glow);
+        // epikus és legendás: fényoszlop a holmi fölött (messziről, sötétben is látszik)
+        const beam = R.rank >= 2 ? sc.add.image(x, y - 2, beamTex()).setOrigin(0.5, 1).setBlendMode('ADD').setDepth(DARK + 1).setTint(R.glow).setScale(1, R.rank === 3 ? 1.3 : 0.9) : null;
+        s = { img, glow, beam, x, y, area, ph: Math.random() * 6, rank: R.rank };
         lootSpr.set(id, s);
         sc.tweens.add({ targets: img, scale: { from: 0.2, to: 0.62 }, duration: 220, ease: 'Back.easeOut' });
       }
     }
-    for (const [id, s] of lootSpr) if (!keep.has(id)) { s.img.destroy(); s.glow.destroy(); lootSpr.delete(id); }
+    for (const [id, s] of lootSpr) if (!keep.has(id)) { s.img.destroy(); s.glow.destroy(); if (s.beam) s.beam.destroy(); lootSpr.delete(id); }
   }
+  /** Függőleges fénycsík (lent erős, fölfelé elhalványul). */
+  const beamTex = () => tex('svBeam', 7, 46, px => {
+    for (let y = 0; y < 46; y++) { const k = y / 45, a = Math.round(255 * k * k); const c = 'rgba(255,255,255,' + (k * k * 0.9).toFixed(2) + ')'; px(2, y, 3, 1, c); px(1, y, 1, 1, 'rgba(255,255,255,' + (k * k * 0.35).toFixed(2) + ')'); px(5, y, 1, 1, 'rgba(255,255,255,' + (k * k * 0.35).toFixed(2) + ')'); void a; }
+  });
   function syncChests() {
     const sc = scene();
     if (!sc) return;
@@ -522,7 +631,8 @@ window.FALU_ARENA = function (C) {
     for (const [id, x, y, ang] of arrowList) {
       keep.add(id);
       let s = arrowSpr.get(id);
-      if (!s) { s = { img: sc.add.image(x, y - 7, arrowTex()).setOrigin(0.9, 0.5), x, y }; arrowSpr.set(id, s); }
+      if (!s) { s = { img: sc.add.image(x, y - 7, arrowTex()).setOrigin(0.9, 0.5), x, y, glow: arrowList.find(r => r[0] === id)[4] }; if (s.glow) s.img.setTint(0xfff2b0); arrowSpr.set(id, s); }
+      if (s.glow && Math.random() < 0.7) glint(s.x, s.y - 7, 0xd8c8ff);   // a holdíj nyila fénycsíkot húz
       // a két pillanatkép között előrefelé repül tovább (50 ms-onként jön az új helye)
       if (Math.hypot(x - s.x, y - s.y) > 40) { s.x = x; s.y = y; } else { s.x += (x - s.x) * 0.5; s.y += (y - s.y) * 0.5; }
       s.img.setPosition(s.x, s.y - 7).setRotation(ang).setDepth(s.y).setVisible(!C.hiddenBehind(s, null, vp));
@@ -547,7 +657,9 @@ window.FALU_ARENA = function (C) {
     for (const s of lootSpr.values()) {
       const v = seen(s);
       s.img.setVisible(v).setY(s.y - 3 + Math.sin(time / 380 + s.ph) * 1.2);
-      s.glow.setVisible(v).setAlpha((s.tier === 3 ? 0.65 : 0.3) + 0.15 * Math.sin(time / 300 + s.ph));
+      s.glow.setVisible(v).setAlpha(0.25 + s.rank * 0.12 + 0.15 * Math.sin(time / 300 + s.ph));
+      if (s.beam) s.beam.setVisible(s.area === vp.area).setAlpha((s.rank === 3 ? 0.5 : 0.35) + 0.15 * Math.sin(time / 260 + s.ph));
+      if (s.rank === 3 && v && Math.random() < dt * 2) glint(s.x + (Math.random() - 0.5) * 10, s.y - 4 - Math.random() * 8, 0xffd84a);
     }
     for (const s of chestSpr.values()) {
       const v = s.kind === 'gold' ? s.area === vp.area : seen(s);
@@ -577,19 +689,19 @@ window.FALU_ARENA = function (C) {
     }
     // íj: a felajzás mértéke egy körívként a karakter körül, és a célzás iránya
     if (alive() && mine.draw && heldIt().kind === 'bow') {
-      const c = Math.min(1, (t - mine.draw) / IT.bow.draw);
+      const c = Math.min(1, (t - mine.draw) / heldIt().draw);
       const full = c >= 1;
       gfx.aim.lineStyle(2, full ? 0xffd84a : 0xffffff, 0.85).beginPath();
       gfx.aim.arc(me.x, me.y - 7, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c);
       gfx.aim.strokePath();
-      const L = (4 + 6 * c) * T, ax = Math.cos(me.aim), ay = Math.sin(me.aim);
+      const L = (4 + 6 * c) * T * (heldIt().range || 1), ax = Math.cos(me.aim), ay = Math.sin(me.aim);
       for (let d = 14; d < L; d += 8) gfx.aim.fillStyle(0xffffff, 0.35 * (1 - d / L) + 0.1).fillRect(me.x + ax * d - 0.5, me.y - 7 + ay * d - 0.5, 1.5, 1.5);
     }
     // telefon: a pályán tartott ujj felé célzol
     if (inp.touch && alive()) { const w = inp.touch.positionToCamera(sc.cameras.main); me.aim = Math.atan2(w.y - (me.y - 7), w.x - me.x); }
     // nyomva tartott támadás: a kard újra és újra suhint, amint lehet
-    if (inp.atk && alive() && heldIt().kind !== 'bow' && heldIt().kind !== 'food') swingNow();
-    if (time - (frame.hudAt || 0) > 250) { frame.hudAt = time; renderTop(); }
+    if (inp.atk && alive() && heldIt().kind === 'melee') swingNow();
+    if (time - (frame.hudAt || 0) > 250) { frame.hudAt = time; renderTop(); renderBuffs(); }
     countdown();
     minimap(time);
     if (alive() && mine.sel !== lastSel) { lastSel = mine.sel; labelAt = performance.now(); renderHud(); }
@@ -605,12 +717,13 @@ window.FALU_ARENA = function (C) {
     const hud = $('hud');
     const box = document.createElement('div');
     box.id = 'svHud'; box.hidden = true;
-    box.innerHTML = '<div id="svLabel"></div><div class="sv-bars"><div id="svHearts"></div><div id="svArmor"></div></div><div id="svHot"></div>';
+    box.innerHTML = '<div id="svBuffs"></div><div id="svLabel"></div><div class="sv-bars"><div id="svHearts"></div><div id="svArmor"></div></div><div id="svHot"></div>';
     hud.appendChild(box);
     const top = document.createElement('div'); top.id = 'svTop'; top.hidden = true; hud.appendChild(top);
     const inv = document.createElement('div'); inv.id = 'svInv'; inv.hidden = true; hud.appendChild(inv);
     const edge = document.createElement('div'); edge.id = 'svEdge'; hud.appendChild(edge);
     const cnt = document.createElement('div'); cnt.id = 'svCount'; cnt.hidden = true; hud.appendChild(cnt);
+    const lp = document.createElement('div'); lp.id = 'svLoot'; lp.hidden = true; hud.appendChild(lp);
     const map = document.createElement('div'); map.id = 'svMap'; map.hidden = true; map.title = 'Térkép (M: elrejt / mutat)';
     map.innerHTML = '<canvas id="svMapBg"></canvas><canvas id="svMapFg"></canvas>'; hud.appendChild(map);
     $('svHot').addEventListener('click', e => {
@@ -640,11 +753,11 @@ window.FALU_ARENA = function (C) {
   function slotHtml(h, i, sel) {
     const it = h && IT[h.k];
     const key = i === 'off' ? (C.touch ? '' : 'Q') : String(i + 1);
-    const cls = 'inv-slot sv-slot' + (!it ? ' empty' : '') + (sel ? ' sel' : '') + (it && it.tier ? ' t' + it.tier : '');
+    const cls = 'inv-slot sv-slot' + (!it ? ' empty' : ' r-' + (it.r || 'c')) + (sel ? ' sel' : '');
     let extra = '';
     if (it && it.stack && h.n > 1) extra += '<span class="cnt">' + h.n + '</span>';
     if (it && it.kind === 'shield') { const k = Math.max(0, (h.d == null ? it.dur : h.d) / it.dur); extra += '<i class="meter' + (k < 0.3 ? ' low' : '') + '"><b style="width:' + Math.round(k * 100) + '%"></b></i>'; }
-    const icon = it ? ICONS.html(it.icon) : i === 'off' ? ICONS.html('shield') : '';
+    const icon = it ? ICONS.html(iconOf(it)) : i === 'off' ? ICONS.html('shield') : '';
     return '<button class="' + cls + '" data-i="' + i + '" title="' + esc(it ? it.name : i === 'off' ? 'Pajzs (nincs)' : 'Üres hely') + '">' + icon +
       (key ? '<span class="key">' + key + '</span>' : '') + extra + '</button>';
   }
@@ -675,7 +788,8 @@ window.FALU_ARENA = function (C) {
     hot += '<button class="inv-slot sv-slot lamp' + (S.huntLamp !== false ? ' on' : ' empty') + '" data-i="lamp" title="Lámpás — F: be / ki">' + ICONS.html('lantern') + (C.touch ? '' : '<span class="key">F</span>') + '</button>';
     $('svHot').innerHTML = hot;
     const h = heldItem(), it = h ? IT[h.k] : null;
-    $('svLabel').textContent = it ? it.name + (it.kind === 'food' ? ' — kattints: megeszed' : it.kind === 'bow' ? (hasArrow() ? ' — tartsd nyomva, engedd el' : ' — nincs nyílvessződ') : '') : 'Puszta kéz';
+    $('svLabel').textContent = it ? it.name + (it.kind === 'food' ? ' — kattints: ' + (it.icon === 'potion' ? 'megiszod' : 'megeszed') : it.kind === 'bow' ? (hasArrow() ? ' — tartsd nyomva, engedd el' : ' — nincs nyílvessződ') : it.kind === 'xbow' ? (hasArrow() ? ' — kattints: lő' : ' — nincs nyílvessződ') : '') : 'Puszta kéz';
+    $('svLabel').style.color = it ? rarOf(it).color : '#fff';
   }
 
   function renderTop() {
@@ -691,6 +805,30 @@ window.FALU_ARENA = function (C) {
     const feast = pub.feast ? '<div class="sv-feast">' + ICONS.html('treasure') + ' Aranyláda a kör közepén!</div>' : '';
     const out = document.body.classList.contains('sv-out') ? '<div class="sv-outmsg">Kint vagy a körön — sebződsz! Befelé!</div>' : '';
     const html = ICONS.html('swords') + ' <b>' + pub.alive + '</b> / ' + pub.total + ' <span class="hh-total">talpon</span><div class="sv-phase">' + phase + '</div>' + feast + out;
+    if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  }
+
+  /** Nagy felirat középen, ha epikus vagy legendás holmit szereztél. */
+  function lootPopup(it) {
+    hudEls();
+    const box = $('svLoot'), R = rarOf(it);
+    box.innerHTML = '<small style="color:' + R.color + '">' + R.name.toUpperCase() + '!</small><b style="color:' + R.color + '">' + ICONS.html(iconOf(it), 'big') + ' ' + esc(it.name) + '</b>';
+    box.className = 'r-' + it.r; box.hidden = false;
+    box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+    clearTimeout(lootPopup.t); lootPopup.t = setTimeout(() => { box.hidden = true; }, 2600);
+    SND.play(it.r === 'l' ? 'fanfare' : 'chime');
+    if (it.r === 'l') for (let i = 0; i < 14; i++) setTimeout(() => glint(me.x + (Math.random() - 0.5) * 22, me.y - 4 - Math.random() * 20, 0xffd84a), i * 40);
+  }
+  /** Ital hatása és méreg a szívek fölött, hátralévő idővel. */
+  function renderBuffs() {
+    const box = $('svBuffs');
+    if (!box) return;
+    const t = C.serverNow(), b = (mine && mine.buff) || {}, out = [];
+    if (b.spd > t) out.push(['spd', 'Fürge', b.spd]);
+    if (b.str > t) out.push(['str', 'Erős', b.str]);
+    if (b.regen > t) out.push(['regen', 'Gyógyul', b.regen]);
+    if (mine && mine.poison > t) out.push(['poison', 'Mérgezett', mine.poison]);
+    const html = out.map(([k, n, u]) => '<span class="sv-buff ' + k + '">' + n + ' ' + Math.ceil((u - t) / 1000) + '</span>').join('');
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
   }
 
@@ -720,11 +858,22 @@ window.FALU_ARENA = function (C) {
 
   function statsOf(item) {
     const it = IT[item.k], out = [];
-    if (it.kind === 'melee') { out.push(['Sebzés', fmt(it.dmg / 2) + ' szív']); out.push(['Hatótáv', it.reach >= 22 ? 'nagy' : 'rövid']); out.push(['Gyorsaság', it.cd <= 350 ? 'gyors' : it.cd <= 500 ? 'közepes' : 'lassú']); if (it.hits > 1) out.push(['Ív', 'több ellenfél egyszerre']); if (it.back) out.push(['Hátba', '×' + fmt(it.back)]); }
-    if (it.kind === 'bow') out.push(['Sebzés', fmt(it.dmgMin / 2) + '–' + fmt(it.dmgMax / 2) + ' szív'], ['Lőtáv', '4–10 csempe']);
-    if (it.kind === 'food') out.push(['Gyógyít', fmt(it.heal / 2) + ' szív']);
+    if (it.kind === 'melee') {
+      out.push(['Sebzés', fmt(it.dmg / 2) + ' szív'], ['Hatótáv', it.reach >= 30 ? 'nagyon nagy' : it.reach >= 22 ? 'nagy' : 'rövid'], ['Gyorsaság', it.cd <= 350 ? 'gyors' : it.cd <= 650 ? 'közepes' : 'lassú']);
+      if (it.hits > 1) out.push(['Egyszerre', it.hits + ' ellenfél']);
+      if (it.back) out.push(['Hátba', '×' + fmt(it.back)]);
+      if (it.poison) out.push(['Méreg', fmt(it.poison / 2) + ' szív 4 mp alatt']);
+      if (it.stun) out.push(['Szédítés', fmt(it.stun / 1000) + ' mp']);
+      if (it.shieldMul) out.push(['Pajzstörés', '×' + fmt(it.shieldMul)]);
+    }
+    if (it.kind === 'bow') out.push(['Sebzés', fmt(it.dmgMin / 2) + '–' + fmt(it.dmgMax / 2) + ' szív'], ['Lőtáv', Math.round(4 * it.range) + '–' + Math.round(10 * it.range) + ' csempe'], ['Felajzás', fmt(it.draw / 1000) + ' mp']);
+    if (it.kind === 'xbow') out.push(['Sebzés', fmt(it.dmg / 2) + ' szív'], ['Lőtáv', Math.round(10 * it.range) + ' csempe'], ['Újratöltés', fmt(it.cd / 1000) + ' mp']);
+    if (it.kind === 'food') {
+      if (it.heal) out.push(['Gyógyít', fmt(it.heal / 2) + ' szív']);
+      if (it.buff) for (const [k, ms] of Object.entries(it.buff)) out.push([{ spd: 'Fürgeség', str: 'Erő', regen: 'Utána gyógyul' }[k], fmt(ms / 1000) + ' mp']);
+    }
     if (it.kind === 'armor') out.push(['Védelem', '+' + it.def], ['Hely', I.SLOT_NAMES[it.slot]]);
-    if (it.kind === 'shield') out.push(['Tartósság', Math.max(0, Math.round(item.d == null ? it.dur : item.d)) + ' / ' + it.dur]);
+    if (it.kind === 'shield') { out.push(['Tartósság', Math.max(0, Math.round(item.d == null ? it.dur : item.d)) + ' / ' + it.dur]); if (it.thorns) out.push(['Visszaszúr', fmt(it.thorns / 2) + ' szív']); if (it.arc > 1.4) out.push(['Védett szög', 'széles']); }
     if (it.stack) out.push(['Darab', item.n + ' / ' + it.stack]);
     return out;
   }
@@ -734,21 +883,22 @@ window.FALU_ARENA = function (C) {
     if (!invOpen || !alive()) { closeInv(); return; }
     const eqSlot = sl => {
       const h = mine.eq[sl], it = h && IT[h.k];
-      const icon = it ? ICONS.html(it.icon) : ICONS.html(sl === 'head' ? 'helmet' : sl === 'body' ? 'chestplate' : sl === 'legs' ? 'greaves' : sl === 'feet' ? 'boot' : 'shield');
-      return '<button class="inv-slot sv-slot' + (it ? ' t' + it.tier : ' empty') + (invPick === sl ? ' pick' : '') + '" data-s="' + sl + '" title="' + esc(it ? it.name : I.SLOT_NAMES[sl] + ' (üres)') + '">' + icon +
+      const icon = it ? ICONS.html(iconOf(it)) : ICONS.html(sl === 'head' ? 'helmet' : sl === 'body' ? 'chestplate' : sl === 'legs' ? 'greaves' : sl === 'feet' ? 'boot' : 'shield');
+      return '<button class="inv-slot sv-slot' + (it ? ' r-' + (it.r || 'c') : ' empty') + (invPick === sl ? ' pick' : '') + '" data-s="' + sl + '" title="' + esc(it ? it.name : I.SLOT_NAMES[sl] + ' (üres)') + '">' + icon +
         (it && it.kind === 'shield' ? '<i class="meter"><b style="width:' + Math.round(100 * Math.max(0, (h.d == null ? it.dur : h.d) / it.dur)) + '%"></b></i>' : '') + '</button>';
     };
     let hot = '';
     for (let i = 0; i < I.HOT_N; i++) {
       const h = mine.hot[i], it = h && IT[h.k];
-      hot += '<button class="inv-slot sv-slot' + (!it ? ' empty' : '') + (i === mine.sel ? ' sel' : '') + (invPick === 'h' + i ? ' pick' : '') + (it && it.tier ? ' t' + it.tier : '') + '" data-s="h' + i + '">' +
-        (it ? ICONS.html(it.icon) : '') + '<span class="key">' + (i + 1) + '</span>' + (it && it.stack && h.n > 1 ? '<span class="cnt">' + h.n + '</span>' : '') + '</button>';
+      hot += '<button class="inv-slot sv-slot' + (!it ? ' empty' : ' r-' + (it.r || 'c')) + (i === mine.sel ? ' sel' : '') + (invPick === 'h' + i ? ' pick' : '') + '" data-s="h' + i + '">' +
+        (it ? ICONS.html(iconOf(it)) : '') + '<span class="key">' + (i + 1) + '</span>' + (it && it.stack && h.n > 1 ? '<span class="cnt">' + h.n + '</span>' : '') + '</button>';
     }
     const cur = invPick && (invPick[0] === 'h' ? mine.hot[Number(invPick.slice(1))] : mine.eq[invPick]);
     let info = '<div class="sv-info muted">Kattints egy tárgyra a részletekért. Két táskahelyre kattintva megcserélheted őket.</div>';
     if (cur) {
       const it = IT[cur.k];
-      info = '<div class="sv-info"><b class="sv-name t' + (it.tier || 0) + '">' + ICONS.html(it.icon) + ' ' + esc(it.name) + '</b><p>' + esc(it.desc || '') + '</p><table>' +
+      info = '<div class="sv-info"><b class="sv-name" style="color:' + rarOf(it).color + '">' + ICONS.html(iconOf(it)) + ' ' + esc(it.name) + '</b>' +
+        '<span class="sv-rar r-' + (it.r || 'c') + '">' + rarOf(it).name + '</span><p>' + esc(it.desc || '') + '</p><table>' +
         statsOf(cur).map(([k, v]) => '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>').join('') + '</table><div class="sv-btns">' +
         (invPick[0] === 'h' ? '<button class="mini" data-do="sel">Kézbe veszem</button>' : '') + '<button class="mini ghost" data-do="drop">Eldobom</button></div></div>';
     }
@@ -788,7 +938,7 @@ window.FALU_ARENA = function (C) {
   function reset() {
     pub = null; mine = null; loot = []; chests = []; arrowList = []; rows = {}; kb = null;
     inp.atk = false; inp.block = false; inp.touch = null;
-    for (const s of lootSpr.values()) { s.img.destroy(); s.glow.destroy(); }
+    for (const s of lootSpr.values()) { s.img.destroy(); s.glow.destroy(); if (s.beam) s.beam.destroy(); }
     for (const s of chestSpr.values()) { s.img.destroy(); if (s.glow) s.glow.destroy(); }
     for (const s of arrowSpr.values()) s.img.destroy();
     lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map();
@@ -801,7 +951,7 @@ window.FALU_ARENA = function (C) {
   /** Új jelenet (pl. másik pálya): a régi képek elvesztek, újra kell rakni őket. */
   function sceneChanged() {
     lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map(); gfx = null; mm = null;
-    for (const e of ents.values()) for (const k of ['wSpr', 'shSpr', 'useSpr', 'hpBg', 'hpFg', 'fistSpr']) e[k] = null;
+    for (const e of ents.values()) for (const k of ['wSpr', 'shSpr', 'useSpr', 'hpBg', 'hpFg', 'fistSpr', 'wGlow']) e[k] = null;
   }
 
   return {

@@ -130,6 +130,11 @@
     cauldron: ['..e..e.e....', '...e..e..e..', '.GGGGGGGGGG.', 'GeeeeeeeeeeG', 'GGGGGGGGGGGG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', '.GkkkkkkkkG.', '..GGGGGGGG..', '..o.o..o.o..', '...ooooo....'],
     flag: ['.bwwwwwww...', '.bwrrwwrrw..', '.bwwwwwwww..', '.bwrrwwrrw..', '.bwwwwwwww..', '.b..........', '.b..........', '.b..........', '.b..........', '.b..........', 'bbb.........', '............'],
     // Túlélőverseny: fegyverek, páncél, láda, szívek
+    axe: ['....gggg....', '...gwwgGg...', '...gwgggGg..', '....ggbgGg..', '......bGg...', '.....bb.....', '....bb......', '...bb.......', '..bb........', '.bb.........', 'bb..........', 'b...........'],
+    spear: ['..........gw', '.........gwg', '........gwg.', '.......bgg..', '......bb....', '.....bb.....', '....bb......', '...bb.......', '..bb........', '.bb.........', 'bb..........', 'b...........'],
+    mace: ['......g.g...', '.....gGGGg..', '....gGgwGGg.', '.....GgGGG..', '....gGGGGGg.', '.....bGgG...', '.....bb.g...', '....bb......', '...bb.......', '..bb........', '.bb.........', 'bb..........'],
+    xbow: ['............', '.bbbbbbbbbb.', 'b..........b', '.....g......', 'bbbbbgbbbbbb', 'BBBBBgBBBBBB', '.....g......', '....BbB.....', '....BbB.....', '....BBB.....', '............', '............'],
+    apple: ['......E.....', '.....Ee.....', '..rrrbrrr...', '.rrwrrrrrr..', '.rwrrrrrrrR.', '.rrrrrrrrrR.', '.rrrrrrrrRR.', '.rrrrrrrrRR.', '..rrrrrrRR..', '...rrRRRR...', '....RRRR....', '............'],
     pine: ['.....EE.....', '....EeeE....', '...EeeeeE...', '....EeeE....', '...EeeeeE...', '..EeeeeeeE..', '...EeeeeE...', '..EeeeeeeE..', '.EeeeeeeeeE.', 'EEEEEEEEEEEE', '.....bb.....', '.....bb.....'],
     sword: ['..........gw', '.........gwg', '........gwg.', '.......gwg..', '......gwg...', '.....gwg....', '..Y.gwg.....', '...YwG......', '...bYY......', '..bb..Y.....', '.bb.........', 'bb..........'],
     helmet: ['............', '....GGGG....', '...GggggG...', '..GgwgggggG.', '..GwggggggG.', '..GggggggGG.', '..GGGGGGGGG.', '..GkkkGkkkG.', '..GgggGgggG.', '..GggGGGggG.', '...GG...GG..', '............'],
@@ -300,7 +305,14 @@
     return key;
   }
 
-  root.FALU_ICONS = { ICONS, MAP, canvas, url, html, node, strip, first, convert, watch, texture, nameOf };
+  /** Színváltozat egy ikonból (a pixelek betűit cseréli, pl. vasból arany): ICONS[name] lesz. */
+  function variant(base, name, swap) {
+    if (ICONS[name] || !ICONS[base]) return name;
+    ICONS[name] = ICONS[base].map(r => r.replace(/./g, ch => swap[ch] || ch));
+    return name;
+  }
+
+  root.FALU_ICONS = { ICONS, MAP, canvas, url, html, node, strip, first, convert, watch, texture, nameOf, variant };
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
     else watch();

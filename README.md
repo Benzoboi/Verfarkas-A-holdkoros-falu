@@ -78,6 +78,14 @@ Mind a vadászpályákon megy, botokkal is.
   hat ládával, Holdtó halászkunyhóval, belőle délnek folyó három híddal, északkeleten omladozó romvár sziklákkal, délkeleten
   vadászkunyhók, délnyugaton a rengeteg kőkörrel. 8 perces kör, 30 mp béke, a pálya méretével arányosan több láda.
   A pályák mérete pályánként állítható (`MAPS.*.size` a `world.js`-ben).
+  **Ritkaság:** közönséges (szürke), ritka (kék), epikus (lila), legendás (arany) — a ládák ritkaság szerint sorsolnak
+  (sima láda: 58/30/10/2%, középső: 15/45/30/10%, aranyláda: csak epikus és legendás). Minden tárgy másképp néz ki a kézben,
+  az epikus és legendás fegyver dereng, a legendás szikrázik, a földön az epikus/legendás holmi fölött fényoszlop áll, és ha
+  ilyet szerzel, nagy felirat jelenik meg. Tárgyak: kés, méregtőr (méreg 4 mp-ig), fa-/vas-/holdacél kard, Hajnalpenge
+  (legendás aranykard), csatabárd (pajzstörő), lándzsa (messze ér, kettőt átdöf), tüskés buzogány (szédít), íj, hosszúíj,
+  Holdíj (legendás, fénylő nyíl), számszeríj (egy kattintás, hosszú töltés); páncél bőr / vas / holdacél / arany fokozatban
+  (sisak, mellvért, lábvért, csizma — a karakteren is látszik: holdacél sisak szarvval, arany taréjjal); fa-, vas-, tüskés
+  (visszaszúr) pajzs és a legendás Napkorong; alma, kenyér, sült hús, gyógyfőzet, fürgeség itala, erőital, aranyalma (utána gyógyít).
   A tárgyak a `public/falu/items.js`-ben vannak (a szerver és a böngésző közösen használja), a kliens az `arena.js`-ben.
   Visszaállás előtte: `git checkout tulelo-elott`.
 - Tervben, ebben a sorrendben: sumo, eltűnő padló (spleef), lámpásőrzés (lopd el a másik csapat lámpását),

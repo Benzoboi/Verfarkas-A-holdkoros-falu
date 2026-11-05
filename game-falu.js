@@ -2417,7 +2417,8 @@ const facing = a => (a.aim != null && Number.isFinite(a.aim) ? a.aim : DIR_ANGS[
 
 const svFresh = () => ({
   hp: ITEMS.HP_MAX, hot: Array(ITEMS.HOT_N).fill(null), sel: 0, eq: { head: null, body: null, legs: null, feet: null, off: null },
-  atkReady: 0, drawAt: 0, block: false, use: null, hurtAt: 0, regenAt: 0, lastBy: null, lastByAt: 0
+  atkReady: 0, drawAt: 0, block: false, use: null, hurtAt: 0, regenAt: 0, lastBy: null, lastByAt: 0,
+  buff: {}, poison: null   // ital hatása (spd, str, regen: meddig), méreg ({ until, by, next })
 });
 const svAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'fighter' && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
 
@@ -2543,7 +2544,8 @@ function sendMe(lobby, pid) {
   const a = lobby.g.avatars[pid], s = a && a.sv;
   if (!s) return;
   sendTo(lobby, pid, { t: 'svme', hp: s.hp, max: ITEMS.HP_MAX, hot: s.hot, sel: s.sel, eq: s.eq, def: ITEMS.defOf(s.eq),
-    ready: s.atkReady, draw: s.drawAt, block: s.block, use: s.use ? { k: s.use.k, until: s.use.until, ms: s.use.ms } : null, now: now() });
+    ready: s.atkReady, draw: s.drawAt, block: s.block, use: s.use ? { k: s.use.k, until: s.use.until, ms: s.use.ms } : null,
+    buff: s.buff || {}, poison: s.poison ? s.poison.until : 0, now: now() });
 }
 function sendLoot(lobby, ws) {
   const sv = GAME(lobby).sv;
@@ -2591,11 +2593,10 @@ function takeItem(lobby, a, item, manual) {
 /** Ha üres a kezed (vagy csak étel van benne), a legjobb fegyvert veszed kézbe. */
 function autoSelect(s) {
   const cur = s.hot[s.sel] && IT[s.hot[s.sel].k];
-  if (cur && (cur.kind === 'melee' || cur.kind === 'bow')) return;
-  let best = -1, bs = -1;
-  s.hot.forEach((h, i) => { const it = h && IT[h.k]; if (it && it.kind === 'melee' && it.dmg > bs) { bs = it.dmg; best = i; } });
-  if (best < 0) best = s.hot.findIndex(h => h && IT[h.k].kind === 'bow');
-  if (best >= 0 && !cur) s.sel = best;
+  if (cur) return;
+  let best = -1, bs = 0;
+  s.hot.forEach((h, i) => { const p = h ? ITEMS.power(IT[h.k]) : 0; if (p > bs) { bs = p; best = i; } });
+  if (best >= 0) s.sel = best;
 }
 
 /** A földre (a megadott hely köré szórva, ahol nincs fal). */
@@ -2642,13 +2643,13 @@ function svPerform(lobby, a, act) {
     const c = sv.chests.find(x => x.id === act.target);
     if (!c || c.open || c.area !== a.area || Math.hypot(c.x - a.x, c.y - a.y) > SV_CHEST_REACH + 6) return;
     c.open = true;
-    const table = c.kind === 'gold' ? ITEMS.LOOT_GOLD : c.kind === 'rich' ? ITEMS.LOOT_RICH : ITEMS.LOOT;
+    const table = ITEMS.TABLES[c.kind === 'gold' ? 'gold' : c.kind === 'rich' ? 'rich' : 'plain'];
     const n = c.kind === 'gold' ? 4 : c.kind === 'rich' ? 3 : 2 + (Math.random() < 0.4 ? 1 : 0);
     const got = [];
     let spilled = false;
     for (let i = 0; i < n; i++) {
       const item = ITEMS.roll(table), left = takeItem(lobby, a, item, false), taken = (item.n || 1) - (left ? left.n || 1 : 0);
-      if (taken > 0) got.push(IT[item.k].name + (taken > 1 ? ' ×' + taken : ''));
+      if (taken > 0) got.push(IT[item.k].name + (taken > 1 ? ' ×' + taken : '') + (IT[item.k].r === 'e' || IT[item.k].r === 'l' ? ' (' + ITEMS.rarityOf(item.k).name.toLowerCase() + ')' : ''));
       if (left) { dropItem(lobby, c.x, c.y + 4, c.area, left, 14); spilled = true; }
     }
     if (c.kind === 'gold') { sv.feast = null; sendSv(lobby); }
@@ -2746,6 +2747,11 @@ function svMessage(lobby, a, msg) {
 
 function svAttack(lobby, a, on, t) {
   const s = a.sv, held = s.hot[s.sel], it = held && IT[held.k];
+  if (it && it.kind === 'xbow') {   // számszeríj: azonnal teljes erővel lő, aztán sokáig tölt
+    if (!on || s.block || s.use || t < s.atkReady - 40) return;
+    if (!s.hot.some(h => h && h.k === 'arrow')) { flash(lobby, a.pid, 'Nincs nyílvessződ.'); return; }
+    return loose(lobby, a, t, it, 1);
+  }
   if (it && it.kind === 'bow') {
     if (on) {
       if (s.block || s.use || s.drawAt || t < s.atkReady - 40) return;
@@ -2754,7 +2760,7 @@ function svAttack(lobby, a, on, t) {
       fx(lobby, 'svDraw', a.x, a.y, a.area, { by: a.pid, range: 8 * T });
       sendMe(lobby, a.pid);
       lobby.g.dirty = true;
-    } else if (s.drawAt) loose(lobby, a, t);
+    } else if (s.drawAt) loose(lobby, a, t, it, Math.min(1, (t - s.drawAt) / it.draw));
     return;
   }
   if (!on) return;
@@ -2762,6 +2768,9 @@ function svAttack(lobby, a, on, t) {
   if (s.block || s.use || t < s.atkReady - 40 || a.hold) return;   // (40 ms türelem a kliens órája miatt)
   melee(lobby, a, it && it.kind === 'melee' ? it : IT.fist, t);
 }
+
+/** Erőital: ennyiszer nagyobbat üt / lő. */
+const strMul = (s, t) => (s.buff && s.buff.str > t ? 1.4 : 1);
 
 /** Hol volt nagyjából `tt`-kor (a mozgásnaplóból) — a késéskiegyenlítéshez. */
 function posAgo(b, tt) {
@@ -2792,23 +2801,26 @@ function melee(lobby, a, w, t) {
   near.sort((x, y) => dist(a, x) - dist(a, y));
   for (const b of near.slice(0, w.hits)) {
     const back = !!w.back && fromBehind(a, b);
-    hurt(lobby, b, a, w.dmg * (back ? w.back : 1), { ang: Math.atan2(b.y - a.y, b.x - a.x), kb: w.kb, kind: 'melee', crit: back, w: w.key });
+    const landed = hurt(lobby, b, a, w.dmg * (back ? w.back : 1) * strMul(s, t), { ang: Math.atan2(b.y - a.y, b.x - a.x), kb: w.kb, kind: 'melee', crit: back, w: w.key, shieldMul: w.shieldMul });
+    if (!landed || !b.alive) continue;
+    // a buzogány megszédít, a méregtőr megmérgez
+    if (w.stun) { b.stunUntil = Math.max(b.stunUntil || 0, t + w.stun); cancelHold(lobby, b); fx(lobby, 'svStun', b.x, b.y, b.area, { id: b.pid, ms: w.stun, range: 10 * T }); }
+    if (w.poison) { b.sv.poison = { until: t + 4000, by: a.pid, next: t + 1000, per: w.poison / 4 }; sendMe(lobby, b.pid); }
   }
 }
 
 /** Íj: minél tovább ajzotta fel, annál gyorsabb, messzebbre repül és nagyobbat sebez. A nyíl repül, ki lehet térni előle. */
-function loose(lobby, a, t) {
-  const s = a.sv, w = IT.bow, sv = GAME(lobby).sv;
-  const c = Math.min(1, (t - s.drawAt) / w.draw);
+function loose(lobby, a, t, w, c) {
+  const s = a.sv, sv = GAME(lobby).sv;
   s.drawAt = 0;
   const i = s.hot.findIndex(h => h && h.k === 'arrow' && h.n > 0);
   if (c < 0.2 || i < 0) { sendMe(lobby, a.pid); lobby.g.dirty = true; return; }
   if (--s.hot[i].n <= 0) s.hot[i] = null;
   s.atkReady = t + w.cd;
-  const ang = facing(a), sp = 220 + 260 * c;
+  const ang = facing(a), sp = (220 + 260 * c) * (w.speed || 1), dmg = (w.kind === 'xbow' ? w.dmg : w.dmgMin + (w.dmgMax - w.dmgMin) * c) * strMul(s, t);
   sv.arrows.push({ id: ++sv.seq, x: a.x + Math.cos(ang) * 5, y: a.y + Math.sin(ang) * 5, ang, sp, area: a.area, by: a.pid,
-    left: (4 + 6 * c) * T, dmg: w.dmgMin + (w.dmgMax - w.dmgMin) * c, kb: w.kb * (0.5 + c) });
-  fx(lobby, 'svLoose', a.x, a.y, a.area, { by: a.pid, c: r2(c), range: 10 * T });
+    left: (4 + 6 * c) * T * (w.range || 1), dmg, kb: w.kb * (0.5 + c), glow: w.glow ? 1 : 0 });
+  fx(lobby, 'svLoose', a.x, a.y, a.area, { by: a.pid, c: r2(c), w: w.key, range: 10 * T });
   sendMe(lobby, a.pid);
   lobby.g.dirty = true;
 }
@@ -2844,7 +2856,7 @@ function tickArrows(lobby) {
 function startUse(lobby, a, t) {
   const s = a.sv, h = s.hot[s.sel], it = h && IT[h.k];
   if (!it || it.kind !== 'food' || s.use || s.block || s.drawAt) return;
-  if (s.hp >= ITEMS.HP_MAX) { flash(lobby, a.pid, 'Tele vagy életerővel.'); return; }
+  if (s.hp >= ITEMS.HP_MAX && !it.buff) { flash(lobby, a.pid, 'Tele vagy életerővel.'); return; }
   s.use = { k: h.k, slot: s.sel, until: t + it.use, ms: it.use };
   fx(lobby, 'svUse', a.x, a.y, a.area, { by: a.pid, k: h.k, ms: it.use, range: 6 * T });
   sendMe(lobby, a.pid);
@@ -2857,12 +2869,15 @@ function startUse(lobby, a, t) {
  */
 function hurt(lobby, b, src, dmg, o) {
   const game = GAME(lobby), sv = game.sv, s = b.sv, t = now();
-  if (!s || !b.alive || game.result) return;
+  if (!s || !b.alive || game.result) return false;
   const zone = o.kind === 'zone';
-  if (!zone && t < sv.graceUntil) return;
-  if (!zone && s.block && s.eq.off && angDiff(facing(b), o.ang + Math.PI) <= SV_BLOCK_ARC) {
+  if (!zone && t < sv.graceUntil) return false;
+  const shIt = s.eq.off && IT[s.eq.off.k];
+  if (!zone && o.kind !== 'poison' && o.kind !== 'thorns' && s.block && shIt && angDiff(facing(b), o.ang + Math.PI) <= (shIt.arc || SV_BLOCK_ARC)) {
     const sh = s.eq.off;
-    sh.d = (sh.d == null ? IT[sh.k].dur : sh.d) - dmg;
+    sh.d = (sh.d == null ? shIt.dur : sh.d) - dmg * (o.shieldMul || 1);
+    // tüskés pajzs: aki elölről belecsapott, az visszakap
+    if (shIt.thorns && src && src !== b && src.alive && o.kind === 'melee') hurt(lobby, src, b, shIt.thorns, { ang: o.ang + Math.PI, kind: 'thorns' });
     fx(lobby, 'svBlock', b.x, b.y, b.area, { id: b.pid, ang: r3(o.ang), range: 10 * T });
     if (o.kb) knock(lobby, b, o.ang, o.kb * 0.35, t);
     if (sh.d <= 0) {
@@ -2872,9 +2887,9 @@ function hurt(lobby, b, src, dmg, o) {
     }
     sendMe(lobby, b.pid);
     lobby.g.dirty = true;
-    return;
+    return false;
   }
-  const def = zone ? 0 : ITEMS.defOf(s.eq);
+  const def = zone || o.kind === 'poison' ? 0 : ITEMS.defOf(s.eq);
   const real = Math.max(0.5, Math.round(dmg * (1 - ITEMS.reduction(def)) * 2) / 2);
   s.hp = Math.max(0, s.hp - real);
   s.hurtAt = t; s.regenAt = t + SV_REGEN_AFTER;
@@ -2887,6 +2902,7 @@ function hurt(lobby, b, src, dmg, o) {
     const killer = src && src !== b ? src : (s.lastBy && t - s.lastByAt < 15000 ? lobby.g.avatars[s.lastBy] : null);
     svKO(lobby, b, killer || null, o.kind);
   }
+  return true;
 }
 
 /**
@@ -2916,7 +2932,7 @@ function svKO(lobby, b, killer, kind) {
   const game = GAME(lobby), s = b.sv;
   b.alive = false; b.hold = null; b.moving = false; b.stunUntil = 0;
   game.publicDead.add(b.pid);
-  s.block = false; s.drawAt = 0; s.use = null;
+  s.block = false; s.drawAt = 0; s.use = null; s.buff = {}; s.poison = null;
   for (const it of s.hot.concat(ITEMS.SLOTS.map(sl => s.eq[sl]), [s.eq.off])) if (it) dropItem(lobby, b.x, b.y, b.area, it, 18);
   s.hot = Array(ITEMS.HOT_N).fill(null);
   s.eq = { head: null, body: null, legs: null, feet: null, off: null };
@@ -2934,13 +2950,16 @@ function svKO(lobby, b, killer, kind) {
 function svSpeed(a) {
   const s = a.sv;
   if (!s) return 1;
-  return s.block ? SV_SLOW.block : s.drawAt ? SV_SLOW.draw : s.use ? SV_SLOW.use : 1;
+  return (s.block ? SV_SLOW.block : s.drawAt ? SV_SLOW.draw : s.use ? SV_SLOW.use : 1) * (s.buff && s.buff.spd > now() ? 1.3 : 1);
 }
 
 /** Amit a többiek látnak belőle: páncél (4 szám), mi van a kezében, életerő (félszívekben), pajzs fent / íj felajzva / eszik. */
 function svRow(a) {
   const s = a.sv, held = s.hot[s.sel];
-  return [ITEMS.armCode(s.eq), held ? held.k : '', Math.round(s.hp * 2), (s.block ? 1 : 0) | (s.drawAt ? 2 : 0) | (s.use ? 4 : 0) | (s.eq.off ? 8 : 0) | (s.eq.off && IT[s.eq.off.k].tier > 1 ? 16 : 0)];
+  const t = now(), b = s.buff || {};
+  // állapot: 1 pajzs fent, 2 íj felajzva, 4 eszik/iszik, 8 van pajzsa, 16 fürge, 32 erős, 64 gyógyul, 128 mérgezett
+  const st = (s.block ? 1 : 0) | (s.drawAt ? 2 : 0) | (s.use ? 4 : 0) | (s.eq.off ? 8 : 0) | (b.spd > t ? 16 : 0) | (b.str > t ? 32 : 0) | (b.regen > t ? 64 : 0) | (s.poison && s.poison.until > t ? 128 : 0);
+  return [ITEMS.armCode(s.eq), held ? held.k : '', Math.round(s.hp * 2), st, s.eq.off ? IT[s.eq.off.k].tier : 0];
 }
 
 function evaluateSurvive(lobby) {
@@ -2995,10 +3014,24 @@ function tickSurvive(lobby, t) {
       if (h && h.k === it.key) {
         if (--h.n <= 0) s.hot[slot] = null;
         s.hp = Math.min(ITEMS.HP_MAX, s.hp + it.heal);
-        fx(lobby, 'svHeal', a.x, a.y, a.area, { id: a.pid, n: it.heal, range: 8 * T });
+        if (it.buff) for (const [k, ms] of Object.entries(it.buff)) { s.buff[k] = t + ms; if (k === 'regen') s.regenTick = t + 1000; }
+        if (it.key === 'goldApple') s.poison = null;   // az aranyalma a mérget is kiűzi
+        fx(lobby, 'svHeal', a.x, a.y, a.area, { id: a.pid, n: it.heal, buff: it.buff ? Object.keys(it.buff)[0] : undefined, range: 8 * T });
       }
       sendMe(lobby, a.pid);
       g.dirty = true;
+    }
+    // méreg: másodpercenként fogy (a páncél nem véd); az aranyalma gyógyítása: másodpercenként +1
+    if (s.poison && t >= s.poison.next) {
+      const p = s.poison;
+      p.next = t + 1000;
+      if (t > p.until) s.poison = null;
+      hurt(lobby, a, g.avatars[p.by] || null, p.per, { kind: 'poison' });
+      if (!a.alive || game.result) continue;
+    }
+    if (s.buff && s.buff.regen > t && t >= (s.regenTick || 0)) {
+      s.regenTick = t + 1000;
+      if (s.hp < ITEMS.HP_MAX) { s.hp = Math.min(ITEMS.HP_MAX, s.hp + 1); sendMe(lobby, a.pid); g.dirty = true; }
     }
     if (s.hp < SV_REGEN_CAP && t >= s.regenAt) {
       s.regenAt = t + SV_REGEN_EVERY;
@@ -3521,7 +3554,7 @@ function snapshotFor(lobby, pid) {
   if (game && game.bomb && game.bomb.roll) { const r = game.bomb.roll; out.rb = [Math.round(r.x), Math.round(r.y), r.area]; }
   if (game && game.sv && game.sv.arrows.length) {
     const vp = viewPoint(lobby, me);
-    out.ar = game.sv.arrows.filter(r => r.area === vp.area).map(r => [r.id, Math.round(r.x), Math.round(r.y), r3(r.ang)]);
+    out.ar = game.sv.arrows.filter(r => r.area === vp.area).map(r => [r.id, Math.round(r.x), Math.round(r.y), r3(r.ang), r.glow]);
   }
   if (hide) {
     // Csalitárgyak és (a keresőknek) az álcázott bújók egy listában, véletlen azonosító szerint rendezve.

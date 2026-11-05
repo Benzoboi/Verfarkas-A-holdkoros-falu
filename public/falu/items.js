@@ -1,5 +1,6 @@
-/* Túlélőverseny: a tárgyak (fegyverek, páncélok, pajzsok, ételek) — a szerver és a böngésző közösen használja.
-   Minden tárgy egy rövid kulccsal utazik (pl. 'swordI'); a táskában { k, n } (n: darab), a pajzsnál { k, d } (d: tartósság).
+/* Túlélőverseny: a tárgyak (fegyverek, páncélok, pajzsok, ételek, italok) — a szerver és a böngésző közösen használja.
+   Minden tárgy egy rövid kulccsal utazik (pl. 'swordG'); a táskában { k, n } (n: darab), a pajzsnál { k, d } (d: tartósság).
+   Ritkaság: közönséges (szürke), ritka (kék), epikus (lila), legendás (arany). A ládák ritkaság szerint sorsolnak.
    Sebzés félszívekben: a teljes életerő 20 (10 szív). */
 (function (root, factory) {
   const api = factory();
@@ -12,73 +13,111 @@
   const HOT_N = 6;                 // ennyi hely van a gyorstáskában (1–6)
   const SLOTS = ['head', 'body', 'legs', 'feet'];
   const SLOT_NAMES = { head: 'Fej', body: 'Test', legs: 'Láb', feet: 'Lábfej', off: 'Pajzs' };
-  const TIER_NAMES = ['', 'bőr', 'vas', 'arany'];
-  const DEF_PER_POINT = 0.04;      // egy védelempont ennyivel csökkenti a sebzést
+  const DEF_PER_POINT = 0.033;     // egy védelempont ennyivel csökkenti a sebzést
   const DEF_MAX = 0.72;            // a teljes aranypáncél sem véd meg mindentől
 
-  // kind: melee (közelharc), bow, ammo, food, armor, shield.
-  // reach: képpont, arc: fél nyílásszög radiánban, cd: ms a két csapás között, kb: hátralökés képpontban,
-  // hits: hány embert találhat el egy csapás (a kard egy egész ívet söpör végig), back: hátba szúrás szorzója.
+  const RARITY = {
+    c: { name: 'Közönséges', color: '#c8c8d0', glow: 0xdfe6f0, rank: 0 },
+    r: { name: 'Ritka', color: '#4aa8ff', glow: 0x4aa8ff, rank: 1 },
+    e: { name: 'Epikus', color: '#c070ff', glow: 0xb05aff, rank: 2 },
+    l: { name: 'Legendás', color: '#ffb52a', glow: 0xffc040, rank: 3 }
+  };
+
+  // Az ikonok színváltozatai (a pixelikon betűinek cseréje): bőr, vas (az alap), holdacél, arany.
+  const T_LEATHER = { G: 'B', g: 'b', w: 'n' }, T_MOON = { G: 'P', g: 'p', w: 'c' }, T_GOLD = { G: 'Y', g: 'y', w: 'w' };
+
+  // kind: melee (közelharc), bow (felajzós íj), xbow (számszeríj: egy kattintás, hosszú töltés), ammo, food, armor, shield.
+  // r: ritkaság · w: súly a sorsolásnál (a ritkaságon belül) · tier: páncélnál a kinézet (1 bőr, 2 vas, 3 holdacél, 4 arany).
+  // Közelharc: reach képpont, arc fél nyílásszög (rad), cd ms, kb hátralökés, hits egyszerre eltalálható, back hátba szúrás szorzója,
+  //   poison (méreg: ennyi életerőt visz el négy mp alatt), stun (ms kábulat), shieldMul (ennyiszer jobban koptatja a pajzsot).
+  // Íj: dmgMin–dmgMax a felajzás szerint, draw ms a teljes felajzásig, range és speed szorzó.
+  // Étel / ital: heal életerő, use ms, buff: { spd | str | regen: ms }.
+  // Pajzs: dur tartósság, arc a védett fél szög, thorns: aki elölről üt, ennyit kap vissza.
   const ITEMS = {
-    fist:    { name: 'Ököl', kind: 'melee', icon: 'fist', dmg: 1, reach: 15, arc: 0.75, cd: 420, kb: 7, hits: 1 },
-    knife:   { name: 'Kés', kind: 'melee', icon: 'knife', tier: 1, dmg: 2.5, reach: 17, arc: 0.6, cd: 300, kb: 4, hits: 1, back: 2,
-               desc: 'Gyors, rövid szúrás. Hátba szúrva kétszer akkorát sebez.' },
-    swordW:  { name: 'Fakard', kind: 'melee', icon: 'sword', tier: 1, dmg: 3, reach: 22, arc: 1.05, cd: 600, kb: 13, hits: 3, back: 1.25,
-               desc: 'Széles suhintás: az előtted állókat mind eltalálja, és hátralöki őket.' },
-    swordI:  { name: 'Vaskard', kind: 'melee', icon: 'sword', tier: 2, dmg: 4.5, reach: 23, arc: 1.05, cd: 620, kb: 15, hits: 3, back: 1.25,
-               desc: 'Erős, széles suhintás nagy hátralökéssel.' },
-    swordG:  { name: 'Aranykard', kind: 'melee', icon: 'sword', tier: 3, dmg: 6, reach: 24, arc: 1.1, cd: 640, kb: 18, hits: 3, back: 1.25,
-               desc: 'A legerősebb kard: messzire repíti, akit eltalál.' },
-    bow:     { name: 'Íj', kind: 'bow', icon: 'bow', tier: 2, dmgMin: 1.5, dmgMax: 7, draw: 900, cd: 250, kb: 6,
-               desc: 'Tartsd nyomva a felajzáshoz, engedd el a lövéshez. Minél jobban felhúzod, annál messzebbre és nagyobbat lő. Nyílvessző kell hozzá.' },
-    arrow:   { name: 'Nyílvessző', kind: 'ammo', icon: 'arrow', stack: 32, desc: 'Az íjhoz. A földre esett nyilakat fel lehet szedni.' },
-    bread:   { name: 'Kenyér', kind: 'food', icon: 'bread', heal: 4, use: 1100, stack: 4, desc: 'Megeszed: +2 szív. Evés közben lassabb vagy.' },
-    potion:  { name: 'Gyógyfőzet', kind: 'food', icon: 'potion', heal: 9, use: 650, stack: 2, desc: 'Megiszod: +4,5 szív, gyorsan.' },
-    headL:   { name: 'Bőrsapka', kind: 'armor', slot: 'head', tier: 1, def: 1, icon: 'helmet' },
-    headI:   { name: 'Vassisak', kind: 'armor', slot: 'head', tier: 2, def: 2, icon: 'helmet' },
-    headG:   { name: 'Aranysisak', kind: 'armor', slot: 'head', tier: 3, def: 3, icon: 'helmet' },
-    bodyL:   { name: 'Bőrmellény', kind: 'armor', slot: 'body', tier: 1, def: 3, icon: 'chestplate' },
-    bodyI:   { name: 'Vasmellvért', kind: 'armor', slot: 'body', tier: 2, def: 5, icon: 'chestplate' },
-    bodyG:   { name: 'Aranymellvért', kind: 'armor', slot: 'body', tier: 3, def: 7, icon: 'chestplate' },
-    legsL:   { name: 'Bőrnadrág', kind: 'armor', slot: 'legs', tier: 1, def: 2, icon: 'greaves' },
-    legsI:   { name: 'Vas lábvért', kind: 'armor', slot: 'legs', tier: 2, def: 4, icon: 'greaves' },
-    legsG:   { name: 'Arany lábvért', kind: 'armor', slot: 'legs', tier: 3, def: 5, icon: 'greaves' },
-    feetL:   { name: 'Bőrcsizma', kind: 'armor', slot: 'feet', tier: 1, def: 1, icon: 'boot' },
-    feetI:   { name: 'Vascsizma', kind: 'armor', slot: 'feet', tier: 2, def: 2, icon: 'boot' },
-    feetG:   { name: 'Aranycsizma', kind: 'armor', slot: 'feet', tier: 3, def: 3, icon: 'boot' },
-    shieldW: { name: 'Fapajzs', kind: 'shield', slot: 'off', tier: 1, dur: 18, icon: 'shield',
-               desc: 'Tartsd fel (jobb egérgomb / Q): elölről semmi sem sebez, de lassabban mész, és nem támadhatsz. Minden kivédett ütéstől kopik.' },
-    shieldI: { name: 'Vaspajzs', kind: 'shield', slot: 'off', tier: 2, dur: 40, icon: 'shield',
-               desc: 'Erős pajzs: sokkal több ütést kibír, mint a fapajzs.' }
+    fist:     { name: 'Ököl', kind: 'melee', icon: 'fist', dmg: 1, reach: 15, arc: 0.75, cd: 420, kb: 7, hits: 1 },
+    knife:    { name: 'Kés', kind: 'melee', r: 'c', icon: 'knife', dmg: 2.5, reach: 17, arc: 0.6, cd: 300, kb: 4, hits: 1, back: 2,
+                desc: 'Gyors, rövid szúrás. Hátba szúrva kétszer akkorát sebez.' },
+    dagger:   { name: 'Méregtőr', kind: 'melee', r: 'e', icon: 'knife', tint: { s: 'e', g: 'E' }, dmg: 2.5, reach: 17, arc: 0.6, cd: 280, kb: 3, hits: 1, back: 2, poison: 4,
+                desc: 'Zöld méreg csöpög a pengéjéről: akit megsebez, az még négy másodpercig fogy. Hátba szúrva dupla sebzés.' },
+    swordW:   { name: 'Fakard', kind: 'melee', r: 'c', w: 1.4, icon: 'sword', tint: { g: 'B', w: 'b' }, tier: 1, dmg: 3, reach: 22, arc: 1.05, cd: 600, kb: 13, hits: 3, back: 1.25,
+                desc: 'Széles suhintás: az előtted állókat mind eltalálja, és hátralöki őket.' },
+    swordI:   { name: 'Vaskard', kind: 'melee', r: 'r', icon: 'sword', tier: 2, dmg: 4.5, reach: 23, arc: 1.05, cd: 620, kb: 15, hits: 3, back: 1.25,
+                desc: 'Erős, széles suhintás nagy hátralökéssel.' },
+    swordE:   { name: 'Holdacél kard', kind: 'melee', r: 'e', icon: 'sword', tint: { g: 'P', w: 'p' }, tier: 3, dmg: 5.5, reach: 24, arc: 1.1, cd: 560, kb: 16, hits: 3, back: 1.25,
+                desc: 'Holdfényben kovácsolt, lilán derengő penge — könnyebb és gyorsabb a vaskardnál.' },
+    swordG:   { name: 'Hajnalpenge', kind: 'melee', r: 'l', icon: 'sword', tint: { g: 'Y', w: 'y' }, tier: 4, dmg: 7, reach: 25, arc: 1.15, cd: 600, kb: 20, hits: 3, back: 1.25,
+                desc: 'Legendás aranypenge, ami a sötétben is csillog. Akit eltalál, messzire repül.' },
+    axe:      { name: 'Csatabárd', kind: 'melee', r: 'r', icon: 'axe', dmg: 6, reach: 20, arc: 0.7, cd: 900, kb: 18, hits: 1, shieldMul: 2.5,
+                desc: 'Lassú, de hatalmasat üt — és a pajzsokat két és félszer gyorsabban töri szét.' },
+    spear:    { name: 'Lándzsa', kind: 'melee', r: 'r', icon: 'spear', dmg: 3.5, reach: 32, arc: 0.32, cd: 520, kb: 10, hits: 2,
+                desc: 'Messzire ér, de csak egyenesen előre: két egymás mögött állót is átdöf.' },
+    mace:     { name: 'Tüskés buzogány', kind: 'melee', r: 'e', icon: 'mace', dmg: 4.5, reach: 19, arc: 0.85, cd: 700, kb: 9, hits: 2, stun: 450,
+                desc: 'Akit eltalál, egy pillanatra megszédül, és nem tud mozdulni.' },
+    bow:      { name: 'Íj', kind: 'bow', r: 'r', w: 1.4, icon: 'bow', dmgMin: 1.5, dmgMax: 7, draw: 900, cd: 250, kb: 6, range: 1, speed: 1,
+                desc: 'Tartsd nyomva a felajzáshoz, engedd el a lövéshez. Minél jobban felhúzod, annál messzebbre és nagyobbat lő. Nyílvessző kell hozzá.' },
+    longbow:  { name: 'Hosszúíj', kind: 'bow', r: 'e', icon: 'bow', tint: { b: 'B', g: 'w' }, dmgMin: 2, dmgMax: 9, draw: 1100, cd: 300, kb: 8, range: 1.35, speed: 1.15,
+                desc: 'Lassabban ajzod fel, de messzebbre lő, és nagyobbat sebez.' },
+    moonbow:  { name: 'Holdíj', kind: 'bow', r: 'l', icon: 'bow', tint: { b: 'y', g: 'c' }, dmgMin: 3, dmgMax: 10, draw: 650, cd: 220, kb: 9, range: 1.3, speed: 1.35, glow: true,
+                desc: 'Legendás íj: gyorsan felajzható, a nyilai fénycsíkot húznak, és nagyot sebeznek.' },
+    xbow:     { name: 'Számszeríj', kind: 'xbow', r: 'e', icon: 'xbow', dmg: 8, cd: 1700, kb: 10, range: 1.2, speed: 1.4,
+                desc: 'Nem kell felajzani: egy kattintás, és teljes erővel lő — de lassan tölt újra. Nyílvessző kell hozzá.' },
+    arrow:    { name: 'Nyílvessző', kind: 'ammo', r: 'c', w: 2.4, icon: 'arrow', stack: 32, desc: 'Az íjhoz és a számszeríjhoz. A földre esett nyilakat fel lehet szedni.' },
+    apple:    { name: 'Alma', kind: 'food', r: 'c', w: 1.6, icon: 'apple', heal: 2, use: 450, stack: 6, desc: 'Gyorsan megeszed: +1 szív.' },
+    bread:    { name: 'Kenyér', kind: 'food', r: 'c', w: 1.6, icon: 'bread', heal: 4, use: 1100, stack: 4, desc: 'Megeszed: +2 szív. Evés közben lassabb vagy.' },
+    meat:     { name: 'Sült hús', kind: 'food', r: 'r', icon: 'meat', heal: 7, use: 1300, stack: 3, desc: 'Kiadós falat: +3,5 szív, de soká tart megenni.' },
+    potion:   { name: 'Gyógyfőzet', kind: 'food', r: 'r', icon: 'potion', heal: 9, use: 650, stack: 2, desc: 'Megiszod: +4,5 szív, gyorsan.' },
+    speedPot: { name: 'Fürgeség itala', kind: 'food', r: 'r', icon: 'potion', tint: { e: 'c', s: 'w' }, heal: 0, use: 500, stack: 2, buff: { spd: 12000 },
+                desc: '12 másodpercig 30%-kal gyorsabban futsz.' },
+    strPot:   { name: 'Erőital', kind: 'food', r: 'e', icon: 'potion', tint: { e: 'r', s: 'm' }, heal: 0, use: 500, stack: 2, buff: { str: 12000 },
+                desc: '12 másodpercig 40%-kal nagyobbat ütsz és lősz.' },
+    goldApple:{ name: 'Aranyalma', kind: 'food', r: 'l', icon: 'apple', tint: { r: 'y', R: 'Y', w: 'w' }, heal: 8, use: 600, stack: 2, buff: { regen: 8000 },
+                desc: 'Legendás gyümölcs: +4 szív azonnal, utána még 8 másodpercig gyógyulsz.' },
+    headL:    { name: 'Bőrsapka', kind: 'armor', r: 'c', slot: 'head', tier: 1, def: 1, icon: 'helmet', tint: T_LEATHER },
+    headI:    { name: 'Vassisak', kind: 'armor', r: 'r', slot: 'head', tier: 2, def: 2, icon: 'helmet' },
+    headE:    { name: 'Holdacél sisak', kind: 'armor', r: 'e', slot: 'head', tier: 3, def: 3, icon: 'helmet', tint: T_MOON },
+    headG:    { name: 'Aranysisak', kind: 'armor', r: 'l', slot: 'head', tier: 4, def: 4, icon: 'helmet', tint: T_GOLD },
+    bodyL:    { name: 'Bőrmellény', kind: 'armor', r: 'c', slot: 'body', tier: 1, def: 3, icon: 'chestplate', tint: T_LEATHER },
+    bodyI:    { name: 'Vasmellvért', kind: 'armor', r: 'r', slot: 'body', tier: 2, def: 5, icon: 'chestplate' },
+    bodyE:    { name: 'Holdacél mellvért', kind: 'armor', r: 'e', slot: 'body', tier: 3, def: 6, icon: 'chestplate', tint: T_MOON },
+    bodyG:    { name: 'Aranymellvért', kind: 'armor', r: 'l', slot: 'body', tier: 4, def: 8, icon: 'chestplate', tint: T_GOLD },
+    legsL:    { name: 'Bőrnadrág', kind: 'armor', r: 'c', slot: 'legs', tier: 1, def: 2, icon: 'greaves', tint: T_LEATHER },
+    legsI:    { name: 'Vas lábvért', kind: 'armor', r: 'r', slot: 'legs', tier: 2, def: 4, icon: 'greaves' },
+    legsE:    { name: 'Holdacél lábvért', kind: 'armor', r: 'e', slot: 'legs', tier: 3, def: 5, icon: 'greaves', tint: T_MOON },
+    legsG:    { name: 'Arany lábvért', kind: 'armor', r: 'l', slot: 'legs', tier: 4, def: 6, icon: 'greaves', tint: T_GOLD },
+    feetL:    { name: 'Bőrcsizma', kind: 'armor', r: 'c', slot: 'feet', tier: 1, def: 1, icon: 'boot' },
+    feetI:    { name: 'Vascsizma', kind: 'armor', r: 'r', slot: 'feet', tier: 2, def: 2, icon: 'boot', tint: { b: 'g', B: 'G' } },
+    feetE:    { name: 'Holdacél csizma', kind: 'armor', r: 'e', slot: 'feet', tier: 3, def: 3, icon: 'boot', tint: { b: 'p', B: 'P' } },
+    feetG:    { name: 'Aranycsizma', kind: 'armor', r: 'l', slot: 'feet', tier: 4, def: 4, icon: 'boot', tint: { b: 'y', B: 'Y' } },
+    shieldW:  { name: 'Fapajzs', kind: 'shield', r: 'c', slot: 'off', tier: 1, dur: 18, arc: 1.2, icon: 'shield', tint: { u: 'b', c: 'n', y: 'G' },
+                desc: 'Tartsd fel (jobb egérgomb / Q): elölről semmi sem sebez, de lassabban mész, és nem támadhatsz. Minden kivédett ütéstől kopik.' },
+    shieldI:  { name: 'Vaspajzs', kind: 'shield', r: 'r', slot: 'off', tier: 2, dur: 40, arc: 1.25, icon: 'shield', tint: { u: 'g', c: 'w', y: 'G' },
+                desc: 'Erős pajzs: sokkal több ütést kibír, mint a fapajzs.' },
+    shieldE:  { name: 'Tüskés pajzs', kind: 'shield', r: 'e', slot: 'off', tier: 3, dur: 50, arc: 1.3, thorns: 1.5, icon: 'shield', tint: { u: 'P', c: 'p', y: 's' },
+                desc: 'Aki elölről belecsap, megszúrja magát a tüskéin (visszakap egy kis sebzést).' },
+    shieldG:  { name: 'Napkorong', kind: 'shield', r: 'l', slot: 'off', tier: 4, dur: 90, arc: 1.65, thorns: 1, icon: 'shield', tint: { u: 'Y', c: 'w', y: 'o' },
+                desc: 'Legendás aranypajzs: szélesebben véd, alig kopik, és visszaszúr.' }
   };
   for (const [k, it] of Object.entries(ITEMS)) {
     it.key = k;
     if (it.kind === 'armor' && !it.desc) it.desc = '+' + it.def + ' védelem (' + SLOT_NAMES[it.slot].toLowerCase() + ').';
   }
+  const rarityOf = k => RARITY[(ITEMS[k] && ITEMS[k].r) || 'c'];
 
-  // Mi lehet egy ládában (súly szerint). A középső (és az arany) ládákban jobb holmik vannak.
-  const LOOT = [
-    ['swordW', 10], ['swordI', 5], ['swordG', 1.2], ['knife', 8], ['bow', 5], ['arrow', 11], ['bread', 11], ['potion', 4],
-    ['headL', 5], ['bodyL', 5], ['legsL', 5], ['feetL', 5], ['headI', 2.6], ['bodyI', 2.2], ['legsI', 2.4], ['feetI', 2.6],
-    ['headG', 0.6], ['bodyG', 0.45], ['legsG', 0.5], ['feetG', 0.6], ['shieldW', 5], ['shieldI', 1.6]
-  ];
-  const LOOT_RICH = [
-    ['swordI', 8], ['swordG', 3], ['bow', 6], ['arrow', 10], ['potion', 7], ['bread', 5],
-    ['headI', 4], ['bodyI', 4], ['legsI', 4], ['feetI', 4], ['headG', 1.6], ['bodyG', 1.3], ['legsG', 1.4], ['feetG', 1.6], ['shieldI', 4]
-  ];
-  const LOOT_GOLD = [['swordG', 5], ['headG', 4], ['bodyG', 4], ['legsG', 4], ['feetG', 4], ['shieldI', 3], ['potion', 5], ['bow', 2], ['arrow', 3]];
+  // Ládák: előbb a ritkaság dől el (a láda fajtája szerint), aztán azon belül a tárgy.
+  const TABLES = {
+    plain: { c: 58, r: 30, e: 10, l: 2 },
+    rich:  { c: 15, r: 45, e: 30, l: 10 },
+    gold:  { e: 45, l: 55 }
+  };
+  const BY_RARITY = { c: [], r: [], e: [], l: [] };
+  for (const it of Object.values(ITEMS)) if (it.r) BY_RARITY[it.r].push(it);
 
-  /** Egy tárgy a táblából: { k, n } (a nyílból egy köteg, a pajzs teljes tartóssággal). */
+  /** Egy tárgy a ládából: { k, n } (a nyílból egy köteg, a pajzs teljes tartóssággal). table: TABLES.plain / rich / gold. */
   function roll(table, rnd) {
     const r = rnd || Math.random;
-    let sum = 0;
-    for (const [, w] of table) sum += w;
-    let x = r() * sum;
-    for (const [k, w] of table) {
-      x -= w;
-      if (x <= 0) return make(k, r);
-    }
-    return make(table[0][0], r);
+    const pickW = (list, w) => { let sum = 0; for (const x of list) sum += w(x); let v = r() * sum; for (const x of list) { v -= w(x); if (v <= 0) return x; } return list[list.length - 1]; };
+    const rar = pickW(Object.keys(table), k => table[k]);
+    return make(pickW(BY_RARITY[rar], it => it.w || 1).key, r);
   }
   function make(k, rnd) {
     const it = ITEMS[k], r = rnd || Math.random;
@@ -88,10 +127,10 @@
   }
 
   /** Védelempontok a felvett páncélból, és hogy ez hány százalékkal csökkenti a sebzést. */
-  const defOf = eq => SLOTS.reduce((s, sl) => s + (eq && eq[sl] ? ITEMS[eq[sl].k].def : 0), 0);
+  const defOf = eq => SLOTS.reduce((s, sl) => s + (eq && eq[sl] && ITEMS[eq[sl].k] ? ITEMS[eq[sl].k].def : 0), 0);
   const reduction = def => Math.min(DEF_MAX, def * DEF_PER_POINT);
-  /** A páncél négy betűben (fej, test, láb, lábfej szintje: 0 = semmi, 1 bőr, 2 vas, 3 arany) — ebből rajzol a böngésző. */
-  const armCode = eq => SLOTS.map(sl => (eq && eq[sl] ? ITEMS[eq[sl].k].tier : 0)).join('');
+  /** A páncél négy számjegyben (fej, test, láb, lábfej szintje: 0 semmi, 1 bőr, 2 vas, 3 holdacél, 4 arany) — ebből rajzol a böngésző. */
+  const armCode = eq => SLOTS.map(sl => (eq && eq[sl] && ITEMS[eq[sl].k] ? ITEMS[eq[sl].k].tier : 0)).join('');
 
   /** Jobb-e az új holmi, mint ami rajtad van (páncél, pajzs). */
   function better(newItem, cur) {
@@ -100,6 +139,8 @@
     if (a.kind === 'shield') return a.tier > b.tier || (a.tier === b.tier && (newItem.d || 0) > (cur.d || 0) + 2);
     return (a.def || 0) > (b.def || 0);
   }
+  /** Fegyver erőssége (a botok és az automatikus kézbevétel ehhez mérik). */
+  const power = it => (!it ? 0 : it.kind === 'melee' ? it.dmg * 1000 / it.cd * (1 + 0.15 * (it.hits - 1)) + (it.poison || 0) + (it.stun ? 1 : 0) : it.kind === 'bow' ? it.dmgMax * 0.8 : it.kind === 'xbow' ? it.dmg * 0.7 : 0);
 
-  return { HP_MAX, HOT_N, SLOTS, SLOT_NAMES, TIER_NAMES, ITEMS, LOOT, LOOT_RICH, LOOT_GOLD, roll, make, defOf, reduction, armCode, better };
+  return { HP_MAX, HOT_N, SLOTS, SLOT_NAMES, RARITY, ITEMS, TABLES, rarityOf, roll, make, defOf, reduction, armCode, better, power };
 });

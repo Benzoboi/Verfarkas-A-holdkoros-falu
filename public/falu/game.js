@@ -56,7 +56,7 @@
 
   // Túlélőverseny (harc): HUD, táska, fegyverek, nyilak, ládák, kör — az arena.js-ben
   const ARENA = window.FALU_ARENA({
-    S, me, ents, T, serverNow, send: m => sendMsg(m), toast: t => toast(t), scene: () => scene, area: () => area,
+    S, me, ents, T, serverNow, send: m => sendMsg(m), toast: t => toast(t), scene: () => scene, area: () => area, fx: () => FX,
     textureFor: look => textureFor(look), hiddenBehind: (e, id, vp) => hiddenBehind(e, id, vp), BANNER,
     get UI() { return UI; }, get touch() { return touchDevice; }
   });

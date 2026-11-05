@@ -1468,6 +1468,7 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     const V = S.Vera, Z = S.Zoli, X = S.Xénia;
     V.a.sv.hot = [{ k: 'swordI', n: 1 }, null, null, null, null, null]; V.a.sv.sel = 0;
     place(V, ...plaza(0, 0)); place(Z, ...plaza(14, 0)); place(X, ...plaza(-120, 0));
+    Z.a.aim = Math.PI; X.a.aim = Math.PI;   // szemben állnak (különben hátba szúrásnak számítana)
     say(V, { t: 'atk', on: 1, a: 0 });
     ok(Z.a.sv.hp === 20, 'a béke alatt nem lehet sebezni');
     sv.graceUntil = Date.now() - 1;
@@ -1486,9 +1487,9 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(Math.abs(Z.a.x - (kb.x - 1)) < 0.01, 'a lökés után a kliens innen folytatja');
     // páncél
     Z.a.sv.eq.body = { k: 'bodyI', n: 1 }; Z.a.sv.eq.head = { k: 'headI', n: 1 };
-    place(Z, ...plaza(14, 0)); V.a.sv.atkReady = 0; Z.a.sv.hp = 20;
+    place(Z, ...plaza(14, 0)); V.a.sv.atkReady = 0; Z.a.sv.hp = 20; Z.a.aim = Math.PI;
     say(V, { t: 'atk', on: 1, a: 0 });
-    ok(Z.a.sv.hp === 17, 'a páncél csökkenti a sebzést (7 védelem: 4,5 helyett 3)');
+    ok(Z.a.sv.hp === 16.5, 'a páncél csökkenti a sebzést (7 védelem: 4,5 helyett 3,5)');
     // pajzs: elölről mindent felfog, hátulról nem
     Z.a.sv.eq.off = { k: 'shieldW', n: 1, d: 18 };
     say(Z, { t: 'blk', on: 1, a: Math.PI });
@@ -1518,6 +1519,61 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     Z.a.sv.use.until = Date.now();
     await sleep(120);
     ok(Z.a.sv.hp === 17 && Z.a.sv.hot[0].n === 1, 'a kenyér 4-et gyógyított');
+    // új fegyverek és italok
+    {
+      const ITEMS = require(path.join(REPO, 'public/falu/items.js'));
+      const cnt = { c: 0, r: 0, e: 0, l: 0 };
+      for (let i = 0; i < 4000; i++) cnt[ITEMS.ITEMS[ITEMS.roll(ITEMS.TABLES.plain).k].r]++;
+      ok(cnt.c > cnt.r && cnt.r > cnt.e && cnt.e > cnt.l && cnt.l > 20, 'a ládákban a legendás a legritkább (' + JSON.stringify(cnt) + ')');
+      const gold = { e: 0, l: 0 };
+      for (let i = 0; i < 400; i++) gold[ITEMS.ITEMS[ITEMS.roll(ITEMS.TABLES.gold).k].r]++;
+      ok(gold.e + gold.l === 400 && gold.l > 150, 'az aranyládában csak epikus és legendás van');
+      const ready = () => { V.a.sv.atkReady = 0; place(V, ...plaza(0, 0)); place(Z, ...plaza(14, 0)); Z.a.sv.eq = { head: null, body: null, legs: null, feet: null, off: null }; Z.a.sv.hp = 20; Z.a.stunUntil = 0; Z.a.sv.poison = null; Z.a.sv.block = false; Z.a.aim = Math.PI; };
+      // méregtőr
+      ready(); V.a.sv.hot = [{ k: 'dagger', n: 1 }, null, null, null, null, null]; V.a.sv.sel = 0;
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(Z.a.sv.hp === 17.5 && Z.a.sv.poison, 'a méregtőr megmérgezett');
+      Z.a.sv.poison.next = Date.now(); await sleep(120);
+      ok(Z.a.sv.hp === 16.5, 'a méreg másodpercenként fogy');
+      Z.a.sv.poison = null;
+      // buzogány: szédít
+      ready(); V.a.sv.hot[0] = { k: 'mace', n: 1 };
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(Z.a.stunUntil > Date.now() && Z.a.sv.hp === 15.5, 'a buzogány megszédített');
+      // csatabárd a pajzsra: gyorsabban töri
+      ready(); V.a.sv.hot[0] = { k: 'axe', n: 1 };
+      Z.a.sv.eq.off = { k: 'shieldW', n: 1, d: 18 }; Z.a.sv.block = true; Z.a.aim = Math.PI;
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(Z.a.sv.hp === 20 && Z.a.sv.eq.off && Z.a.sv.eq.off.d === 3, 'a csatabárd két és félszer jobban koptatja a pajzsot (18 → 3)');
+      V.a.sv.atkReady = 0; place(Z, ...plaza(14, 0));
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(!Z.a.sv.eq.off, 'a második csapás szétverte a fapajzsot');
+      // tüskés pajzs: visszaszúr
+      ready(); V.a.sv.hot[0] = { k: 'swordW', n: 1 }; V.a.sv.hp = 20; V.a.sv.eq = { head: null, body: null, legs: null, feet: null, off: null };   // (a ládából kaphatott páncélt)
+      Z.a.sv.eq.off = { k: 'shieldE', n: 1, d: 50 }; Z.a.sv.block = true; Z.a.aim = Math.PI;
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(Z.a.sv.hp === 20 && V.a.sv.hp === 18.5, 'a tüskés pajzs visszaszúrt');
+      Z.a.sv.block = false; V.a.sv.hp = 20;
+      // számszeríj: egy kattintásra teljes erővel lő
+      ready(); place(Z, ...plaza(70, 0)); V.a.sv.hot = [{ k: 'xbow', n: 1 }, { k: 'arrow', n: 3 }, null, null, null, null]; V.a.sv.sel = 0;
+      say(V, { t: 'atk', on: 1, a: 0 });
+      ok(sv.arrows.length === 1 && V.a.sv.atkReady > Date.now() + 1000, 'a számszeríj azonnal lőtt, és sokáig tölt');
+      for (let i = 0; i < 20 && sv.arrows.length; i++) await sleep(60);
+      ok(Z.a.sv.hp === 12, 'a számszeríj 8-at sebzett');
+      // erőital: nagyobbat üt; fürgeség itala; aranyalma
+      V.a.sv.hot = [{ k: 'strPot', n: 1 }, { k: 'swordI', n: 1 }, { k: 'goldApple', n: 1 }, null, null, null]; V.a.sv.sel = 0;
+      say(V, { t: 'atk', on: 1, a: 0 });
+      V.a.sv.use.until = Date.now(); await sleep(120);
+      ok(V.a.sv.buff.str > Date.now(), 'az erőital hatni kezdett (teli életerővel is meg lehet inni)');
+      ready(); say(V, { t: 'sel', i: 1 }); say(V, { t: 'atk', on: 1, a: 0 });
+      ok(Z.a.sv.hp === 13.5, 'erőitallal a vaskard 6,5-öt üt 4,5 helyett');
+      V.a.sv.hp = 10; say(V, { t: 'sel', i: 2 }); say(V, { t: 'atk', on: 1, a: 0 });
+      V.a.sv.use.until = Date.now(); await sleep(120);
+      ok(V.a.sv.hp === 18 && V.a.sv.buff.regen > Date.now(), 'az aranyalma +4 szív, és utána még gyógyít');
+      V.a.sv.regenTick = Date.now(); await sleep(120);
+      ok(V.a.sv.hp === 19, 'az aranyalma után másodpercenként gyógyul');
+      V.a.sv.buff = {};
+    }
     // kör: aki kívül marad, sebződik
     sv.zone.t0 = Date.now() - 2000; sv.zone.t1 = Date.now() - 1000; sv.zone.r1 = 20;
     place(X, sv.zone.cx + 200, sv.zone.cy); X.a.sv.hp = 20; sv.zoneAt = 0;
