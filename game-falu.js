@@ -2394,7 +2394,9 @@ const SV_NIGHT_AT = 0.65;                       // ekkortól éjszaka (a vége s
 const SV_ZONE_MIN = 3 * T;
 const SV_ZONE_DMG = 1;                          // ennyit sebez másodpercenként a kör széle (a páncél nem véd ellene)
 const SV_CHEST_MS = 700;                        // ennyi ideig tart kinyitni egy ládát
-const SV_REACH = 16;                            // ennyire kell állni egy ládától / tárgytól
+const SV_REACH = 16;                            // ennyire kell állni egy tárgytól, hogy [E]-vel felvedd
+const SV_CHEST_REACH = 24;                      // … és egy ládától (a láda nagyobb)
+const SV_AUTO_R = 11;                           // ha ennyire rálépsz egy tárgyra, magától felveszed (ha elfér)
 const SV_KB_MS = 160;                           // a hátralökés ideje (a kliens ennyi idő alatt csúszik oda)
 const SV_BLOCK_ARC = 1.25;                      // a pajzs ekkora fél szögben véd (elölről)
 const SV_REGEN_AFTER = 8000, SV_REGEN_EVERY = 3000, SV_REGEN_CAP = 10;   // lassú gyógyulás (fél életerőig), ha egy ideje nem sebeztek
@@ -2575,13 +2577,13 @@ function dropItem(lobby, x, y, area, item, spread) {
 function svActions(lobby, a) {
   const sv = GAME(lobby).sv, s = a.sv;
   if (!s) return { E: null, R: null };
-  let chest = null, cd = SV_REACH + 2;
+  let chest = null, cd = SV_CHEST_REACH;
   for (const c of sv.chests) {
     if (c.open || c.area !== a.area) continue;
     const d = Math.hypot(c.x - a.x, c.y - a.y);
     if (d < cd) { cd = d; chest = c; }
   }
-  if (chest) return { E: { id: 'svOpen', label: chest.kind === 'gold' ? 'Kinyitni az aranyládát' : 'Kinyitni a ládát', ms: SV_CHEST_MS, target: chest.id }, R: null };
+  if (chest) return { E: { id: 'svOpen', label: (chest.kind === 'gold' ? 'Kinyitni az aranyládát' : 'Kinyitni a ládát') + ' (vagy kattints rá)', ms: SV_CHEST_MS, target: chest.id, keep: true }, R: null };
   let lt = null, ld = SV_REACH;
   for (const l of sv.loot) {
     if (l.area !== a.area) continue;
@@ -2601,7 +2603,7 @@ function svPerform(lobby, a, act) {
   if (!s || game.result || !a.alive) return;
   if (act.id === 'svOpen') {
     const c = sv.chests.find(x => x.id === act.target);
-    if (!c || c.open || c.area !== a.area || Math.hypot(c.x - a.x, c.y - a.y) > SV_REACH + 6) return;
+    if (!c || c.open || c.area !== a.area || Math.hypot(c.x - a.x, c.y - a.y) > SV_CHEST_REACH + 6) return;
     c.open = true;
     const table = c.kind === 'gold' ? ITEMS.LOOT_GOLD : c.kind === 'rich' ? ITEMS.LOOT_RICH : ITEMS.LOOT;
     const n = c.kind === 'gold' ? 4 : c.kind === 'rich' ? 3 : 2 + (Math.random() < 0.4 ? 1 : 0);
@@ -2632,11 +2634,34 @@ function svPerform(lobby, a, act) {
   lobby.g.dirty = true;
 }
 
+/**
+ * Rálépve magától felveszi: amiből van hely a táskában, a jobb páncélt / pajzsot, és amit még nem visel.
+ * (A rosszabb páncélt nem cseréli le magától — azt [E]-vel vagy kattintással lehet.)
+ */
+function autoPick(lobby, a, t) {
+  const sv = GAME(lobby).sv, s = a.sv;
+  let got = false;
+  for (let i = sv.loot.length - 1; i >= 0; i--) {
+    const l = sv.loot[i], it = IT[l.k];
+    if (l.area !== a.area || Math.hypot(l.x - a.x, l.y - a.y) > SV_AUTO_R || (l.by === a.pid && t < l.byUntil)) continue;
+    if (it.slot ? !ITEMS.better(l, s.eq[it.slot]) : !canFit(s, l)) continue;
+    sv.loot.splice(i, 1);
+    const left = takeItem(lobby, a, { k: l.k, n: l.n, d: l.d }, false);
+    if (left) sv.loot.push(Object.assign(l, { n: left.n }));
+    sv.lootDirty = true; got = true;
+    sendTo(lobby, a.pid, { t: 'fx', kind: 'svPick', x: l.x, y: l.y, area: l.area, k: l.k });
+  }
+  if (!got) return;
+  autoSelect(s);
+  sendMe(lobby, a.pid);
+  lobby.g.dirty = true;
+}
+
 /* ---------------------------------------- harc */
 
 /** A játékos üzenetei a túlélőversenyben: támadás, pajzs, választás a táskából, eldobás, csere. */
 function svMessage(lobby, a, msg) {
-  const game = GAME(lobby), s = a.sv;
+  const game = GAME(lobby), s = a.sv, sv = game && game.sv;
   if (lobby.phase !== 'play' || !game || !game.sv || game.result || !s || !a.alive) return;
   const t = now();
   if (msg.a != null && Number.isFinite(Number(msg.a))) { a.aim = Number(msg.a); faceTo(a, a.x + Math.cos(a.aim), a.y + Math.sin(a.aim)); }
@@ -2664,6 +2689,7 @@ function svMessage(lobby, a, msg) {
       if (!item) return;
       const ang = facing(a);
       dropItem(lobby, a.x + Math.cos(ang) * 10, a.y + Math.sin(ang) * 10, a.area, item, 4);
+      Object.assign(sv.loot[sv.loot.length - 1], { by: a.pid, byUntil: now() + 4000 });   // amit eldobtál, azt ne vedd fel rögtön újra
       fx(lobby, 'svDrop', a.x, a.y, a.area, { by: a.pid, range: 6 * T });
       break;
     }
@@ -2919,9 +2945,12 @@ function tickSurvive(lobby, t) {
     }
     say('feast', 'Aranyláda jelent meg a kör közepén!');
   }
+  const picking = t >= (sv.pickAt || 0);
+  if (picking) sv.pickAt = t + 100;
   for (const a of Object.values(g.avatars)) {
     const s = a.sv;
     if (!s || !a.alive) continue;
+    if (picking && sv.loot.length) autoPick(lobby, a, t);
     if (s.use && t >= s.use.until) {
       const slot = s.use.slot, h = s.hot[slot], it = IT[s.use.k];
       s.use = null;
@@ -3665,7 +3694,7 @@ function onAct(lobby, a, ws, msg) {
     return;
   }
   if (!msg.on) {
-    if (a.hold && a.hold.k === k) cancelHold(lobby, a);
+    if (a.hold && a.hold.k === k && !a.hold.act.keep) cancelHold(lobby, a);   // (a láda egy kattintásra / gombnyomásra is kinyílik)
     return;
   }
   if (a.hold) return;

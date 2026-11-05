@@ -226,10 +226,25 @@ window.FALU_ARENA = function (C) {
 
   /* ---------------------------------------------------------------- bemenet */
 
+  /** Kattintás egy ládára vagy egy földön heverő holmira: kinyitja / felveszi (ha elég közel vagy). */
+  function clickPick(w) {
+    let hit = null;
+    for (const [, x, y, area, open] of chests) {
+      if (open || area !== C.area() || w.x < x - 10 || w.x > x + 10 || w.y < y - 13 || w.y > y + 5) continue;
+      hit = { x, y, reach: 24 };
+    }
+    if (!hit) for (const [, x, y, area] of loot) if (area === C.area() && Math.hypot(w.x - x, w.y - (y - 3)) <= 8) hit = { x, y, reach: 16 };
+    if (!hit) return false;
+    if (Math.hypot(hit.x - me.x, hit.y - me.y) > hit.reach) { C.toast('Menj közelebb!'); return true; }
+    C.send({ t: 'act', k: 'E', on: true });
+    return true;
+  }
+
   function pointerDown(p, w) {
     if (!alive()) return false;
     if (p.rightButtonDown && p.rightButtonDown()) { setBlock(true); return true; }
     if (p.button !== 0) return false;
+    if (clickPick(w)) return true;
     if (p.wasTouch) inp.touch = p;
     attackDown(Math.atan2(w.y - (me.y - 7), w.x - me.x));
     return true;
@@ -428,7 +443,7 @@ window.FALU_ARENA = function (C) {
       let s = chestSpr.get(id);
       if (!s) {
         s = { img: sc.add.image(x, y + 3, key).setOrigin(0.5, 1).setDepth(y), x, y, area, kind, glow: null };
-        if (kind !== 'plain') s.glow = sc.add.image(x, y - 4, 'glow').setBlendMode('ADD').setDepth(DARK + 1).setTint(kind === 'gold' ? 0xffd84a : 0xffe9a0).setScale(kind === 'gold' ? 1.4 : 0.7);
+        s.glow = sc.add.image(x, y - 4, 'glow').setBlendMode('ADD').setDepth(DARK + 1).setTint(kind === 'gold' ? 0xffd84a : 0xffe9a0).setScale(kind === 'gold' ? 1.4 : kind === 'rich' ? 0.7 : 0.45);
         chestSpr.set(id, s);
         if (kind === 'gold') sc.tweens.add({ targets: s.img, y: { from: y - 30, to: y + 3 }, duration: 600, ease: 'Bounce.easeOut' });
       } else if (s.img.texture.key !== key) {
@@ -436,6 +451,7 @@ window.FALU_ARENA = function (C) {
         sc.tweens.add({ targets: s.img, scaleY: { from: 1.25, to: 1 }, duration: 260, ease: 'Back.easeOut' });
       }
       s.open = !!open;
+      s.img.setTint(open ? 0x8a8478 : 0xffffff);   // a kifosztott láda fakóbb (ne menj oda hiába)
     }
     for (const [id, s] of chestSpr) if (!keep.has(id)) { s.img.destroy(); if (s.glow) s.glow.destroy(); chestSpr.delete(id); }
   }
@@ -462,8 +478,7 @@ window.FALU_ARENA = function (C) {
     if (!active()) { if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); } document.body.classList.remove('sv-out'); return; }
     if (!gfx || gfx.scene !== sc) {
       gfx = { scene: sc, zone: sc.add.graphics().setDepth(DARK - 2), edge: sc.add.graphics().setDepth(DARK + 2), aim: sc.add.graphics().setDepth(DARK + 3) };
-      lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map();
-      syncLoot(); syncChests();
+      syncLoot(); syncChests();   // (új jelenetnél a sceneChanged már kiürítette a listákat — ami megvan, az marad)
     }
     const t = C.serverNow(), night = level > 0.5 && vp.area === 0;
     const seen = o => o.area === vp.area && !C.hiddenBehind(o, null, vp) && (!night || Math.hypot(o.x - vp.x, o.y - vp.y) <= LANTERN_SEE);
@@ -475,7 +490,7 @@ window.FALU_ARENA = function (C) {
     for (const s of chestSpr.values()) {
       const v = s.kind === 'gold' ? s.area === vp.area : seen(s);
       s.img.setVisible(v);
-      if (s.glow) s.glow.setVisible(v && !s.open).setAlpha(0.45 + 0.25 * Math.sin(time / 260));
+      if (s.glow) s.glow.setVisible(v && !s.open).setAlpha((s.kind === 'plain' ? 0.25 : 0.45) + 0.2 * Math.sin(time / 260 + s.x));
     }
     drawArrows(sc, vp);
     // a kör: kívül vöröses köd, a szélén izzó vonal; szűkülés közben halványan a végső kör is

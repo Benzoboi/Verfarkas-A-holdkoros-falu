@@ -1455,7 +1455,12 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     const eo = MODE._internal.actionsFor(LS, S.Vera.a).E;
     ok(eo && eo.id === 'svOpen' && eo.ms > 0, 'a láda mellett [E]: kinyitni');
     const lootBefore = sv.loot.length;
-    await hold(S.Vera, 'E');
+    // egy rövid gombnyomás / kattintás is elég: az elengedés nem szakítja meg
+    say(S.Vera, { t: 'act', k: 'E', on: true });
+    say(S.Vera, { t: 'act', k: 'E', on: false });
+    ok(S.Vera.a.hold && S.Vera.a.hold.act.id === 'svOpen', 'a láda egy kattintásra is nyílik (az elengedés nem szakítja meg)');
+    S.Vera.a.hold.until = Date.now();
+    await sleep(120);
     const vs = S.Vera.a.sv, got = vs.hot.filter(Boolean).length + Object.values(vs.eq).filter(Boolean).length;
     ok(ch.open && (got > 0 || sv.loot.length > lootBefore) && S.Vera.ws.last('flash') && /ládában/.test(S.Vera.ws.last('flash').text), 'kinyitotta: a holmi a táskájába került');
     // béke: senki sem sebezhet
@@ -1535,12 +1540,22 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     ok(ep && ep.id === 'svPick', 'a földön heverő holmit fel lehet venni');
     say(V, { t: 'act', k: 'E', on: true });
     ok(V.a.sv.eq.feet && V.a.sv.eq.feet.k === 'feetI', 'felvette, és rögtön fel is húzta');
+    // rálépve magától felveszi, ha van hely; amit eldobott, azt nem rögtön
+    V.a.sv.hot = [null, null, null, null, null, null];
+    sv.loot.push({ id: 'lteszt', x: Math.round(V.a.x + 4), y: Math.round(V.a.y), area: V.a.area, k: 'swordG', n: 1 });
+    await sleep(250);
+    ok(V.a.sv.hot.some(h => h && h.k === 'swordG') && !sv.loot.some(l => l.id === 'lteszt'), 'rálépve magától felvette a kardot');
+    const si = V.a.sv.hot.findIndex(h => h && h.k === 'swordG');
+    say(V, { t: 'drop', s: 'h' + si });
+    await sleep(250);
+    ok(!V.a.sv.hot.some(h => h && h.k === 'swordG') && sv.loot.some(l => l.k === 'swordG'), 'amit eldobott, azt nem veszi fel rögtön újra');
     // rossz szándékú üzenetek: nem törnek el semmit
     const lootN = sv.loot.length;
     for (const m of [{ t: 'drop', s: '__proto__' }, { t: 'drop', s: 'constructor' }, { t: 'swap', i: -1, j: 99 }, { t: 'sel', i: 7 }, { t: 'atk', on: 1, a: 'x' }, { t: 'blk', on: 1, a: 1e309 }]) say(V, m);
     ok(sv.loot.length === lootN && Object.getPrototypeOf(V.a.sv.eq) === Object.prototype && V.a.sv.sel >= 0 && V.a.sv.sel < 6, 'a rossz üzenetek nem rontanak el semmit');
     // az utolsó talpon maradt nyer
     X.a.sv.hp = 1; V.a.sv.atkReady = 0; X.a.sv.eq = { head: null, body: null, legs: null, feet: null, off: null };
+    V.a.sv.hot[0] = { k: 'knife', n: 1 }; V.a.sv.sel = 0;
     place(V, ...plaza(0, 0)); place(X, ...plaza(12, 0));
     say(V, { t: 'atk', on: 1, a: 0 });
     ok(LS.phase === 'over' && G.result.winners.length === 1 && G.result.winners[0] === V.id, 'az utolsó talpon maradt nyert');
