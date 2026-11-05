@@ -115,6 +115,12 @@
       theme: { ground: 'castle', trees: 'pillar', water: 'cistern', weather: 'dust', bats: true, indoor: true, night: 0x12040e }, coldMul: 0.6, nightDark: 0.93, los: true
     }
   };
+  // A nagy túlélőpálya (csak a túlélőversenyhez): négyszer akkora, mint a többi.
+  MAPS.vadon = {
+    name: 'Ősvadon', emoji: '🌲', huntOnly: true, surviveOnly: true, camp: true, size: [96, 72], svRound: 480, svGrace: 30,
+    desc: 'Csak túlélőversenyre: hatalmas erdő, középen a tábor ládákkal, északnyugaton a Holdtó, belőle folyó fut délnek három híddal, északkeleten egy sziklás romvár, délkeleten vadászkunyhók, délnyugaton a sűrű rengeteg.',
+    theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null }, coldMul: 0, nightDark: 0.9
+  };
   const MAP_KEYS = Object.keys(MAPS);
   const DEFAULT_MAP = 'nyar';
 
@@ -656,6 +662,118 @@
     };
   };
 
+  /* ---------- Ősvadon (csak túlélőverseny): nagy erdő, középen a tábor, tó, folyó, romvár, vadászkunyhók */
+  HUNT_LAYOUTS.vadon = function (B) {
+    const MW = B.MW, H = B.H, cx = MW / 2, cy = H / 2;
+    const r = prng(5150);
+    const clear = new Set(), keep = (x, y) => clear.add(x + ',' + y);
+    const keepAround = (x, y, d) => { for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) keep(x + dx, y + dy); };
+    // erdősűrűség: durva zajrács, simítva (minden alkalommal ugyanaz az erdő)
+    const GX = 14, GY = 11, grid = Array.from({ length: GX * GY }, () => r());
+    const sm = t => t * t * (3 - 2 * t);
+    const noise = (x, y) => {
+      const fx = x / MW * (GX - 1), fy = y / H * (GY - 1), ix = Math.floor(fx), iy = Math.floor(fy), tx = sm(fx - ix), ty = sm(fy - iy);
+      const g = (i, j) => grid[Math.min(GY - 1, j) * GX + Math.min(GX - 1, i)];
+      const a = g(ix, iy) + (g(ix + 1, iy) - g(ix, iy)) * tx, b = g(ix, iy + 1) + (g(ix + 1, iy + 1) - g(ix, iy + 1)) * tx;
+      return a + (b - a) * ty;
+    };
+    const water = (x, y) => { if (B.get(x, y) !== 'U' && B.get(x, y) !== 'V') B.set(x, y, '~'); };
+    // Holdtó északnyugaton, homokos parttal, stéggel
+    const LX = 20, LY = 15, LRX = 10, LRY = 6.5;
+    for (let y = 4; y <= 26; y++) for (let x = 6; x <= 34; x++) {
+      const d = Math.hypot((x - LX) / LRX, (y - LY) / LRY);
+      if (d <= 1) water(x, y); else if (d <= 1.22 && y > LY) { B.set(x, y, '_'); keep(x, y); }
+    }
+    for (let y = 18; y <= 23; y++) B.set(27, y, '#');
+    // Folyó: a tóból délnek, kanyarogva, a pálya aljáig
+    const riverX = y => Math.round(20 + 4 * Math.sin(y / 7) + (y - 20) * 0.12);
+    for (let y = 20; y < H; y++) { const x = riverX(y); for (let k = 0; k < 3; k++) water(x + k, y); }
+    // Utak a táborból négy irányba, kanyarogva (a vízen híd)
+    const road = (x, y) => { const c = B.get(x, y); if (c === '~') B.set(x, y, '#'); else if (c !== '=' && c !== '#') B.set(x, y, ':'); keepAround(x, y, 1); };
+    // Összefüggő út pontról pontra (csak vízszintes / függőleges lépésekkel, hogy ne szakadjon meg átlósan)
+    const path = pts => {
+      let [px, py] = pts[0];
+      road(px, py);
+      for (const [x, y] of pts.slice(1)) {
+        while (px !== x || py !== y) { if (px !== x) px += Math.sign(x - px); else py += Math.sign(y - py); road(px, py); }
+      }
+    };
+    const span = (a, b, f) => { const out = []; for (let i = a; a <= b ? i <= b : i >= b; i += a <= b ? 1 : -1) out.push(f(i)); return out; };
+    path(span(4, cy - 7, y => [Math.round(cx + 2 * Math.sin(y / 5)), y]));
+    path(span(cy + 7, H - 4, y => [Math.round(cx - 2 * Math.sin(y / 6)), y]));
+    path(span(4, cx - 7, x => [x, Math.round(cy + 2 * Math.sin(x / 6))]));
+    path(span(cx + 7, MW - 5, x => [x, Math.round(cy - 2 * Math.sin(x / 7))]));
+    for (let y = 24; y >= LY + 8; y--) road(30, y);                                   // a tóhoz
+    for (let x = cx + 2; x <= 64; x++) road(x, 16);                                    // a romvárhoz
+    for (let y = cy + 2; y <= 50; y++) road(76, y);                                    // a kunyhókhoz
+    for (const by of [52, 63]) { const x0 = riverX(by) - 4, x1 = riverX(by) + 6; for (let x = x0; x <= x1; x++) road(x, by); }   // két további híd
+    // A tábor: kövezett tér, körülötte földút, a sarkokon fáklya; itt indul mindenki körben
+    B.plaza(cx - 3, cy - 3, cx + 3, cy + 3, { well: [cx, cy], wellTile: false, board: false, lamps: false });
+    for (let y = cy - 11; y <= cy + 11; y++) for (let x = cx - 11; x <= cx + 11; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d <= 10.5) keep(x, y);
+    }
+    path(span(0, 64, i => [Math.round(cx + Math.cos(i / 64 * Math.PI * 2) * 6.5), Math.round(cy + Math.sin(i / 64 * Math.PI * 2) * 6.5)]));   // körút a tér körül
+    for (const [dx, dy] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) B.set(cx + dx, cy + dy, 'L');
+    // Romvár északkeleten: omladozó kőfal, sarkain bástya, bent kövezett udvar, körben sziklák
+    const RX0 = 64, RY0 = 8, RX1 = 82, RY1 = 23;
+    for (let x = RX0; x <= RX1; x++) for (const y of [RY0, RY1]) if (r() > 0.18) B.set(x, y, 'V');
+    for (let y = RY0; y <= RY1; y++) for (const x of [RX0, RX1]) if (r() > 0.18) B.set(x, y, 'V');
+    for (const [x, y] of [[RX0, RY0], [RX1, RY0], [RX0, RY1], [RX1, RY1]]) B.set(x, y, 'U');
+    for (const [x, y] of [[RX0, 16], [RX0, 15], [73, RY1], [74, RY1], [RX1, 12]]) B.set(x, y, '.');   // kapuk
+    for (let y = RY0 + 1; y < RY1; y++) for (let x = RX0 + 1; x < RX1; x++) if (B.get(x, y) === '.') { B.set(x, y, r() < 0.06 ? '^' : '='); }
+    for (let y = RY0 + 4; y <= RY0 + 8; y++) { B.set(72, y, 'V'); }
+    B.set(72, RY0 + 6, '='); B.set(70, 13, 'L'); B.set(77, 19, 'L');
+    for (let y = 3; y < 30; y++) for (let x = 56; x < MW - 3; x++) {
+      if (B.get(x, y) !== '.' || clear.has(x + ',' + y)) continue;
+      if (noise(x * 1.7, y * 1.7) > 0.7 && r() < 0.42) B.set(x, y, '^');
+    }
+    // Vadászkunyhók délkeleten: kőfal, nádtető, bent ágy, asztal, ládarakás
+    const huts = [];
+    const hut = (x0, y0, x1, y1, door, stuff) => {
+      for (let x = x0; x <= x1; x++) { B.set(x, y0, 'V'); B.set(x, y1, 'V'); }
+      for (let y = y0; y <= y1; y++) { B.set(x0, y, 'V'); B.set(x1, y, 'V'); }
+      for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) B.set(x, y, 'P');
+      B.set(door[0], door[1], 'P');
+      keepAround(door[0], door[1] + (door[1] === y1 ? 1 : -1), 1);
+      for (const [x, y, c] of stuff) B.set(x, y, c);
+      huts.push({ x0, y0, x1, y1, kind: 'hut' });
+    };
+    hut(66, 52, 72, 57, [69, 52], [[67, 55, 'b'], [67, 56, 'v'], [71, 56, 'o']]);
+    hut(78, 51, 85, 56, [80, 51], [[84, 52, 't'], [79, 55, 'o']]);
+    hut(82, 60, 88, 65, [84, 60], [[83, 63, 'b'], [83, 64, 'v'], [87, 64, 't']]);
+    hut(31, 6, 36, 10, [33, 10], [[32, 7, 'b'], [32, 8, 'v'], [35, 7, 'o']]);           // halászkunyhó a tó mellett
+    for (const [x, y] of [[75, 50], [81, 58], [69, 59], [34, 12]]) B.setIf(x, y, 'L', '.');
+    // Kőkör a rengetegben (sírkövek gyűrűje egy tisztáson)
+    const KX = 13, KY = 57;
+    for (let y = KY - 5; y <= KY + 5; y++) for (let x = KX - 5; x <= KX + 5; x++) if (Math.hypot(x - KX, y - KY) <= 5) keep(x, y);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; B.setIf(Math.round(KX + Math.cos(a) * 3.5), Math.round(KY + Math.sin(a) * 3.5), '+', '.'); }
+    for (let x = KX + 3; x <= riverX(57) - 1; x++) road(x, KY);
+    // Erdő: a zaj szerint sűrűbb és ritkább, délnyugaton a sötét rengeteg; utak és tisztások mentén szabad
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < MW - 2; x++) {
+      if (B.get(x, y) !== '.' || clear.has(x + ',' + y)) continue;
+      let busy = false;
+      for (let dy = -1; dy <= 1 && !busy; dy++) for (let dx = -1; dx <= 1; dx++) { const c = B.get(x + dx, y + dy); if (c !== '.' && c !== 'T' && c !== 'B') { busy = true; break; } }
+      if (busy) continue;
+      const deep = x < 42 && y > 44 ? 0.15 : 0;
+      const p = Math.min(0.55, 0.1 + 0.48 * sm(Math.max(0, Math.min(1, (noise(x, y) - 0.2) / 0.5))) + deep);
+      const q = r();
+      if (q < p) B.set(x, y, 'T');
+      else if (q < p + 0.03) B.set(x, y, 'B');
+    }
+    // Rajthelyek: 12 pont körben a tér körül (a szerver ezek közül választ, egyenletesen)
+    const starts = [];
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 - Math.PI / 2; starts.push([Math.round(cx + Math.cos(a) * 5), Math.round(cy + Math.sin(a) * 5)]); }
+    return {
+      forest: null, sparse: 0.01, flowers: 0.1, noFarm: true,
+      plazaName: 'a táborban', wellName: 'a tábor közepén', edgeName: 'az erdő szélén',
+      roofs: huts, starts,
+      places: [['a táborban', cx - 10, cy - 10, cx + 10, cy + 10], ['a Holdtónál', 6, 4, 36, 27], ['a romvárnál', 56, 3, 90, 29],
+               ['a vadászkunyhóknál', 62, 46, 92, 68], ['a kőkörnél', 6, 50, 20, 64], ['a rengetegben', 2, 44, 42, 70],
+               ['a folyónál', 14, 27, 34, 70], 'EDGE']
+    };
+  };
+
   /* ------------------------- lidércmocsár (csak vadászat): szigetek, pallók, kunyhók */
   HUNT_LAYOUTS.mocsar = function (B) {
     for (let y = 0; y < H; y++) B.hline(0, MAIN_W - 1, y, '~');
@@ -716,7 +834,15 @@
     hegy: { pond: 'Varsát nézni a hegyi tónál', herb1: 'Havasi gyopárt szedni a sziklafalon', herb2: 'Vargányát gyűjteni a fenyvesben', herb3: 'Rőzsét gyűjteni a szirtek közt' }
   };
 
+  /** A pálya mérete csempében: a szabadtéri rész szélessége (MW), a teljes szélesség a szobákkal (W), a magasság (H). */
+  function dimsOf(mapKey) {
+    const sz = MAPS[mapKey] && MAPS[mapKey].size;
+    return sz ? { MW: sz[0], W: sz[0] + 42, H: sz[1] } : { MW: MAIN_W, W, H };
+  }
+
   function build(mapKey, skip, hunt) {
+    // (a nagy pályáknak saját méretük van — ezek itt eltakarják a modul alapméreteit)
+    const { MW: MAIN_W, W, H } = dimsOf(mapKey);
     const g = [];
     for (let y = 0; y < H; y++) g.push(Array.from({ length: W }, (_, x) => (x < MAIN_W ? '.' : 'X')));
     const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) g[y][x] = c; };
@@ -728,7 +854,7 @@
     const info = {};
     let seq = 0, resIdx = 0;
     const B = {
-      set, get, hline, vline,
+      set, get, hline, vline, MW: MAIN_W, H,
       setIf(x, y, c, onlyOn) { if (get(x, y) === onlyOn) set(x, y, c); },
       /** Főtér: macskakő, lámpások a sarkokon, kút, akasztófa, pékbódé (és karácsonyfa). */
       plaza(x0, y0, x1, y1, f) {
@@ -962,7 +1088,7 @@
       };
     });
 
-    return { grid: g, homes, info, layout: L, farms };
+    return { grid: g, homes, info, layout: L, farms, MW: MAIN_W, W, H };
   }
 
   /** Egy térkép teljes világa: a rács, és minden, ami belőle következik. */
@@ -979,6 +1105,7 @@
   function createWorld(mapKey, houses, hunt) {
     const MAP = Object.assign({ key: mapKey }, MAPS[mapKey]);
     const built = hunt ? build(mapKey, null, true) : build(mapKey, skipFor(mapKey, houses));
+    const MAIN_W = built.MW, W = built.W, H = built.H;   // pályánként (a nagy pálya nagyobb)
     const GRID = built.grid;
     const HOMES = built.homes;
     const info = built.info;
@@ -1246,6 +1373,7 @@
     }
 
     return {
+      MAIN_W, W, H,
       MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, STARTS, ROOFS, PROPS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS, SECRETS, HUNT: !!hunt,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween, eyeY,
@@ -1307,7 +1435,9 @@
     /** Van-e a térképnek saját vadászpályája (házak, templom nélkül). */
     hasHunt: key => !!HUNT_LAYOUTS[key],
     /** Csak vadászatkor választható térkép. */
-    huntOnly: key => !!MAPS[key] && !LAYOUTS[key]
+    huntOnly: key => !!MAPS[key] && !LAYOUTS[key],
+    /** Választható-e a térkép ebben a játékmódban (a nagy túlélőpálya csak túlélőversenyre, a vadászpálya faluként nem). */
+    mapOk: (key, variant) => !!MAPS[key] && (variant === 'village' ? !!LAYOUTS[key] : !MAPS[key].surviveOnly || variant === 'survive')
   };
   api.select(DEFAULT_MAP);
   return api;

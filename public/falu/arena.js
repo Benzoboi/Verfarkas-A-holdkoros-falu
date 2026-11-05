@@ -155,7 +155,7 @@ window.FALU_ARENA = function (C) {
 
   /** Támadás gomb le: kard/kés/ököl — suhint; íj — felajzza; étel — megeszi. */
   function attackDown(ang) {
-    if (!alive()) return;
+    if (!alive() || waiting()) return;
     if (ang != null) { me.aim = ang; }
     inp.atk = true;
     const it = heldIt();
@@ -261,6 +261,7 @@ window.FALU_ARENA = function (C) {
     if (!active()) return false;
     if (down && e.code === 'Escape' && invOpen) { closeInv(); return true; }
     if (down && (e.code === 'Tab' || e.code === 'KeyI')) { e.preventDefault(); if (!e.repeat) toggleInv(); return true; }
+    if (down && e.code === 'KeyM' && !e.repeat) { mmHidden = !mmHidden; minimap(performance.now()); return true; }
     if (!S.alive) return false;
     const emotes = $('emoteMenu');
     if (/^Digit[1-6]$/.test(e.code) && (!emotes || emotes.hidden)) { if (down && !e.repeat) select(Number(e.code.slice(5)) - 1); return true; }
@@ -293,6 +294,67 @@ window.FALU_ARENA = function (C) {
     return 1;
   }
   const wantsAim = () => alive();
+  /** A rajt előtti visszaszámlálás alatt senki sem mozdulhat. */
+  const waiting = () => alive() && C.serverNow() < (pub.go || 0);
+
+  /* ---------------------------------------------------------- visszaszámlálás */
+
+  let countShown = null;
+  function countdown() {
+    const box = $('svCount');
+    if (!box) return;
+    const left = active() && pub.go ? Math.ceil((pub.go - C.serverNow()) / 1000) : -99;
+    const show = left > 0 ? String(left) : left > -1 ? 'RAJT!' : '';
+    if (show === countShown) return;
+    countShown = show;
+    box.hidden = !show;
+    if (!show) return;
+    box.textContent = show;
+    box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+    box.classList.toggle('go', show === 'RAJT!');
+    if (show === 'RAJT!') SND.play('bell');
+    else if (left <= 5) SND.play('tick');
+  }
+
+  /* --------------------------------------------------------------- kis térkép */
+
+  // A pálya csempéi egy-egy képpontként (fa, víz, út, szikla…); fölötte a kör, az aranyláda és te.
+  const MM_COL = { T: '#24461f', B: '#2f5a28', '~': '#2f5f99', '#': '#8a6a3a', ':': '#9a7a52', '=': '#8b8682', '_': '#cdb880', '^': '#6d6a66',
+                   V: '#4a4650', U: '#4a4650', P: '#6a5638', L: '#f0c050', '+': '#9a9aa0', b: '#6a5638', v: '#6a5638', t: '#6a5638', o: '#6a5638' };
+  let mm = null, mmHidden = false;
+  function minimap(time) {
+    const box = $('svMap');
+    if (!box) return;
+    const F = window.FALU, on = active() && !mmHidden;
+    box.hidden = !on;
+    if (!on) return;
+    const key = F.MAP.key + '/' + F.MAIN_W;
+    if (!mm || mm.key !== key) {
+      const k = Math.min(2, 150 / F.MAIN_W), w = Math.round(F.MAIN_W * k), h = Math.round(F.H * k);
+      const bg = $('svMapBg'), fg = $('svMapFg');
+      for (const c of [bg, fg]) { c.width = w; c.height = h; }
+      const g = bg.getContext('2d');
+      for (let y = 0; y < F.H; y++) for (let x = 0; x < F.MAIN_W; x++) {
+        g.fillStyle = MM_COL[F.GRID[y][x]] || '#4d8a3c';
+        g.fillRect(Math.floor(x * k), Math.floor(y * k), Math.ceil(k), Math.ceil(k));
+      }
+      mm = { key, k, w, h, at: 0 };
+    }
+    if (time - mm.at < 150) return;
+    mm.at = time;
+    const g = $('svMapFg').getContext('2d'), s = mm.k / T, z = pub.zone, t = C.serverNow();
+    g.clearRect(0, 0, mm.w, mm.h);
+    const r = zoneR(z, t);
+    g.save(); g.beginPath(); g.rect(0, 0, mm.w, mm.h); g.arc(z[0] * s, z[1] * s, r * s, 0, Math.PI * 2, true); g.fillStyle = 'rgba(160,20,30,.35)'; g.fill('evenodd'); g.restore();
+    g.strokeStyle = '#ff5a4a'; g.lineWidth = 1; g.beginPath(); g.arc(z[0] * s, z[1] * s, r * s, 0, Math.PI * 2); g.stroke();
+    if (t >= z[4] - 15000 && t < z[5]) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([2, 2]); g.beginPath(); g.arc(z[0] * s, z[1] * s, z[3] * s, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    if (pub.feast) { g.fillStyle = Math.floor(time / 300) % 2 ? '#ffd84a' : '#fff6c8'; g.fillRect(pub.feast.x * s - 2, pub.feast.y * s - 2, 4, 4); }
+    if (S.alive && C.area() === 0) {
+      const x = me.x * s, y = me.y * s, a = me.aim == null ? Math.PI / 2 : me.aim;
+      g.fillStyle = '#fff2b0'; g.strokeStyle = '#1a1216';
+      g.beginPath(); g.moveTo(x + Math.cos(a) * 4, y + Math.sin(a) * 4); g.lineTo(x + Math.cos(a + 2.5) * 3, y + Math.sin(a + 2.5) * 3); g.lineTo(x + Math.cos(a - 2.5) * 3, y + Math.sin(a - 2.5) * 3); g.closePath(); g.fill(); g.stroke();
+    }
+  }
 
   /* ---------------------------------------------------------------- szereplők */
 
@@ -475,7 +537,7 @@ window.FALU_ARENA = function (C) {
   function frame(time, dt, vp, level) {
     const sc = scene();
     if (!sc) return;
-    if (!active()) { if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); } document.body.classList.remove('sv-out'); return; }
+    if (!active()) { if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); } document.body.classList.remove('sv-out'); countdown(); minimap(time); return; }
     if (!gfx || gfx.scene !== sc) {
       gfx = { scene: sc, zone: sc.add.graphics().setDepth(DARK - 2), edge: sc.add.graphics().setDepth(DARK + 2), aim: sc.add.graphics().setDepth(DARK + 3) };
       syncLoot(); syncChests();   // (új jelenetnél a sceneChanged már kiürítette a listákat — ami megvan, az marad)
@@ -528,6 +590,8 @@ window.FALU_ARENA = function (C) {
     // nyomva tartott támadás: a kard újra és újra suhint, amint lehet
     if (inp.atk && alive() && heldIt().kind !== 'bow' && heldIt().kind !== 'food') swingNow();
     if (time - (frame.hudAt || 0) > 250) { frame.hudAt = time; renderTop(); }
+    countdown();
+    minimap(time);
     if (alive() && mine.sel !== lastSel) { lastSel = mine.sel; labelAt = performance.now(); renderHud(); }
     const lb = $('svLabel');
     if (lb) lb.style.opacity = Math.max(0, Math.min(1, 2.2 - (performance.now() - labelAt) / 1000));
@@ -546,6 +610,9 @@ window.FALU_ARENA = function (C) {
     const top = document.createElement('div'); top.id = 'svTop'; top.hidden = true; hud.appendChild(top);
     const inv = document.createElement('div'); inv.id = 'svInv'; inv.hidden = true; hud.appendChild(inv);
     const edge = document.createElement('div'); edge.id = 'svEdge'; hud.appendChild(edge);
+    const cnt = document.createElement('div'); cnt.id = 'svCount'; cnt.hidden = true; hud.appendChild(cnt);
+    const map = document.createElement('div'); map.id = 'svMap'; map.hidden = true; map.title = 'Térkép (M: elrejt / mutat)';
+    map.innerHTML = '<canvas id="svMapBg"></canvas><canvas id="svMapFg"></canvas>'; hud.appendChild(map);
     $('svHot').addEventListener('click', e => {
       const b = e.target.closest('[data-i]');
       if (!b) return;
@@ -616,7 +683,8 @@ window.FALU_ARENA = function (C) {
     if (!box || !active()) return;
     const t = C.serverNow(), z = pub.zone;
     let phase;
-    if (t < pub.grace) phase = '<b class="sv-peace">Béke: ' + Math.ceil((pub.grace - t) / 1000) + ' mp</b> — gyűjts felszerelést!';
+    if (pub.go && t < pub.go) phase = '<b class="sv-peace">Rajt ' + Math.ceil((pub.go - t) / 1000) + ' mp múlva</b> — középen a ládák!';
+    else if (t < pub.grace) phase = '<b class="sv-peace">Béke: ' + Math.ceil((pub.grace - t) / 1000) + ' mp</b> — gyűjts felszerelést!';
     else if (t < z[4]) phase = 'A kör ' + Math.ceil((z[4] - t) / 1000) + ' mp múlva szűkülni kezd';
     else if (t < z[5]) phase = '<b class="sv-warn">Szűkül a kör!</b>';
     else phase = '<b class="sv-warn">A kör a legkisebb</b>';
@@ -732,13 +800,13 @@ window.FALU_ARENA = function (C) {
   }
   /** Új jelenet (pl. másik pálya): a régi képek elvesztek, újra kell rakni őket. */
   function sceneChanged() {
-    lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map(); gfx = null;
+    lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map(); gfx = null; mm = null;
     for (const e of ents.values()) for (const k of ['wSpr', 'shSpr', 'useSpr', 'hpBg', 'hpFg', 'fistSpr']) e[k] = null;
   }
 
   return {
     onMessage, onSnap, onFx, skipFx, drawEnt, forget, frame, texFor, kbPos, speedMul, wantsAim, pointerDown, pointerUp, onKey, onWheel,
-    release, reset, sceneChanged, active, alive, invOpen: () => invOpen, refresh: () => { if (active()) renderHud(); },
+    release, reset, sceneChanged, active, alive, waiting, invOpen: () => invOpen, refresh: () => { if (active()) renderHud(); },
     dbg: () => ({ pub, mine, loot, chests, rows, arrows: arrowList })   // fejlesztéshez (?debug=1)
   };
 };

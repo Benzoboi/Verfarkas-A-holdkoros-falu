@@ -904,3 +904,16 @@ body.touch #svInv { bottom: 100px; }
   body.touch #svInv { bottom: 84px; max-height: calc(100vh - 100px); overflow: auto; }
   body.touch.sv #hints { bottom: 96px; }
 }
+
+/* rajt: visszaszámlálás; kis térkép */
+#svCount { position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none;
+  font-family: var(--font-display); font-weight: 800; font-size: 5.5rem; color: #fff2b0; text-shadow: 0 4px 0 #3a2410, 0 0 24px rgba(243, 211, 107, .6); }
+#svCount.go { color: #9fe59a; text-shadow: 0 4px 0 #1a3a14, 0 0 28px rgba(159, 229, 154, .7); }
+#svCount.pop { animation: svCountPop .9s ease-out forwards; }
+@keyframes svCountPop { 0% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } 15% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-50%, -50%) scale(.9); opacity: 0; } }
+#svMap { position: absolute; top: 56px; right: 12px; z-index: 3; padding: 4px; border-radius: 10px; cursor: pointer;
+  background: rgba(10, 9, 18, .74); border: 1px solid var(--line); line-height: 0; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+#svMap canvas { image-rendering: pixelated; border-radius: 6px; }
+#svMap #svMapFg { position: absolute; left: 4px; top: 4px; }
+body.touch #svMap { top: auto; bottom: 150px; left: 12px; right: auto; transform: scale(.75); transform-origin: bottom left; }
+@media (orientation: landscape) and (max-height: 560px) { body.touch #svMap { bottom: auto; top: 150px; transform: scale(.6); transform-origin: top left; } }

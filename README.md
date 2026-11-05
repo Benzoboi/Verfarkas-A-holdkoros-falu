@@ -71,6 +71,13 @@ Mind a vadászpályákon megy, botokkal is.
   középen aranyláda is megjelenik, a vége felé besötétedik. Aki kiesik, minden holmija a földre hullik. A chatbe semmi
   sem kerül; csak a „talpon” számláló változik. A szerver dönt mindenről (sebzés, hátralökés, nyilak), könnyű
   késéskiegyenlítéssel. Telefonon: támadás-, pajzs- és táskagomb, a támadás a legközelebbi ellenfélre céloz.
+  Rajt: mindenki körben áll a kör középpontja (a nagy pályán a tábor) körül, 10 mp visszaszámlálás alatt nem mozdulhat,
+  aztán egyszerre indulnak; középen gazdagabb ládák vannak. A láda kattintásra / egy [E]-nyomásra nyílik, a földön
+  heverő holmit rálépve magától felveszi (ha elfér). Jobb felső sarokban kis térkép (M: elrejt / mutat).
+  **Ősvadon** (csak túlélőversenyre, ez az alapja): négyszer akkora pálya (96×72 csempe) — sűrű és ritkább erdő, középen a tábor
+  hat ládával, Holdtó halászkunyhóval, belőle délnek folyó három híddal, északkeleten omladozó romvár sziklákkal, délkeleten
+  vadászkunyhók, délnyugaton a rengeteg kőkörrel. 8 perces kör, 30 mp béke, a pálya méretével arányosan több láda.
+  A pályák mérete pályánként állítható (`MAPS.*.size` a `world.js`-ben).
   A tárgyak a `public/falu/items.js`-ben vannak (a szerver és a böngésző közösen használja), a kliens az `arena.js`-ben.
   Visszaállás előtte: `git checkout tulelo-elott`.
 - Tervben, ebben a sorrendben: sumo, eltűnő padló (spleef), lámpásőrzés (lopd el a másik csapat lámpását),

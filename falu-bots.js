@@ -34,6 +34,7 @@ function botName(lobby) {
 /** Szélességi keresés csempéken a céltól a botig; az út csempeközéppontok sora. */
 function findPath(W, T, from, to, maxN) {
   const w = W.MAIN_W || 48, h = W.H || 36;
+  maxN = maxN || w * h;   // (a nagy pályán hosszabb utak is kellenek)
   const sx = Math.floor(from[0] / T), sy = Math.floor(from[1] / T), gx = Math.floor(to[0] / T), gy = Math.floor(to[1] / T);
   if (sx === gx && sy === gy) return [[to[0], to[1]]];
   const prev = new Map(), key = (x, y) => y * w + x;
@@ -401,6 +402,7 @@ function tickSurvive(lobby, t, ctx, game) {
     const a = g.avatars[p.id];
     if (!a || !a.alive || !a.sv) continue;
     const B = a.bot = a.bot || { path: null, goal: null, think: 0, skill: rnd(0.55, 1), brave: Math.random() };
+    if (t < sv.goAt) continue;   // a rajtig áll
     // Az íjat felajzás után elengedi, a pajzsot egy idő után leengedi.
     if (B.looseAt && t >= B.looseAt) {
       B.looseAt = 0;

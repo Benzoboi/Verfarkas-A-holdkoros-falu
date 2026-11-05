@@ -98,7 +98,7 @@
       const hunting = (m.settings.variant || 'village') !== 'village';   // vadászpályák: vadászat és minijátékok
       for (const b of maps.children) {
         // A csak vadászatra való pályák falu módban nem látszanak; vadászatkor a saját vadászpályás térképek jelölést kapnak.
-        b.hidden = !hunting && F.huntOnly(b.dataset.key);
+        b.hidden = !F.mapOk(b.dataset.key, m.settings.variant || 'village');
         b.classList.toggle('hunt', hunting && (F.hasHunt(b.dataset.key) || F.huntOnly(b.dataset.key)));
         const md = F.MAPS[b.dataset.key];
         b.querySelector('small').textContent = hunting && md.huntDesc ? md.huntDesc : md.desc;

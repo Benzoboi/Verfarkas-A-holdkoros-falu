@@ -130,6 +130,7 @@
     cauldron: ['..e..e.e....', '...e..e..e..', '.GGGGGGGGGG.', 'GeeeeeeeeeeG', 'GGGGGGGGGGGG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', '.GkkkkkkkkG.', '..GGGGGGGG..', '..o.o..o.o..', '...ooooo....'],
     flag: ['.bwwwwwww...', '.bwrrwwrrw..', '.bwwwwwwww..', '.bwrrwwrrw..', '.bwwwwwwww..', '.b..........', '.b..........', '.b..........', '.b..........', '.b..........', 'bbb.........', '............'],
     // Túlélőverseny: fegyverek, páncél, láda, szívek
+    pine: ['.....EE.....', '....EeeE....', '...EeeeeE...', '....EeeE....', '...EeeeeE...', '..EeeeeeeE..', '...EeeeeE...', '..EeeeeeeE..', '.EeeeeeeeeE.', 'EEEEEEEEEEEE', '.....bb.....', '.....bb.....'],
     sword: ['..........gw', '.........gwg', '........gwg.', '.......gwg..', '......gwg...', '.....gwg....', '..Y.gwg.....', '...YwG......', '...bYY......', '..bb..Y.....', '.bb.........', 'bb..........'],
     helmet: ['............', '....GGGG....', '...GggggG...', '..GgwgggggG.', '..GwggggggG.', '..GggggggGG.', '..GGGGGGGGG.', '..GkkkGkkkG.', '..GgggGgggG.', '..GggGGGggG.', '...GG...GG..', '............'],
     chestplate: ['............', '.GG......GG.', '.GgG....GgG.', '.GggGGGGggG.', '.GgwggggggG.', '..GwgggggG..', '..GggggggG..', '..GggGGggG..', '..GggggggG..', '..GggggggG..', '...GGGGGG...', '............'],
@@ -162,7 +163,7 @@
     '🤷': 'shrug', '❔': 'question', '⛈': 'storm', '🌫': 'fog', '🎪': 'circus', '🎡': 'circus', '⚔': 'swords', '💪': 'muscle', '🛢': 'barrel',
     '🏴‍☠️': 'pirate', '🐸': 'frog', '🦇': 'bat', '🕶': 'glasses', '👕': 'shirt', '👖': 'pants', '👢': 'boot', '⏹': 'stop', '🌱': 'sprout',
     '🌾': 'sprout', '🌡': 'thermo', '📱': 'phone', '✨': 'sparkle', '⏻': 'power', '⛶': 'fullscreen', '🍲': 'cauldron', '⏱': 'stopwatch',
-    '🌊': 'wave', '🧙': 'witch', '🗡': 'sword', '⛑': 'helmet', '🪖': 'helmet', '👊': 'fist', '🧰': 'treasure', '🎒': 'treasure'
+    '🌊': 'wave', '🧙': 'witch', '🗡': 'sword', '⛑': 'helmet', '🪖': 'helmet', '👊': 'fist', '🧰': 'treasure', '🎒': 'treasure', '🌲': 'pine', '🌳': 'pine'
   };
 
   /* -------------------------------------------------------------- rajzolás */

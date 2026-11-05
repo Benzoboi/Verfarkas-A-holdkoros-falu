@@ -6,6 +6,7 @@ const { EventEmitter } = require('events');
 const REPO = path.join(__dirname, '..');
 // A falu mód most ki van kapcsolva, de a kódja megmaradt: a tesztek bekapcsolva nézik végig.
 process.env.FALU_VILLAGE = '1';
+process.env.FALU_SV_COUNT_SEC = '0';   // a túlélőverseny visszaszámlálása nélkül (külön teszt nézi)
 const srv = require(path.join(REPO, 'server.js'));
 const FALU = require(path.join(REPO, 'public/falu/world.js'));
 const MODE = srv.MODES.falu;
@@ -1559,6 +1560,40 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     place(V, ...plaza(0, 0)); place(X, ...plaza(12, 0));
     say(V, { t: 'atk', on: 1, a: 0 });
     ok(LS.phase === 'over' && G.result.winners.length === 1 && G.result.winners[0] === V.id, 'az utolsó talpon maradt nyert');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- túlélőverseny a nagy pályán: rajt körben */
+  {
+    const { lobby: LV, P: Vq } = setup(['Aladár', 'Bori', 'Cili', 'Dezső']);
+    say(Vq.Aladár, { t: 'opts', variant: 'survive' });
+    ok(LV.settings.map === 'vadon', 'túlélőversenyre váltva magától a nagy pálya jön');
+    say(Vq.Aladár, { t: 'opts', variant: 'bomb' });
+    ok(LV.settings.map !== 'vadon', 'más módban a nagy pálya nem választható');
+    say(Vq.Aladár, { t: 'opts', variant: 'survive', map: 'vadon' });
+    FALU.select('vadon', LV.settings.houses, true);
+    say(Vq.Aladár, { t: 'start' });
+    const sv = game(LV).sv, W = FALU.get('vadon', 8, true);
+    ok(W.MAIN_W === 96 && W.H === 72, 'a nagy pálya négyszer akkora (96×72 csempe)');
+    ok(sv.zone.cx === W.WELL[0] * T + 8 && sv.zone.cy === W.WELL[1] * T + 10, 'a kör közepe a tábor');
+    const ds = Object.values(Vq).map(x => Math.hypot(x.a.x - sv.zone.cx, x.a.y - sv.zone.cy));
+    ok(ds.every(d => Math.abs(d - 5 * T) <= T + 1), 'mindenki körben áll a tábor körül (' + ds.map(Math.round).join(', ') + ')');
+    const rich = sv.chests.filter(c => c.kind === 'rich');
+    ok(rich.length === 6 && rich.every(c => Math.hypot(c.x - sv.zone.cx, c.y - sv.zone.cy) < 5 * T), 'középen hat gazdag láda, a rajtkörön belül');
+    ok(sv.chests.length >= 20, 'a nagy pályán sok láda van szétszórva (' + sv.chests.length + ')');
+    // visszaszámlálás: addig senki sem mozdul, nem támad
+    sv.goAt = Date.now() + 5000;
+    const A = Vq.Aladár, x0 = A.a.x;
+    A.a.lastMove = Date.now() - 500;
+    say(A, { t: 'mv', x: x0 + 3, y: A.a.y, d: 2, m: 1 });
+    ok(A.a.x === x0 && A.ws.last('fix'), 'a rajt előtt nem lehet elindulni');
+    A.a.sv.hot[0] = { k: 'swordG', n: 1 }; A.a.sv.sel = 0;
+    say(A, { t: 'atk', on: 1, a: 0 });
+    ok(A.a.sv.atkReady === 0, 'a rajt előtt nem lehet támadni');
+    sv.goAt = Date.now() - 1;
+    A.a.lastMove = Date.now() - 500;
+    say(A, { t: 'mv', x: x0 + 3, y: A.a.y, d: 2, m: 1 });
+    ok(A.a.x === x0 + 3, 'a rajt után mindenki egyszerre indul');
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 

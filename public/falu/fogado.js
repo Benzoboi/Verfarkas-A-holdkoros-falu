@@ -1370,7 +1370,7 @@
     const sel = $('playMap'), cur = sel.value;
     sel.innerHTML = '<option value="">🎲 Véletlen pálya</option>';
     for (const k of F.MAP_KEYS) {
-      if (playMode === 'village' && F.huntOnly(k)) continue;
+      if (!F.mapOk(k, playMode)) continue;
       const m = F.MAPS[k];
       sel.appendChild(el('option', null, m.emoji + ' ' + esc(m.name) + (playMode !== 'village' && (F.hasHunt(k) || F.huntOnly(k)) ? ' — vadászpálya' : '')));
       sel.lastChild.value = k;

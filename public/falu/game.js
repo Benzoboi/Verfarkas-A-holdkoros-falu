@@ -2041,7 +2041,7 @@
       let vx = 0, vy = 0;
       const accused = S.trial && S.trial.pid === S.myId && S.clock && (S.clock.phase === 'trial' || S.clock.phase === 'judge');
       const kbAt = ARENA.kbPos();   // túlélőverseny: hátralökés közben a szerver visz
-      const frozen = S.dying || S.peek || S.hold || accused || (self && (self.flags & 32)) || chatFocused || UI.modalOpen() || !!kbAt;
+      const frozen = S.dying || S.peek || S.hold || accused || (self && (self.flags & 32)) || chatFocused || UI.modalOpen() || !!kbAt || ARENA.waiting();
       let analog = 1;
       if (!frozen) {
         if (me.keys.left) vx -= 1;

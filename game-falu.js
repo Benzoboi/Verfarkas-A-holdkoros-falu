@@ -171,7 +171,7 @@ function restore(lobby, delta) {
   if (g.game && g.game.pendingShot) g.game.pendingShot.until += delta;
   const sv = g.game && g.game.sv;
   if (sv) {
-    sv.start += delta; sv.graceUntil += delta; sv.zone.t0 += delta; sv.zone.t1 += delta; sv.zoneAt = 0; sv.arrows = [];
+    sv.start += delta; sv.graceUntil += delta; sv.goAt = (sv.goAt || 0) + delta; sv.zone.t0 += delta; sv.zone.t1 += delta; sv.zoneAt = 0; sv.arrows = [];
     for (const a of Object.values(g.avatars)) if (a.sv) Object.assign(a.sv, { atkReady: 0, drawAt: 0, use: null, block: false, regenAt: shift(a.sv.regenAt), lastByAt: shift(a.sv.lastByAt) });
   }
 }
@@ -734,6 +734,7 @@ function onOpts(lobby, msg) {
   if (msg.needsAll != null) s.needsAll = !!msg.needsAll;
   if (msg.nightTasks != null) s.nightTasks = !!msg.nightTasks;
   if (msg.trial != null) s.trial = !!msg.trial;
+  const prevVariant = s.variant;
   if (variants().includes(msg.variant)) s.variant = msg.variant;
   if (msg.huntSec != null) s.huntSec = num(msg.huntSec, 60, 900, s.huntSec || 240);
   if (PRESETS[msg.preset]) {
@@ -744,8 +745,11 @@ function onOpts(lobby, msg) {
   if (!s.custom) s.selected = recFor(lobby);
   if (['icon', 'inspect'].includes(msg.corpses)) s.corpses = msg.corpses;
   // A csak vadászatra való térkép falu módban nem választható (és ha a mód vált, visszaáll az alapra).
-  if (FALU.MAPS[msg.map] && (s.variant !== 'village' || !FALU.huntOnly(msg.map))) s.map = msg.map;
-  if (s.variant === 'village' && FALU.huntOnly(s.map)) s.map = FALU.DEFAULT_MAP;
+  // Ami ebben a módban nem választható (vadászpálya faluként, a nagy túlélőpálya máshol), az visszaáll;
+  // túlélőversenyre váltva magától a nagy pálya jön.
+  if (FALU.MAPS[msg.map] && FALU.mapOk(msg.map, s.variant)) s.map = msg.map;
+  else if (s.variant !== prevVariant && s.variant === 'survive' && msg.map == null) s.map = 'vadon';
+  if (!FALU.mapOk(s.map, s.variant)) s.map = FALU.DEFAULT_MAP;
   // Botok csak az arénamódokban játszanak: falu módra váltva hazamennek.
   if (s.variant === 'village' && lobby.players.some(p => p.bot)) { lobby.players = lobby.players.filter(p => !p.bot); sendRoster(lobby); }
   if (WD(lobby) !== before) {
@@ -1642,7 +1646,7 @@ function coinSpots(lobby) {
     out.push([x, y]);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
-      if (nx < 1 || ny < 1 || nx >= FALU.MAIN_W - 1 || ny >= FALU.H - 1 || seen.has(k) || W.solidTile(nx, ny)) continue;
+      if (nx < 1 || ny < 1 || nx >= W.MAIN_W - 1 || ny >= W.H - 1 || seen.has(k) || W.solidTile(nx, ny)) continue;
       seen.add(k); q.push([nx, ny]);
     }
   }
@@ -2386,8 +2390,11 @@ function tickBomb(lobby, t) {
 // A chatbe semmi sem kerül arról, ki kit győzött le — csak a „még talpon” számláló változik.
 const isSurvive = lobby => lobby.settings.variant === 'survive';
 const IT = ITEMS.ITEMS;
-const SV_GRACE_MS = (Number(process.env.FALU_SV_GRACE_SEC) || 20) * 1000;    // béke az elején: senki sem sebezhet
-const SV_ROUND_MS = (Number(process.env.FALU_SV_ROUND_SEC) || 360) * 1000;   // egy kör leghosszabb ideje
+// (a pálya maga is megadhat hosszabb békét / kört: svGrace, svRound — a nagy pályán több idő kell)
+const SV_GRACE_MS = Number(process.env.FALU_SV_GRACE_SEC) * 1000 || 0;      // béke a rajt után: senki sem sebezhet (alapból 20 mp)
+const SV_ROUND_MS = Number(process.env.FALU_SV_ROUND_SEC) * 1000 || 0;      // egy kör leghosszabb ideje (alapból 6 perc)
+const SV_COUNT_MS = (process.env.FALU_SV_COUNT_SEC != null ? Number(process.env.FALU_SV_COUNT_SEC) : 10) * 1000;   // visszaszámlálás: addig senki sem mozdul
+const SV_RING = 5 * T, SV_RING_SMALL = 3.5 * T;   // a rajtkör sugara (a tábor körül; a kis pályákon kisebb)
 const SV_ZONE_FROM = 0.2, SV_ZONE_TO = 0.75;   // a kör hányadánál kezd szűkülni, és mikorra éri el a legkisebbet
 const SV_FEAST_AT = 0.38;                       // ekkor jelenik meg az aranyláda a kör közepén
 const SV_NIGHT_AT = 0.65;                       // ekkortól éjszaka (a vége sötétben, lámpásfénynél zajlik)
@@ -2417,9 +2424,10 @@ const svAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'figh
 function startSurvive(lobby, ws) {
   const n = lobby.players.length;
   if (n < 2) { send(ws, { t: 'toast', text: 'A túlélőversenyhez legalább 2 játékos kell.' }); return; }
-  const t = now();
+  const t = now(), MAP = WD(lobby).MAP;
+  const round = SV_ROUND_MS || (MAP.svRound || 360) * 1000, grace = SV_GRACE_MS || (MAP.svGrace || 20) * 1000, go = t + SV_COUNT_MS;
   const game = lobby.g.game = Object.assign(arenaGame(), {
-    sv: { total: n, start: t, graceUntil: t + SV_GRACE_MS, chests: [], loot: [], arrows: [], seq: 0, zone: null, feast: null, said: {}, zoneAt: 0 }
+    sv: { total: n, start: go, goAt: go, round, graceUntil: go + grace, chests: [], loot: [], arrows: [], seq: 0, zone: null, feast: null, said: {}, zoneAt: 0 }
   });
   lobby.players.forEach((p, i) => {
     game.roles[p.id] = 'fighter'; game.shown[p.id] = 'fighter';
@@ -2431,38 +2439,61 @@ function startSurvive(lobby, ws) {
     a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true;
     a.sv = svFresh(); a.hist = [];
   });
-  game.sv.zone = makeZone(lobby, t);
-  placeChests(lobby);
-  const starts = shuffle(WD(lobby).STARTS.slice());
-  if (starts.length) {
-    lobby.players.forEach((p, i) => {
-      const a = lobby.g.avatars[p.id];
-      [a.x, a.y] = starts[i % starts.length]; a.area = 0; a.budget = 0; a.dir = 0;
-      sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
-    });
-  } else placeAtHomes(lobby);
+  const z = game.sv.zone = makeZone(lobby, go);
+  // Rajt: mindenki egy körön áll a tábor (a kör középpontja) körül, arccal befelé; a visszaszámlálásig nem mozdulhat.
+  const ring = ringStarts(lobby, n);
+  placeChests(lobby, ring);
+  shuffle(lobby.players.slice()).forEach((p, i) => {
+    const a = lobby.g.avatars[p.id];
+    [a.x, a.y] = ring[i]; a.area = 0; a.budget = 0;
+    a.aim = Math.atan2(z.cy - a.y, z.cx - a.x); faceTo(a, z.cx, z.cy);
+    sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
+  });
   lobby.phase = 'play';
   sendLobby(lobby);
   sendRoster(lobby);
   for (const p of lobby.players) sendRole(lobby, p.id);
   broadcast(lobby, { t: 'started' });
   sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
-  setClock(lobby, 'survive', SV_ROUND_MS, 'end');
+  setClock(lobby, 'survive', SV_COUNT_MS + round, 'end');
   sendSv(lobby); sendChests(lobby); sendLoot(lobby);
   for (const p of lobby.players) sendMe(lobby, p.id);
   broadcast(lobby, { t: 'lamp', on: true });
 }
 
-/** A kör: a pálya közepe táján (minden alkalommal kicsit máshol), az elején az egész pályát lefedi. */
+/**
+ * A kör: a tábor közepén (ha a pályának van tábora), különben a pálya közepe táján, minden alkalommal kicsit máshol.
+ * Az elején az egész pályát lefedi.
+ */
 function makeZone(lobby, t) {
-  const spots = coinSpots(lobby), MW = FALU.MAIN_W * T, MH = FALU.H * T;
+  const W = WD(lobby), round = GAME(lobby).sv.round, spots = coinSpots(lobby), MW = W.MAIN_W * T, MH = W.H * T;
   const ox = MW / 2 + (Math.random() - 0.5) * MW * 0.3, oy = MH / 2 + (Math.random() - 0.5) * MH * 0.3;
   let best = [MW / 2, MH / 2], bd = Infinity;
   for (const [x, y] of spots) { const d = Math.hypot(x * T + 8 - ox, y * T + 10 - oy); if (d < bd) { bd = d; best = [x * T + 8, y * T + 10]; } }
-  const [cx, cy] = best;
+  const [cx, cy] = W.MAP.camp ? [W.WELL[0] * T + 8, W.WELL[1] * T + 10] : best;
   const r0 = Math.hypot(Math.max(cx, MW - cx), Math.max(cy, MH - cy)) + T;
-  return { cx, cy, r0, r1: SV_ZONE_MIN, t0: t + SV_ROUND_MS * SV_ZONE_FROM, t1: t + SV_ROUND_MS * SV_ZONE_TO };
+  return { cx, cy, r0, r1: SV_ZONE_MIN, t0: t + round * SV_ZONE_FROM, t1: t + round * SV_ZONE_TO };
 }
+
+/** n rajthely egyenletesen egy körön a középpont körül (szabad, elérhető helyeken); ha nem fér ki, a pálya kezdőhelyei. */
+function ringStarts(lobby, n) {
+  const W = WD(lobby), z = GAME(lobby).sv.zone, R = W.MAP.camp ? SV_RING : SV_RING_SMALL;
+  const spots = coinSpots(lobby).map(([x, y]) => [x * T + 8, y * T + 10])
+    .filter(([x, y]) => !W.blocked(x, y) && Math.abs(Math.hypot(x - z.cx, y - z.cy) - R) <= T);
+  const out = [], a0 = Math.random() * Math.PI * 2, spare = shuffle(W.STARTS.slice());
+  for (let i = 0; i < n; i++) {
+    const want = a0 + i / n * Math.PI * 2;
+    let best = null, bs = Infinity;
+    for (const p of spots) {
+      if (out.some(o => Math.hypot(o[0] - p[0], o[1] - p[1]) < 14)) continue;
+      const sc = angDiff(Math.atan2(p[1] - z.cy, p[0] - z.cx), want) * R + Math.abs(Math.hypot(p[0] - z.cx, p[1] - z.cy) - R);
+      if (sc < bs) { bs = sc; best = p; }
+    }
+    out.push(best || spare[i % Math.max(1, spare.length)] || [z.cx, z.cy]);
+  }
+  return out;
+}
+const svWaiting = (lobby, t) => { const g = GAME(lobby); return !!(g && g.sv && t < g.sv.goAt); };
 function zoneR(z, t) {
   if (t <= z.t0) return z.r0;
   if (t >= z.t1) return z.r1;
@@ -2474,15 +2505,21 @@ function svWhere(lobby, a) {
   return [a.x, a.y];
 }
 
-/** Ládák szétszórva a pályán (egymástól és a kezdőhelyektől távol), középen három gazdagabb. */
-function placeChests(lobby) {
-  const sv = GAME(lobby).sv, z = sv.zone, starts = WD(lobby).STARTS || [];
+/**
+ * Ládák: középen (a rajtkörön belül) gazdagabbak — a táboros pályán hat, máshol három —, a többi szétszórva a pályán,
+ * egymástól és a rajthelyektől távol. A nagy pályán arányosan több.
+ */
+function placeChests(lobby, starts) {
+  const sv = GAME(lobby).sv, z = sv.zone, W = WD(lobby);
   const spots = shuffle(coinSpots(lobby).map(([x, y]) => [x * T + 8, y * T + 10]));
-  const want = Math.max(8, Math.min(22, 5 + lobby.players.length * 2));
+  const area = W.MAIN_W * W.H / (48 * 36);
+  const want = Math.round(Math.max(8, Math.min(22, 5 + lobby.players.length * 2)) * (area > 1 ? 0.55 + 0.45 * area : 1));
+  const rich = W.MAP.camp ? 6 : 3, inner = (W.MAP.camp ? SV_RING : SV_RING_SMALL) - 1.5 * T;
   const far = (x, y, d) => sv.chests.every(c => Math.hypot(c.x - x, c.y - y) >= d);
   for (const [x, y] of spots) {
-    if (sv.chests.length >= 3) break;
-    if (Math.hypot(x - z.cx, y - z.cy) <= 3 * T && Math.hypot(x - z.cx, y - z.cy) >= T && far(x, y, 1.6 * T)) sv.chests.push(newChest(sv, x, y, 'rich'));
+    if (sv.chests.length >= rich) break;
+    const d = Math.hypot(x - z.cx, y - z.cy);
+    if (d <= Math.max(1.5 * T, inner) && d >= 0.8 * T && far(x, y, 1.2 * T)) sv.chests.push(newChest(sv, x, y, 'rich'));
   }
   for (const [x, y] of spots) {
     if (sv.chests.length >= want) break;
@@ -2497,7 +2534,7 @@ function sendSv(lobby, ws) {
   const sv = GAME(lobby) && GAME(lobby).sv;
   if (!sv) return;
   const z = sv.zone;
-  const msg = { t: 'sv', alive: svAlive(lobby).length, total: sv.total, grace: sv.graceUntil,
+  const msg = { t: 'sv', alive: svAlive(lobby).length, total: sv.total, grace: sv.graceUntil, go: sv.goAt,
     zone: [Math.round(z.cx), Math.round(z.cy), Math.round(z.r0), z.r1, z.t0, z.t1], feast: sv.feast, now: now() };
   if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
@@ -2576,7 +2613,7 @@ function dropItem(lobby, x, y, area, item, spread) {
 
 function svActions(lobby, a) {
   const sv = GAME(lobby).sv, s = a.sv;
-  if (!s) return { E: null, R: null };
+  if (!s || now() < sv.goAt) return { E: null, R: null };
   let chest = null, cd = SV_CHEST_REACH;
   for (const c of sv.chests) {
     if (c.open || c.area !== a.area) continue;
@@ -2665,6 +2702,7 @@ function svMessage(lobby, a, msg) {
   if (lobby.phase !== 'play' || !game || !game.sv || game.result || !s || !a.alive) return;
   const t = now();
   if (msg.a != null && Number.isFinite(Number(msg.a))) { a.aim = Number(msg.a); faceTo(a, a.x + Math.cos(a.aim), a.y + Math.sin(a.aim)); }
+  if (t < sv.goAt && msg.t !== 'sel' && msg.t !== 'swap') return;   // a rajt előtt csak választani lehet a táskából
   switch (msg.t) {
     case 'atk': return svAttack(lobby, a, !!msg.on, t);
     case 'blk': {
@@ -2931,7 +2969,7 @@ function tickSurvive(lobby, t) {
   const say = (key, text) => { if (sv.said[key]) return; sv.said[key] = true; broadcast(lobby, { t: 'flash', text }); };
   if (t >= sv.graceUntil) say('grace', 'Vége a békének — harcra fel!');
   if (t >= sv.zone.t0) say('zone', 'Szűkülni kezd a kör! Aki kívül reked, sebződik.');
-  if (!sv.said.feast && t >= sv.start + SV_ROUND_MS * SV_FEAST_AT) {
+  if (!sv.said.feast && t >= sv.start + sv.round * SV_FEAST_AT) {
     const z = sv.zone, spots = coinSpots(lobby).map(([x, y]) => [x * T + 8, y * T + 10])
       .filter(([x, y]) => sv.chests.every(c => Math.hypot(c.x - x, c.y - y) >= T))
       .sort((p, q) => Math.hypot(p[0] - z.cx, p[1] - z.cy) - Math.hypot(q[0] - z.cx, q[1] - z.cy));
@@ -3091,7 +3129,7 @@ function speedOf(lobby, a) {
 function frozen(lobby, a, t) {
   if (GAME(lobby) && !a.alive) return false;   // szellemként semmi sem tart vissza
   const tr = GAME(lobby) && GAME(lobby).trial;
-  return a.dyingUntil > 0 || a.stunUntil > t || a.peek || a.sleeping || !!(tr && tr.pid === a.pid) || seekerCounting(lobby, a);
+  return a.dyingUntil > 0 || a.stunUntil > t || a.peek || a.sleeping || !!(tr && tr.pid === a.pid) || seekerCounting(lobby, a) || svWaiting(lobby, t);
 }
 
 function onMove(lobby, a, ws, msg) {

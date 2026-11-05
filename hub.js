@@ -101,9 +101,10 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
     lobbies.set(lobby.code, lobby);
     lobby.settings.variant = modes().includes(mode) ? mode : 'hunt';
     const arena = lobby.settings.variant !== 'village';   // vadászat és minijátékok: vadászpályák, botok
-    const ok = k => FALU.MAPS[k] && (arena || !FALU.huntOnly(k));
-    const maps = FALU.MAP_KEYS.filter(ok);
-    lobby.settings.map = ok(map) ? map : maps[Math.floor(Math.random() * maps.length)];
+    const ok = k => FALU.mapOk(k, lobby.settings.variant);
+    // (a túlélőversenyhez alapból a nagy pálya; a többi módhoz egy véletlen, ami ott választható)
+    const maps = FALU.MAP_KEYS.filter(k => ok(k) && !FALU.MAPS[k].surviveOnly);
+    lobby.settings.map = ok(map) ? map : lobby.settings.variant === 'survive' ? 'vadon' : maps[Math.floor(Math.random() * maps.length)];
     for (const uid of uids) {
       const u = users.get(uid);
       // Aki nincs itt (épp egy másik játékban van), azt nem rakjuk be — csak foglalná a helyet.
@@ -156,7 +157,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
         if (m.open != null) p.open = !!m.open;
         if (modes().includes(m.mode)) p.mode = m.mode;
         if (m.map === null || FALU.MAPS[m.map]) p.map = m.map;
-        if (p.mode === 'village' && p.map && FALU.huntOnly(p.map)) p.map = null;   // a csak-vadászpálya falu módban nem jó
+        if (p.map && !FALU.mapOk(p.map, p.mode)) p.map = null;   // ami ebben a módban nem választható (pl. a nagy túlélőpálya máshol)
         unqueue(p);
         sendParty(p); sendPartiesList();
         return;
