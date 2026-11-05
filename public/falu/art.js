@@ -2834,8 +2834,30 @@
    * Az ötödik sorban az emote-karállások: az i. kocka a (i * 16, 80) pontban (a játékban a 12 + i. képkocka).
    * A 3. és 4. oszlopban a járás köztes kockái (a játékban a 40 + irány * 2 + 0/1. képkocka).
    */
+  // A kész lapok és kockák gyorsítótára (a bolt és a fogadó sokszor kéri ugyanazt a kinézetet).
+  const sheetCache = new Map(), frameCache = new Map();
+  const remember = (map, key, make) => {
+    let v = map.get(key);
+    if (v) { map.delete(key); map.set(key, v); return v; }   // legutóbb használt a végére
+    v = make();
+    map.set(key, v);
+    if (map.size > 120) map.delete(map.keys().next().value);
+    return v;
+  };
   function characterSheet(look) {
-    return sheet((c, dir, f) => drawHuman(c, look, dir, f), ARM_POSES.length, (c, i) => drawHuman(c, look, 0, 0, i), 5);
+    return remember(sheetCache, JSON.stringify(look || {}), () =>
+      sheet((c, dir, f) => drawHuman(c, look, dir, f), ARM_POSES.length, (c, i) => drawHuman(c, look, 0, 0, i), 5));
+  }
+  /** Egyetlen kocka (16×20) — a bolt kártyáihoz, a portrékhoz: nem kell hozzá a teljes, 30 kockás lap. */
+  function characterFrame(look, dir, f) {
+    return remember(frameCache, JSON.stringify(look || {}) + '/' + (dir | 0) + '/' + (f | 0), () => {
+      const c = document.createElement('canvas');
+      c.width = CH_W; c.height = CH_H;
+      const g = c.getContext('2d');
+      drawHuman(g, look, dir | 0, f | 0);
+      finishFrame(g);
+      return c;
+    });
   }
   function wolfSheet(fur) { return sheet((c, dir, f) => drawWolf(c, dir, f, fur)); }
 
@@ -3187,7 +3209,7 @@
   root.FALU_ART = {
     flameSheet,
     wallDecor, moonbeamTexture, roofTexture, wheelTextures,
-    ARM_N: ARM_POSES.length, walkFrame, addWalkFrames, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
+    ARM_N: ARM_POSES.length, walkFrame, addWalkFrames, characterFrame, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
     TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

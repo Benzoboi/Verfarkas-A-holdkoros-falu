@@ -334,7 +334,7 @@
     const g = canvas.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, canvas.width, canvas.height);
-    g.drawImage(ART.characterSheet(look), 0, 0, ART.CH_W, ART.CH_H, 0, 0, canvas.width, canvas.height);
+    g.drawImage(ART.characterFrame(look, 0, 0), 0, 0, ART.CH_W, ART.CH_H, 0, 0, canvas.width, canvas.height);
   }
 
   /* ------------------------------------------------------------ Phaser */
@@ -763,7 +763,7 @@
     } else if (PETS.includes(shopSlot)) {
       if (L.pet) g.drawImage(petOf(L.pet, L.pv, L.pacc), 0, prevDir * ART.PET_H, ART.PET_W, ART.PET_H, 32, 30, ART.PET_W * 8, ART.PET_H * 8);
     } else {
-      g.drawImage(ART.characterSheet(L), 0, prevDir * ART.CH_H, ART.CH_W, ART.CH_H, 20, 20, ART.CH_W * 7, ART.CH_H * 7);
+      g.drawImage(ART.characterFrame(L, prevDir, 0), 0, 0, ART.CH_W, ART.CH_H, 20, 20, ART.CH_W * 7, ART.CH_H * 7);
       if (L.pet) g.drawImage(petOf(L.pet, L.pv, L.pacc), 0, 0, ART.PET_W, ART.PET_H, 112, 132, ART.PET_W * 4, ART.PET_H * 4);
     }
     renderPetInfo();
@@ -882,7 +882,7 @@
     else if (it.slot === 'pacc') g.drawImage(petOf(L.pet || 1, L.pet ? L.pv : 0, it.v), 0, 0, ART.PET_W, ART.PET_H, 2, 3, ART.PET_W, ART.PET_H);
     else if (it.slot === 'fur') g.drawImage(wolfOf(it.v), 0, 0, 16, 20, 0, 0, 16, 20);
     else if (FX_IC[it.slot]) { const ic = ICONS.canvas(FX_IC[it.slot][it.v]); if (ic) g.drawImage(ic, 1, 3); }
-    else g.drawImage(ART.characterSheet(Object.assign({}, L, { [it.slot]: it.v, pet: 0 })), 0, 0, 16, 20, 0, 0, 16, 20);
+    else g.drawImage(ART.characterFrame(Object.assign({}, L, { [it.slot]: it.v, pet: 0 }), 0, 0), 0, 0, 16, 20, 0, 0, 16, 20);
     return c;
   }
 
