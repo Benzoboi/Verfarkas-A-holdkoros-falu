@@ -1677,6 +1677,92 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ----------------------------------------------- sumo */
+  {
+    const { lobby: LU, P: U } = setup(['Ede', 'Feri', 'Gabi']);
+    say(U.Ede, { t: 'opts', variant: 'sumo' });
+    ok(LU.settings.map === 'kuzdoter', 'sumóra váltva a küzdőtér jön');
+    FALU.select('kuzdoter', LU.settings.houses, true);
+    say(U.Ede, { t: 'start' });
+    const G = game(LU), su = G.sumo;
+    ok(LU.phase === 'play' && su && LU.g.clock.phase === 'sumo' && Object.values(G.roles).every(r => r === 'wrestler'), 'a sumo elindult, mindenki birkózó');
+    const E = U.Ede, Fq = U.Feri, Gq = U.Gabi;
+    const at = (pl, dx, dy) => place(pl, su.cx + dx, su.cy + dy);
+    at(E, 0, 0); at(Fq, 14, 0); at(Gq, -60, 0); Fq.a.aim = Math.PI;
+    let x0 = Fq.a.x;
+    say(E, { t: 'atk', on: 1, a: 0 }); say(E, { t: 'atk', on: 0, a: 0 });
+    ok(Fq.a.x > x0 + 8 && Fq.a.su.tired === 7 && Fq.ws.last('kb'), 'a lökés hátralökte, és nőtt a fáradtsága');
+    // nyomva tartva erősebb, és a fáradt messzebbre repül
+    at(Fq, 14, 0); x0 = Fq.a.x; E.a.su.atkReady = 0;
+    say(E, { t: 'atk', on: 1, a: 0 }); E.a.su.chargeAt = Date.now() - 900; say(E, { t: 'atk', on: 0, a: 0 });
+    ok(Fq.a.x - x0 > 25 && Fq.a.su.tired === 23, 'a feltöltött lökés messzire repítette (' + Math.round(Fq.a.x - x0) + ' px)');
+    // nekirontás
+    at(Gq, 30, 20); at(E, 0, 20); Gq.a.su.tired = 0;
+    say(E, { t: 'dash', a: 0 });
+    ok(Gq.a.su.tired === 12 && E.a.x > su.cx + 10, 'a nekirontás nagyot lökött');
+    // aki kikerül a körből, kiesik (és aki kilökte, pontot kap)
+    for (const x of Object.values(U)) x.ws.clear();
+    at(Fq, 140, 0);
+    await sleep(120);
+    ok(!Fq.a.alive && /kilökött/.test(Fq.ws.last('ko').text) && G.kills && G.kills[E.id] === 1, 'aki kikerült a körből, kiesett; aki kilökte, pontot kapott');
+    ok(!Object.values(U).some(x => x.ws.all('say').length || x.ws.all('toast').some(m => /kiesett|kilök/i.test(m.text))), 'a kiesésről nincs chatüzenet');
+    // a kör szűkül
+    at(Gq, 70, 0); su.start = Date.now() - 200000;
+    await sleep(120);
+    ok(LU.phase === 'over' && G.result.winners[0] === E.id, 'a kör összeszűkült: aki kint maradt, kiesett, az utolsó nyert');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- spleef */
+  {
+    const { lobby: LP, P: Q } = setup(['Hedi', 'Ivó', 'Jani']);
+    say(Q.Hedi, { t: 'opts', variant: 'spleef' });
+    ok(LP.settings.map === 'tutajto', 'spleefre váltva a tutajos tó jön');
+    FALU.select('tutajto', LP.settings.houses, true);
+    say(Q.Hedi, { t: 'start' });
+    const G = game(LP), sp = G.sp, Wl = LP.g.world, Wc = FALU.get('tutajto', LP.settings.houses, true);
+    ok(LP.phase === 'play' && sp && Wl && Wl !== Wc && !Object.keys(LP.g).includes('world'), 'a spleef elindult, saját (mentésbe nem kerülő) pályával');
+    const H = Q.Hedi, Iq = Q.Ivó, J = Q.Jani;
+    const cx = Wl.WELL[0], cy = Wl.WELL[1];
+    place(H, cx * T + 8, cy * T + 10); place(Iq, (cx + 2) * T + 8, cy * T + 10); place(J, (cx - 6) * T + 8, (cy + 3) * T + 10);
+    say(H, { t: 'atk', on: 1, tx: cx + 2, ty: cy });
+    ok(sp.cracks.some(c => c.x === cx + 2 && c.y === cy), 'a közeli deszka megrepedt');
+    say(H, { t: 'atk', on: 1, tx: cx + 9, ty: cy });
+    ok(!sp.cracks.some(c => c.x === cx + 9), 'messzi deszkát nem lehet kézzel kitörni');
+    for (const x of Object.values(Q)) x.ws.clear();
+    sp.cracks.forEach(c => { c.until = Date.now(); });
+    await sleep(120);
+    ok(Wl.tileAt(cx + 2, cy) === '~' && Wc.tileAt(cx + 2, cy) === '#', 'a deszka letört (csak ebben a szobában)');
+    ok(!Iq.a.alive && /kitörte/.test(Iq.ws.last('ko').text) && G.kills[H.id] === 1, 'aki rajta állt, a vízbe esett; aki kitörte, pontot kapott');
+    ok(Wl.tileAt(Math.floor(Iq.a.x / T), Math.floor(Iq.a.y / T)) !== '#' && !Wl.blocked(Iq.a.x, Iq.a.y), 'a szellem a partra került');
+    ok(Wl.blocked((cx + 2) * T + 8, cy * T + 10), 'a lyukba nem lehet belesétálni');
+    // kő: messzebbre is
+    H.a.spl.stoneReady = 0;
+    say(H, { t: 'dash', tx: cx - 6, ty: cy + 3 });
+    ok(sp.stones.length === 1, 'kő repül a távoli deszkára');
+    sp.stones[0].at = Date.now(); await sleep(80);
+    sp.cracks.forEach(c => { c.until = Date.now(); }); await sleep(120);
+    ok(!J.a.alive && LP.phase === 'over' && G.result.winners[0] === H.id, 'a kő alóla is kitörte a deszkát; az utolsó nyert');
+    say(H, { t: 'toLobby' });
+    ok(!LP.g.world && FALU.get('tutajto', LP.settings.houses, true).tileAt(cx + 2, cy) === '#', 'a következő körre a tutaj ép');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- sumo és spleef botokkal */
+  for (const variant of ['sumo', 'spleef']) {
+    const { lobby: LB, P: Bq } = setup(['Kata']);
+    say(Bq.Kata, { t: 'opts', variant });
+    for (let i = 0; i < 3; i++) say(Bq.Kata, { t: 'bot' });
+    say(Bq.Kata, { t: 'start' });
+    const G = game(LB);
+    place(Bq.Kata, LB.g.avatars[Bq.Kata.id].x, LB.g.avatars[Bq.Kata.id].y);
+    await sleep(5000);
+    const bots = LB.players.filter(p => p.bot).map(p => LB.g.avatars[p.id]);
+    const acted = variant === 'sumo' ? bots.some(b => !b.alive || (b.su && b.su.tired > 0)) : G.sp.broken.length + G.sp.cracks.length > 0;
+    ok(acted, variant + ': a botok játszanak (' + (variant === 'sumo' ? bots.map(b => b.alive ? b.su.tired + '%' : 'ki').join(', ') : G.sp.broken.length + ' letört deszka') + ')');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   MODE.setVillage(true);
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');

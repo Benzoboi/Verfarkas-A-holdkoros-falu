@@ -144,6 +144,21 @@
            'Jobb egérgomb vagy [Q]: pajzs fel — elölről mindent felfog, de lassabb vagy. 1–6 / görgő: mit tartasz a kezedben, [Tab]: táska, [G]: eldobod. ' +
            'Az elején 20 mp béke van. Később szűkül a kör — aki kívül marad, sebződik. Középen aranyláda is megjelenik. Az nyer, aki utolsóként marad talpon.'
     },
+    // Sumo és spleef (minijátékok)
+    wrestler: {
+      name: 'Birkózó', emoji: '👊', team: 'sumo', teamText: 'Mindenki mindenki ellen', color: '#e3bd6e', hunt: true,
+      short: 'Lökd ki a többieket a körből!',
+      how: 'Kattints: meglököd, aki előtted áll (nyomva tartva erősebben). Jobb gomb vagy [Q]: nekirontasz — akibe beleütközöl, nagyot repül. ' +
+           'Minden kapott lökéstől fáradtabb leszel (a százalék a fejed fölött), és annál messzebbre repülsz. Aki kikerül a körből, kiesik — fél perc múlva szűkülni kezd a kör. ' +
+           'Az nyer, aki utolsóként bent marad.'
+    },
+    spleefer: {
+      name: 'Tutajos', emoji: '🌊', team: 'spleef', teamText: 'Mindenki mindenki ellen', color: '#8ad0f6', hunt: true,
+      short: 'Törd ki a deszkát a többiek alól!',
+      how: 'Kattints egy deszkára a közeledben: megreped, és fél másodperc múlva letörik. Jobb gomb vagy [Q]: követ dobsz egy távolabbi deszkára. ' +
+           'Akinek a lába alól eltűnik a deszka, a vízbe esik, és kiesik — figyeld a repedéseket, és lépj odébb! Egy idő után a tutaj magától is korhadni kezd. ' +
+           'Az nyer, aki utolsóként a tutajon marad.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',

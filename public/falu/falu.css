@@ -37,7 +37,6 @@ button {
   padding: .55em 1em;
   cursor: pointer;
 }
-button:hover { background: rgba(216, 178, 107, .22); }
 button.primary { background: var(--gold); color: #1a1630; border-color: var(--gold); font-weight: 700; }
 button.primary:hover { filter: brightness(1.08); }
 button.ghost { border-color: var(--line); background: transparent; color: var(--muted); }
@@ -844,12 +843,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sv-slot.pick { box-shadow: 0 0 0 2px #9fd18a; border-color: #9fd18a; }
 .sv-slot[data-i="off"].sel { box-shadow: 0 0 0 2px #8ad0f6, 0 0 14px rgba(138, 208, 246, .5); border-color: #8ad0f6; }
 #svLabel { font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-size: .88rem; transition: opacity .3s; white-space: nowrap; }
-#svTop { position: absolute; top: 56px; left: 12px; background: rgba(10, 9, 18, .74); border: 1px solid var(--line); border-radius: 12px;
+#svTop, #rgTop { position: absolute; top: 56px; left: 12px; background: rgba(10, 9, 18, .74); border: 1px solid var(--line); border-radius: 12px;
   padding: 6px 12px; font-weight: 700; pointer-events: none; max-width: 300px; }
-#svTop .hh-total { color: var(--muted); font-weight: 400; font-size: .8rem; }
-#svTop .sv-phase { font-size: .82rem; font-weight: 400; color: var(--muted); margin-top: 2px; }
-#svTop .sv-peace { color: #9fe59a; }
-#svTop .sv-warn { color: #ff8a7a; }
+#svTop .hh-total, #rgTop .hh-total { color: var(--muted); font-weight: 400; font-size: .8rem; }
+#svTop .sv-phase, #rgTop .sv-phase { font-size: .82rem; font-weight: 400; color: var(--muted); margin-top: 2px; }
+#svTop .sv-peace, #rgTop .sv-peace { color: #9fe59a; }
+#svTop .sv-warn, #rgTop .sv-warn { color: #ff8a7a; }
 #svTop .sv-feast { color: #ffd84a; font-size: .85rem; margin-top: 2px; }
 #svTop .sv-outmsg { color: #fff; background: rgba(160, 24, 30, .75); border-radius: 8px; padding: 2px 8px; margin-top: 4px; font-size: .85rem; animation: bombPulse .5s ease-in-out infinite alternate; }
 #svEdge { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0;
@@ -911,10 +910,10 @@ body.touch #svInv { bottom: 100px; }
 }
 
 /* rajt: visszaszámlálás; kis térkép */
-#svCount { position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none;
+#svCount, .sv-count { position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none;
   font-family: var(--font-display); font-weight: 800; font-size: 5.5rem; color: #fff2b0; text-shadow: 0 4px 0 #3a2410, 0 0 24px rgba(243, 211, 107, .6); }
-#svCount.go { color: #9fe59a; text-shadow: 0 4px 0 #1a3a14, 0 0 28px rgba(159, 229, 154, .7); }
-#svCount.pop { animation: svCountPop .9s ease-out forwards; }
+#svCount.go, .sv-count.go { color: #9fe59a; text-shadow: 0 4px 0 #1a3a14, 0 0 28px rgba(159, 229, 154, .7); }
+#svCount.pop, .sv-count.pop { animation: svCountPop .9s ease-out forwards; }
 @keyframes svCountPop { 0% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } 15% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-50%, -50%) scale(.9); opacity: 0; } }
 #svMap { position: absolute; top: 56px; right: 12px; z-index: 3; padding: 4px; border-radius: 10px; cursor: pointer;
   background: rgba(10, 9, 18, .74); border: 1px solid var(--line); line-height: 0; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
@@ -936,3 +935,117 @@ body.touch #svMap { top: auto; bottom: 150px; left: 12px; right: auto; transform
 .sv-buff { font-size: .75rem; font-weight: 800; padding: 1px 8px; border-radius: 99px; color: #fff; text-shadow: 0 1px 1px #000; border: 1px solid rgba(255, 255, 255, .25); }
 .sv-buff.spd { background: rgba(60, 150, 220, .75); } .sv-buff.str { background: rgba(200, 50, 40, .75); }
 .sv-buff.regen { background: rgba(60, 160, 70, .75); } .sv-buff.poison { background: rgba(40, 120, 40, .85); animation: bombPulse .6s ease-in-out infinite alternate; }
+
+/* sumo, spleef: lent a két képesség, sumóban a fáradtság */
+#rgHud { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; background: rgba(10, 9, 18, .78); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.rg-slot { cursor: default; }
+.rg-slot.cool img.ic { opacity: .45; }
+.rg-tired { font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; line-height: 1; text-align: center; min-width: 64px; text-shadow: 0 2px 0 #000; }
+.rg-tired small { display: block; font-family: var(--font-body); font-size: .62rem; font-weight: 700; color: var(--muted); letter-spacing: .05em; }
+body.rg #hints { bottom: 90px; }
+body.rg #huntHud, body.rg #huntInv { display: none !important; }
+body.touch.rg .tbtns { grid-template-areas: "g q" "r e"; }
+body.touch #rgTop { top: 100px; font-size: .85rem; padding: 4px 10px; }
+@media (orientation: landscape) and (max-height: 560px) { body.touch #rgTop { top: 48px; } }
+#lobbyPanel:not(.sumo) .sumo-text, #lobbyPanel:not(.spleef) .spleef-text, #lobbyPanel.sumo .hunt-text, #lobbyPanel.spleef .hunt-text,
+#lobbyPanel.sumo .opts-hunt, #lobbyPanel.spleef .opts-hunt { display: none; }
+
+/* =====================================================================================================
+   Egységes kinézet (a játékban és a fogadóban is): közös színek, sarkok, árnyékok és mozgás.
+   Minden panel, ablak, sáv ugyanabból épül; a gombok egyformán reagálnak (rámutatás: kicsit kiemelkedik,
+   lenyomás: benyomódik, fókusz: arany keret). Ez a blokk a régebbi, szétszórt szabályok fölé kerül.
+   ===================================================================================================== */
+:root {
+  --ui-bg: linear-gradient(180deg, rgba(34, 28, 58, .96), rgba(20, 16, 38, .97));
+  --ui-bg-soft: rgba(14, 12, 26, .8);
+  --ui-border: rgba(216, 178, 107, .42);
+  --ui-border-soft: rgba(158, 140, 235, .22);
+  --ui-radius: 14px;
+  --ui-radius-sm: 10px;
+  --ui-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 0 0 1px rgba(0, 0, 0, .5), 0 18px 44px rgba(0, 0, 0, .55);
+  --ui-shadow-soft: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 8px 22px rgba(0, 0, 0, .45);
+  --ui-ease: cubic-bezier(.2, .8, .2, 1);
+  --ui-fast: .14s;
+  --ui-med: .24s;
+}
+
+/* panelek, ablakok */
+.panel, .side, .modal-box, body .fp, #svInv, #gearShop, #emoteMenu {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+}
+body .fp header, .side header, #svInv header { border-bottom: 1px solid rgba(216, 178, 107, .18); padding-bottom: 6px; margin-bottom: 10px; }
+body .fp h2, .side h2, .modal-box h2, .panel h1 { letter-spacing: .04em; text-shadow: 0 2px 0 rgba(0, 0, 0, .45); }
+.modal { backdrop-filter: blur(2px); animation: uiFade var(--ui-med) var(--ui-ease); }
+
+/* lebegő sávok és kis dobozok (HUD) */
+#huntHud, #svTop, #rgTop, .hint, #needs, .role-chip, .journal-btn, #svMap, .bar {
+  background: var(--ui-bg-soft);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow-soft);
+  backdrop-filter: blur(3px);
+}
+#svHot, #rgHud, #huntInv, #invBar {
+  background: var(--ui-bg-soft);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-soft);
+  backdrop-filter: blur(3px);
+}
+.hint { transition: opacity var(--ui-fast), border-color var(--ui-fast); }
+.hint:not([hidden]) { animation: uiIn var(--ui-med) var(--ui-ease); }
+
+/* gombok */
+button {
+  min-height: 30px;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border);
+  background: linear-gradient(180deg, rgba(216, 178, 107, .2), rgba(216, 178, 107, .08));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .07) inset, 0 2px 6px rgba(0, 0, 0, .25);
+  transition: background var(--ui-fast), border-color var(--ui-fast), color var(--ui-fast), box-shadow var(--ui-fast),
+              filter var(--ui-fast), translate var(--ui-fast) var(--ui-ease), scale .08s;
+}
+:where(button:not(:disabled)):hover { background: linear-gradient(180deg, rgba(216, 178, 107, .3), rgba(216, 178, 107, .14)); translate: 0 -1px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 6px 14px rgba(0, 0, 0, .35); }
+:where(button:not(:disabled)):active { translate: 0 0; scale: .97; box-shadow: 0 1px 3px rgba(0, 0, 0, .4) inset; }
+/* (a saját kinézetű gombok — táskahely, érintőgomb, választókártya — megtartják a sajátjukat) */
+.inv-slot:hover, .tb:hover { translate: none; }
+button.primary { background: linear-gradient(180deg, #ecc983, #c89a4e); color: #1a1630; border-color: #f0d48e; text-shadow: 0 1px 0 rgba(255, 255, 255, .35); }
+button.primary:not(:disabled):hover { background: linear-gradient(180deg, #f5d898, #d4a85c); box-shadow: 0 0 0 3px rgba(216, 178, 107, .22), 0 8px 18px rgba(0, 0, 0, .4); }
+button.ghost { background: transparent; border-color: var(--ui-border-soft); color: var(--muted); box-shadow: none; }
+button.ghost:not(:disabled):hover { background: rgba(255, 255, 255, .06); color: var(--text); border-color: var(--ui-border); }
+button.danger { background: linear-gradient(180deg, #b0302a, #7a1a14); color: #fff; border-color: #e0524b; }
+button.mini, .mini { min-height: 26px; padding: .2em .65em; font-size: .85rem; border-radius: 8px; }
+button:disabled { opacity: .45; cursor: default; filter: saturate(.5); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* bezáró gomb: kerek, mindenhol ugyanolyan */
+button.x, .fp .x { min-height: 0; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; line-height: 1; font-size: .95rem; }
+/* érintőgombok és táskahelyek: ugyanaz a nyelv */
+.tb { box-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 1px 0 rgba(255, 255, 255, .08) inset; transition: background var(--ui-fast), scale .08s, border-color var(--ui-fast); }
+.inv-slot { transition: transform var(--ui-fast) var(--ui-ease), border-color var(--ui-fast), box-shadow var(--ui-fast), background var(--ui-fast); }
+.inv-slot:hover { box-shadow: 0 6px 14px rgba(0, 0, 0, .35); }
+
+/* beviteli mezők, választók */
+input, select, textarea { border-radius: var(--ui-radius-sm); transition: border-color var(--ui-fast), box-shadow var(--ui-fast); }
+select { background: rgba(0, 0, 0, .35); color: var(--text); border: 1px solid var(--ui-border-soft); padding: .45em .6em; font: inherit; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(216, 178, 107, .2); }
+
+/* görgetősáv a panelekben */
+.side, body .fp, .modal-box, #svInv { scrollbar-width: thin; scrollbar-color: rgba(216, 178, 107, .45) transparent; }
+.side::-webkit-scrollbar, .fp::-webkit-scrollbar, .modal-box::-webkit-scrollbar { width: 8px; }
+.side::-webkit-scrollbar-thumb, .fp::-webkit-scrollbar-thumb, .modal-box::-webkit-scrollbar-thumb { background: rgba(216, 178, 107, .4); border-radius: 8px; }
+
+/* mozgás: puhább beúszás mindenhol, és az oldal is finoman jelenik meg */
+@keyframes uiFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes uiPop { from { opacity: 0; scale: .95; translate: 0 6px; } to { opacity: 1; scale: 1; translate: 0 0; } }
+@keyframes uiIn { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+.side:not([hidden]), #lobbyPanel:not([hidden]) { animation: uiIn var(--ui-med) var(--ui-ease); }
+.modal-box:not([hidden]), body .fp:not([hidden]), #roleCard:not([hidden]), #gearShop:not([hidden]), #emoteMenu:not([hidden]), #svInv:not([hidden]) { animation: uiPop var(--ui-med) var(--ui-ease); }
+#svTop:not([hidden]), #rgTop:not([hidden]), #huntHud:not([hidden]), #svHud:not([hidden]), #rgHud:not([hidden]), #svMap:not([hidden]) { animation: uiFade .4s var(--ui-ease); }
+#toast { transition: opacity .35s var(--ui-ease), translate .35s var(--ui-ease); }
+#toast.fade { translate: 0 -6px; }
+body { animation: uiFade .35s ease-out; }

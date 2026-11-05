@@ -172,6 +172,8 @@
       $('lobbyPanel').classList.toggle('hide', st.variant === 'hide');
       $('lobbyPanel').classList.toggle('bomb', st.variant === 'bomb');
       $('lobbyPanel').classList.toggle('survive', st.variant === 'survive');
+      $('lobbyPanel').classList.toggle('sumo', st.variant === 'sumo');
+      $('lobbyPanel').classList.toggle('spleef', st.variant === 'spleef');
       document.body.classList.toggle('hunt-mode', hunt);   // vadászatkor nincs végrendelet, más a billentyű-súgó
       // Csak a szerver által engedett játékmódok látszanak (most csak a Vadászat — akkor a választó el is tűnik).
       const variants = m.variants || ['village', 'hunt'];
@@ -677,6 +679,8 @@
       if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
       if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
       if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
+      if (c.phase === 'sumo') return '👊 Sumo · ' + mmss + ' van hátra';
+      if (c.phase === 'spleef') return '🌊 Spleef · ' + mmss + ' van hátra';
       if (c.phase === 'survive') return '⚔️ Túlélőverseny · ' + mmss + ' van hátra';
       if (c.phase === 'bomb') return '💥 Bombás fogócska' + (S.bomb ? ' · ' + S.bomb.alive + '/' + S.bomb.total + ' játékos maradt' : '');
       if (c.phase === 'hide' || c.phase === 'seek') {

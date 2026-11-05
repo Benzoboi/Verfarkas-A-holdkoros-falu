@@ -88,8 +88,17 @@ Mind a vadászpályákon megy, botokkal is.
   (visszaszúr) pajzs és a legendás Napkorong; alma, kenyér, sült hús, gyógyfőzet, fürgeség itala, erőital, aranyalma (utána gyógyít).
   A tárgyak a `public/falu/items.js`-ben vannak (a szerver és a böngésző közösen használja), a kliens az `arena.js`-ben.
   Visszaállás előtte: `git checkout tulelo-elott`.
-- Tervben, ebben a sorrendben: sumo, eltűnő padló (spleef), lámpásőrzés (lopd el a másik csapat lámpását),
-  őrtüzek.
+- **Sumo** (kész): a Holdfényes küzdőtéren (csak sumóra). Kattintás: lökés (nyomva tartva legfeljebb háromszor erősebb),
+  jobb gomb / [Q]: nekirontás. Minden kapott lökéstől nő a fáradtság (a százalék a fej fölött), és annál messzebbre repülsz.
+  Aki kikerül a kötélkörből, kiesik; fél perc múlva a kör szűkülni kezd. Az utolsó bent maradt nyer. Rajt körben, visszaszámlálással.
+- **Spleef** (kész): a Tutajos tavon (csak spleefre) — deszkatutaj a tó közepén. Kattintás egy közeli deszkára: megreped,
+  0,7 mp múlva letörik; jobb gomb / [Q]: kődobás egy távolabbi deszkára. Akinek a lába alól eltűnik a deszka, a vízbe esik
+  (a partra kerül szellemként). Fél perc múlva a tutaj magától is korhad. A pálya ebben a szobában változik: saját példánya
+  van (`lobby.g.world`, a mentésbe nem kerül; újraindításkor a letört deszkákból újraépül), a következő körre ép.
+- Tervben: lámpásőrzés (lopd el a másik csapat lámpását), őrtüzek.
+
+A felület egységes: minden panel, ablak, sáv és gomb ugyanazokból a változókból épül (`--ui-*` a `falu.css` végén),
+puha beúszással; a fogadó ablakai is ugyanígy néznek ki.
 
 Visszaállás a minijátékok előtti állapotra: `git checkout minijatekok-elott` (címke).
 

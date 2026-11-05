@@ -117,11 +117,24 @@
   };
   // A nagy túlélőpálya (csak a túlélőversenyhez): négyszer akkora, mint a többi.
   MAPS.vadon = {
-    name: 'Ősvadon', emoji: '🌲', huntOnly: true, surviveOnly: true, camp: true, size: [96, 72], svRound: 480, svGrace: 30,
+    name: 'Ősvadon', emoji: '🌲', huntOnly: true, only: 'survive', camp: true, size: [96, 72], svRound: 480, svGrace: 30,
     desc: 'Csak túlélőversenyre: hatalmas erdő, középen a tábor ládákkal, északnyugaton a Holdtó, belőle folyó fut délnek három híddal, északkeleten egy sziklás romvár, délkeleten vadászkunyhók, délnyugaton a sűrű rengeteg.',
     theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null }, coldMul: 0, nightDark: 0.9
   };
+  // A sumo és a spleef saját arénája (csak abban a módban választható, és ott csak az).
+  MAPS.kuzdoter = {
+    name: 'Holdfényes küzdőtér', emoji: '👊', huntOnly: true, only: 'sumo', camp: true,
+    desc: 'Csak sumóra: kör alakú, homokos küzdőtér, körben nézőpadok és fáklyák. Aki kikerül a körből, kiesik.',
+    theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null }, coldMul: 0, nightDark: 0.9
+  };
+  MAPS.tutajto = {
+    name: 'Tutajos tó', emoji: '🌊', huntOnly: true, only: 'spleef', camp: true,
+    desc: 'Csak spleefre: egy deszkatutaj a tó közepén. Kitörd a deszkát a többiek alól — aki a vízbe esik, kiesik.',
+    theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null }, coldMul: 0, nightDark: 0.9
+  };
   const MAP_KEYS = Object.keys(MAPS);
+  /** Melyik módhoz melyik a saját pálya (erre vált a szoba, ha a módot választják). */
+  const MODE_MAPS = { survive: 'vadon', sumo: 'kuzdoter', spleef: 'tutajto' };
   const DEFAULT_MAP = 'nyar';
 
   /** Determinisztikus véletlen: mindenki ugyanazt a falut látja. */
@@ -774,6 +787,47 @@
     };
   };
 
+  /* --------------------------- holdfényes küzdőtér (csak sumo): homokkör, nézőpadok, fáklyák */
+  HUNT_LAYOUTS.kuzdoter = function (B) {
+    const cx = 24, cy = 18;
+    for (let y = 0; y < B.H; y++) for (let x = 0; x < B.MW; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d <= 8.6) B.set(x, y, '_');                                            // a homokos kör
+      else if (d <= 9.6) B.set(x, y, ':');                                       // körben döngölt föld
+      else if (d > 11 && d <= 12.2 && Math.abs(Math.atan2(y - cy, x - cx) % (Math.PI / 4)) > 0.18) B.set(x, y, 'p');   // nézőpadok (kapukkal)
+    }
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; B.set(Math.round(cx + Math.cos(a) * 10.4), Math.round(cy + Math.sin(a) * 10.4), 'L'); }
+    for (const [x, y] of [[cx - 16, cy - 10], [cx + 16, cy - 10], [cx - 16, cy + 10], [cx + 16, cy + 10]]) B.setIf(x, y, 'L', '.');
+    B.plaza(cx - 2, cy - 2, cx + 2, cy + 2, { well: [cx, cy], wellTile: false, board: false, lamps: false, floor: false });
+    return {
+      forest: null, sparse: 0.03, flowers: 0.12, noFarm: true,
+      plazaName: 'a küzdőtéren', wellName: 'a kör közepén', edgeName: 'az erdő szélén',
+      starts: Array.from({ length: 12 }, (_, i) => [Math.round(cx + Math.cos(i / 12 * Math.PI * 2) * 4.5), Math.round(cy + Math.sin(i / 12 * Math.PI * 2) * 4.5)]),
+      places: [['a küzdőtéren', cx - 9, cy - 9, cx + 9, cy + 9], ['a nézőtéren', cx - 13, cy - 13, cx + 13, cy + 13], 'EDGE']
+    };
+  };
+
+  /* --------------------------- tutajos tó (csak spleef): deszkatutaj a víz közepén, körben part */
+  HUNT_LAYOUTS.tutajto = function (B) {
+    const cx = 24, cy = 18;
+    for (let y = 0; y < B.H; y++) for (let x = 0; x < B.MW; x++) {
+      const nx = (x - cx) / 17, ny = (y - cy) / 12.5, d = Math.hypot(nx, ny);
+      if (d <= 1) B.set(x, y, '~');
+      else if (d <= 1.12) B.set(x, y, '_');                                      // homokos part
+      // a tutaj: lekerekített téglalap a tó közepén
+      const rx = Math.abs(x - cx), ry = Math.abs(y - cy);
+      if (rx <= 10 && ry <= 7 && !(rx >= 9 && ry >= 6)) B.set(x, y, '#');
+    }
+    for (const [x, y] of [[cx - 19, cy], [cx + 19, cy], [cx, cy - 14], [cx, cy + 14], [cx - 14, cy - 11], [cx + 14, cy + 11]]) B.setIf(x, y, 'L', '.');
+    B.plaza(cx - 2, cy - 2, cx + 2, cy + 2, { well: [cx, cy], wellTile: false, board: false, lamps: false, floor: false });
+    return {
+      forest: null, sparse: 0.05, flowers: 0.12, noFarm: true,
+      plazaName: 'a tutajon', wellName: 'a tutaj közepén', edgeName: 'a parton',
+      starts: Array.from({ length: 12 }, (_, i) => [Math.round(cx + Math.cos(i / 12 * Math.PI * 2) * 6), Math.round(cy + Math.sin(i / 12 * Math.PI * 2) * 4.5)]),
+      places: [['a tutajon', cx - 10, cy - 7, cx + 10, cy + 7], ['a tóban', cx - 17, cy - 13, cx + 17, cy + 13], 'EDGE']
+    };
+  };
+
   /* ------------------------- lidércmocsár (csak vadászat): szigetek, pallók, kunyhók */
   HUNT_LAYOUTS.mocsar = function (B) {
     for (let y = 0; y < H; y++) B.hline(0, MAIN_W - 1, y, '~');
@@ -1151,6 +1205,15 @@
 
     function solidTile(tx, ty) { return SOLID.has(tileAt(tx, ty)); }
 
+    /** Játék közben változó csempe (a spleefben letörő deszka): a rács és az ütközés gyorsítótára is frissül. */
+    function setTile(tx, ty, c) {
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return null;
+      const prev = GRID[ty][tx];
+      GRID[ty][tx] = c;
+      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) boxCache.delete((ty + dy) * W + tx + dx);
+      return prev;
+    }
+
     const FOOT_W = 10;
     const FOOT_H = 6;
 
@@ -1376,7 +1439,7 @@
       MAIN_W, W, H,
       MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, STARTS, ROOFS, PROPS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS, SECRETS, HUNT: !!hunt,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
-      tileAt, solidTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween, eyeY,
+      tileAt, solidTile, setTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween, eyeY,
     /** Látják-e egymást (két játékos lába alapján, szemmagasságban) — a fal mindkét oldalon takar. */
     eyesBlocked: (x0, y0, x1, y1) => wallBetween(x0, eyeY(x0, y0), x1, eyeY(x1, y1))
     };
@@ -1417,13 +1480,14 @@
   const MAX_HOUSES = 12, MIN_HOUSES = 4;
   const housesFor = n => Math.max(MIN_HOUSES, Math.min(MAX_HOUSES, n || MAX_HOUSES));
   /** Egy térkép világa adott számú lakóházzal (gyorsítótárazva). Ismeretlen kulcsra a nyári falut adja. */
-  function get(key, houses, hunt) {
+  function get(key, houses, hunt, fresh) {
     let k = MAPS[key] ? key : DEFAULT_MAP;
     // Saját vadászpályája csak néhány térképnek van; a csak vadászatra való térkép faluként nem létezik.
     const h = !!hunt && !!HUNT_LAYOUTS[k];
     if (!h && !LAYOUTS[k]) k = DEFAULT_MAP;
     const n = housesFor(houses);
     const ck = k + '/' + (h ? 'hunt' : n);
+    if (fresh) return createWorld(k, n, h);   // saját példány (ha játék közben változik a pálya)
     return worlds[ck] || (worlds[ck] = createWorld(k, n, h));
   }
 
@@ -1437,7 +1501,11 @@
     /** Csak vadászatkor választható térkép. */
     huntOnly: key => !!MAPS[key] && !LAYOUTS[key],
     /** Választható-e a térkép ebben a játékmódban (a nagy túlélőpálya csak túlélőversenyre, a vadászpálya faluként nem). */
-    mapOk: (key, variant) => !!MAPS[key] && (variant === 'village' ? !!LAYOUTS[key] : !MAPS[key].surviveOnly || variant === 'survive')
+    mapOk: (key, variant) => !!MAPS[key] && (variant === 'village' ? !!LAYOUTS[key]
+      : variant === 'sumo' || variant === 'spleef' ? MAPS[key].only === variant
+      : !MAPS[key].only || MAPS[key].only === variant),
+    /** A mód saját pályája (túlélőverseny, sumo, spleef), ha van. */
+    modeMap: variant => MODE_MAPS[variant] || null
   };
   api.select(DEFAULT_MAP);
   return api;

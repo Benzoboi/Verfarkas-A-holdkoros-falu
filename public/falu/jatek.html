@@ -72,6 +72,8 @@
       <button data-variant="hunt" class="lp-preset"><b>🎯 Vadászat</b><small>Gyors kör: 1 farkas, 1 puskás vadász, aranygyűjtés.</small></button>
       <button data-variant="bomb" class="lp-preset"><b>💥 Bombás fogócska</b><small>Minijáték: add tovább a bombát, mielőtt nálad robban!</small></button>
       <button data-variant="survive" class="lp-preset"><b>⚔️ Túlélőverseny</b><small>Harc: gyűjts fegyvert és páncélt a ládákból, és maradj utolsóként talpon!</small></button>
+      <button data-variant="sumo" class="lp-preset"><b>👊 Sumo</b><small>Lökd ki a többieket a szűkülő körből!</small></button>
+      <button data-variant="spleef" class="lp-preset"><b>🌊 Spleef</b><small>Törd ki a deszkát a többiek alól a tutajon!</small></button>
       <button data-variant="hide" class="lp-preset"><b>🙈 Bújócska</b><small>Minijáték: másold le a melletted álló tárgyat, és ne találjanak meg!</small></button>
     </div>
     <div class="hunt-only">
@@ -88,6 +90,10 @@
         a kés gyors, és hátba szúrva duplán sebez; az íjat nyomva tartva ajzod fel. Jobb gomb vagy [Q]: pajzs fel — elölről mindent felfog.
         1–6 vagy görgő: mit tartasz a kezedben, [Tab]: táska, [G]: eldobás. Az elején 20 mp béke van, aztán szűkülni kezd a kör: aki kívül reked, sebződik.
         Középen aranyláda is megjelenik. Aki kiesik, annak minden holmija a földre hullik. Az utolsó talpon maradt nyer. (Legalább 2 játékos.)</p>
+      <p class="muted small sumo-text">Kör alakú küzdőtér: aki kikerül a körből, kiesik. Kattintás: meglököd, aki előtted áll — nyomva tartva erősebben. Jobb gomb vagy [Q]: nekirontasz.
+        Minden kapott lökéstől fáradtabb leszel (a százalék a fejed fölött), és annál messzebbre repülsz. Fél perc múlva szűkülni kezd a kör. Az utolsó bent maradt nyer. (Legalább 2 játékos.)</p>
+      <p class="muted small spleef-text">Deszkatutaj a tó közepén. Kattints egy közeli deszkára: megreped, és letörik. Jobb gomb vagy [Q]: követ dobsz egy távolabbi deszkára.
+        Akinek a lába alól eltűnik a deszka, a vízbe esik, és kiesik. Később a tutaj magától is korhadni kezd. Az utolsó, aki a tutajon marad, nyer. (Legalább 2 játékos.)</p>
       <p class="muted small hunt-text">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
         A vadásznál egylövetű puska van (egérrel céloz, kattintásra lő): ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
         A falusiak közben aranyat 🪙 gyűjtenek. A kör közepén besötétedik: kell a lámpás, és jöhet telihold, köd vagy vihar. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
@@ -347,6 +353,7 @@
 <script src="fx.js"></script>
 <script src="items.js"></script>
 <script src="arena.js"></script>
+<script src="ring.js"></script>
 <script src="ui.js"></script>
 <script src="game.js"></script>
 </body>

@@ -70,6 +70,8 @@ function tick(lobby, t, ctx) {
   if (game.hide) return tickHide(lobby, t, ctx, game);
   if (game.bomb) return tickBomb(lobby, t, ctx, game);
   if (game.sv) return tickSurvive(lobby, t, ctx, game);
+  if (game.sumo) return tickSumoBots(lobby, t, ctx, game);
+  if (game.sp) return tickSpleefBots(lobby, t, ctx, game);
   if (!game.hunt) return;
   const g = lobby.g, h = game.hunt, W = ctx.WD(lobby), T = ctx.T;
   const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
@@ -501,6 +503,97 @@ function thinkFighter(lobby, a, B, t, ctx, sv) {
     const spots = ctx.coinSpots(lobby).filter(([x, y]) => Math.hypot(x * T + 8 - z.cx, y * T + 10 - z.cy) < Math.max(3 * T, zr * 0.7));
     const sp = spots[Math.floor(Math.random() * spots.length)];
     if (sp) setGoal(B, sp[0] * T + 8, sp[1] * T + 10);
+  }
+}
+
+/* ------------------------------------------------------------- sumo, spleef */
+
+// Sumo: a bot a legközelebbi ellenfél és a kör közepe közé áll, hogy kifelé lökje; ha a szélén van, befelé húzódik.
+function tickSumoBots(lobby, t, ctx, game) {
+  const g = lobby.g, W = ctx.WD(lobby), T = ctx.T, su = game.sumo;
+  const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
+  g.botAt = t;
+  for (const p of lobby.players) {
+    if (!p.bot) continue;
+    const a = g.avatars[p.id];
+    if (!a || !a.alive || !a.su) continue;
+    const B = a.bot = a.bot || { path: null, goal: null, think: 0, skill: rnd(0.5, 1) };
+    if (t < su.goAt) continue;
+    if (B.releaseAt && t >= B.releaseAt) {
+      B.releaseAt = 0;
+      const f = g.avatars[B.foe];
+      ctx.suMessage(lobby, a, { t: 'atk', on: 0, a: f ? Math.atan2(f.y - a.y, f.x - a.x) : a.aim });
+    }
+    if (t >= B.think) {
+      B.think = t + 150 + rnd(0, 120);
+      const r = ctx.suRing(su, t), dc = Math.hypot(a.x - su.cx, a.y - su.cy);
+      let foe = null, fd = Infinity;
+      for (const o of Object.values(g.avatars)) { if (o === a || !o.alive || !o.su) continue; const d = Math.hypot(o.x - a.x, o.y - a.y); if (d < fd) { fd = d; foe = o; } }
+      if (dc > r - 1.5 * T) {
+        setGoal(B, su.cx + rnd(-T, T), su.cy + rnd(-T, T)); B.path = null;
+        if (dc > r - 0.8 * T && t >= a.su.dashReady && Math.random() < 0.4) ctx.suMessage(lobby, a, { t: 'dash', a: Math.atan2(su.cy - a.y, su.cx - a.x) });
+      } else if (foe) {
+        const ang = Math.atan2(foe.y - a.y, foe.x - a.x);
+        a.aim = ang;
+        if (fd <= ctx.SU_REACH + 3 && t >= a.su.atkReady && t >= (B.nextAtk || 0) && !a.su.chargeAt && !B.releaseAt) {
+          ctx.suMessage(lobby, a, { t: 'atk', on: 1, a: ang });
+          B.releaseAt = t + rnd(0, 600) * B.skill; B.foe = foe.pid;
+          B.nextAtk = B.releaseAt + rnd(250, 900) / B.skill;   // emberi ritmus: nem csap le minden lehetséges pillanatban
+        } else if (fd > 1.6 * T && fd < 3.2 * T && t >= a.su.dashReady && Math.random() < 0.12 * B.skill) {
+          ctx.suMessage(lobby, a, { t: 'dash', a: ang });
+        } else {
+          // az ellenfél és a közép közé állni: onnan kifelé lök
+          const fx = foe.x - su.cx, fy = foe.y - su.cy, fl = Math.hypot(fx, fy) || 1;
+          setGoal(B, foe.x - fx / fl * 12, foe.y - fy / fl * 12); B.path = null;
+        }
+      }
+    }
+    if (!(a.stunUntil > t)) walk(lobby, a, B, dtMs, ctx, W, T);
+  }
+}
+
+// Spleef: a bot kitöri a deszkát az ellenfél alól, követ dob a távolabbira, és ha alatta reped, odébb lép.
+function tickSpleefBots(lobby, t, ctx, game) {
+  const g = lobby.g, W = ctx.WD(lobby), T = ctx.T, sp = game.sp;
+  const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
+  g.botAt = t;
+  const cracking = (x, y) => sp.cracks.some(c => c.x === x && c.y === y);
+  const safe = (x, y) => W.tileAt(x, y) === '#' && !cracking(x, y);
+  for (const p of lobby.players) {
+    if (!p.bot) continue;
+    const a = g.avatars[p.id];
+    if (!a || !a.alive || !a.spl) continue;
+    const B = a.bot = a.bot || { path: null, goal: null, think: 0, skill: rnd(0.5, 1) };
+    if (t < sp.goAt) continue;
+    if (t >= B.think) {
+      B.think = t + 180 + rnd(0, 150) / B.skill;
+      const mx = Math.floor(a.x / T), my = Math.floor(a.y / T);
+      // reped alatta (vagy mellette nincs hova lépni): biztonságos deszkára
+      if (!safe(mx, my) || !B.goal && Math.random() < 0.15) {
+        let best = null, bs = -1e9;
+        for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+          const x = mx + dx, y = my + dy;
+          if (!safe(x, y)) continue;
+          let around = 0;
+          for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (safe(x + ex, y + ey)) around++;
+          const sc = around * 2 - Math.hypot(dx, dy) + Math.random();
+          if (sc > bs) { bs = sc; best = [x * T + 8, y * T + 10]; }
+        }
+        if (best) { setGoal(B, best[0], best[1]); B.path = null; }
+      }
+      let foe = null, fd = Infinity;
+      for (const o of Object.values(g.avatars)) { if (o === a || !o.alive || !o.spl) continue; const d = Math.hypot(o.x - a.x, o.y - a.y); if (d < fd) { fd = d; foe = o; } }
+      if (foe) {
+        const tx = Math.floor(foe.x / T), ty = Math.floor(foe.y / T), d = Math.hypot(tx * T + 8 - a.x, ty * T + 8 - a.y);
+        a.aim = Math.atan2(foe.y - a.y, foe.x - a.x);
+        if (safe(tx, ty) && d <= ctx.SP_REACH && t >= a.spl.atkReady && t >= (B.nextAtk || 0) && (tx !== mx || ty !== my)) {
+          ctx.spMessage(lobby, a, { t: 'atk', on: 1, tx, ty });
+          B.nextAtk = t + rnd(500, 1300) / B.skill;   // nem töri szünet nélkül
+        }
+        else if (safe(tx, ty) && d <= ctx.SP_STONE_R && t >= a.spl.stoneReady && Math.random() < 0.35 * B.skill) ctx.spMessage(lobby, a, { t: 'dash', tx, ty });
+      }
+    }
+    walk(lobby, a, B, dtMs, ctx, W, T);
   }
 }
 

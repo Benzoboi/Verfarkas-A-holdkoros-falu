@@ -195,7 +195,7 @@ window.FALU_ARENA = function (C) {
         S.alive = false; S.dying = 0;
         inp.atk = false; inp.block = false; kb = null;
         C.UI.onDead('Kiestél. Szellemként nézheted a többieket — a többi szellemmel beszélgethetsz.');
-        C.BANNER.show('Kiestél!', { theme: 'red', sub: m.zone ? 'A szűkülő kör széle végzett veled.' : m.by ? esc(m.by) + ' legyőzött.' : 'Elfogyott az életerőd.', ms: 2800 });
+        C.BANNER.show('Kiestél!', { theme: 'red', sub: m.text ? esc(m.text) : m.zone ? 'A szűkülő kör széle végzett veled.' : m.by ? esc(m.by) + ' legyőzött.' : 'Elfogyott az életerőd.', ms: 2800 });
         SND.play('defeat');
         renderHud(); closeInv();
         return true;

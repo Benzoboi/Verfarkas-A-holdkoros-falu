@@ -103,8 +103,8 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
     const arena = lobby.settings.variant !== 'village';   // vadászat és minijátékok: vadászpályák, botok
     const ok = k => FALU.mapOk(k, lobby.settings.variant);
     // (a túlélőversenyhez alapból a nagy pálya; a többi módhoz egy véletlen, ami ott választható)
-    const maps = FALU.MAP_KEYS.filter(k => ok(k) && !FALU.MAPS[k].surviveOnly);
-    lobby.settings.map = ok(map) ? map : lobby.settings.variant === 'survive' ? 'vadon' : maps[Math.floor(Math.random() * maps.length)];
+    const maps = FALU.MAP_KEYS.filter(k => ok(k) && !FALU.MAPS[k].only);
+    lobby.settings.map = ok(map) ? map : FALU.modeMap(lobby.settings.variant) || maps[Math.floor(Math.random() * maps.length)];
     for (const uid of uids) {
       const u = users.get(uid);
       // Aki nincs itt (épp egy másik játékban van), azt nem rakjuk be — csak foglalná a helyet.

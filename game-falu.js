@@ -24,7 +24,8 @@ const T = FALU.TILE;
 // A falu világa: a térkép, annyi lakóházzal, ahányan játszanak (4–12).
 // Vadászatkor a térkép saját vadászpályája (ha van ilyen): házak, templom nélkül.
 // A vadászat és a minijátékok (bújócska…) a vadászpályákon mennek; csak a falu mód épít lakóházas falut.
-const WD = lobby => FALU.get(lobby.settings.map, lobby.settings.houses, lobby.settings.variant !== 'village');
+// (a spleefben a pálya játék közben változik: annak a szobának saját példánya van, lobby.g.world)
+const WD = lobby => lobby.g.world || FALU.get(lobby.settings.map, lobby.settings.houses, lobby.settings.variant !== 'village');
 const TICK_MS = 50;
 const MAX_MSG_PER_SEC = 40;
 const SAY_COOLDOWN_MS = 700;
@@ -77,7 +78,7 @@ const live = new Set();
 /* A vérfarkas falu mód egyelőre ki van kapcsolva: csak a Vadászat választható.
    A kód megmaradt; FALU_VILLAGE=1 node server.js visszahozza. */
 let VILLAGE = process.env.FALU_VILLAGE === '1';
-const variants = () => (VILLAGE ? ['village', 'hunt', 'hide', 'bomb', 'survive'] : ['hunt', 'hide', 'bomb', 'survive']);
+const variants = () => (VILLAGE ? ['village', 'hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef'] : ['hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef']);
 /** Ha a falu mód ki van kapcsolva, az előszobában lévő falu-módú szoba vadászatra áll át (a futó játék végigmehet; a minijátékok maradnak). */
 function enforceVariant(lobby) {
   if (VILLAGE || lobby.phase !== 'lobby' || !lobby.settings || variants().includes(lobby.settings.variant)) return false;
@@ -133,6 +134,7 @@ function reset(lobby) {
   g.game = null;
   g.clock = null;
   g.again = [];
+  delete g.world;
   for (const p of lobby.players) p.spectator = false;
   for (const a of Object.values(g.avatars)) { resetAvatar(a); a.spectator = false; }
   g.dirty = true;
@@ -142,7 +144,7 @@ function resetAvatar(a) {
   Object.assign(a, {
     alive: true, wolfForm: false, transformUntil: 0, dyingUntil: 0, stunUntil: 0,
     peek: false, hold: null, fakeUntil: 0, lastPrint: null, hintKey: '', sleeping: false, sleepUntil: 0, bloodyUntil: 0,
-    disguise: null, propId: null, caught: false, sv: null, kbSeq: 0, hist: null
+    disguise: null, propId: null, caught: false, sv: null, su: null, spl: null, kbSeq: 0, hist: null
   });
   a.home = a.baseHome;
 }
@@ -169,6 +171,14 @@ function restore(lobby, delta) {
   }
   if (g.clock) { g.clock.start += delta; g.clock.end += delta; }
   if (g.game && g.game.pendingShot) g.game.pendingShot.until += delta;
+  const sp = g.game && g.game.sp;
+  if (sp) {
+    // a spleef pályája: újra a letört deszkákkal
+    Object.defineProperty(g, 'world', { value: FALU.get(lobby.settings.map, lobby.settings.houses, true, true), writable: true, configurable: true, enumerable: false });
+    for (const [x, y] of sp.broken) g.world.setTile(x, y, '~');
+    sp.start += delta; sp.goAt += delta; g.game.goAt = sp.goAt; sp.cracks = []; sp.stones = []; sp.rotAt = 0;
+  }
+  if (g.game && g.game.sumo) { const su = g.game.sumo; su.start += delta; su.goAt += delta; g.game.goAt = su.goAt; }
   const sv = g.game && g.game.sv;
   if (sv) {
     sv.start += delta; sv.graceUntil += delta; sv.goAt = (sv.goAt || 0) + delta; sv.zone.t0 += delta; sv.zone.t1 += delta; sv.zoneAt = 0; sv.arrows = [];
@@ -330,7 +340,9 @@ function lobbyState(lobby) {
     settings: lobby.settings,
     rec: recFor(lobby, n),
     variants: variants(),
-    err: isSurvive(lobby) ? (n < 2 ? 'A túlélőversenyhez legalább 2 játékos kell.' : null)
+    err: isSumo(lobby) ? (n < 2 ? 'A sumóhoz legalább 2 játékos kell.' : null)
+       : isSpleef(lobby) ? (n < 2 ? 'A spleefhez legalább 2 játékos kell.' : null)
+       : isSurvive(lobby) ? (n < 2 ? 'A túlélőversenyhez legalább 2 játékos kell.' : null)
        : isBomb(lobby) ? (n < 2 ? 'A bombás fogócskához legalább 2 játékos kell.' : null)
        : isHide(lobby) ? (n < 2 ? 'A bújócskához legalább 2 játékos kell.' : null)
        : isHunt(lobby) ? (n < 3 ? 'A vadászathoz legalább 3 játékos kell.' : null) : FR.validate(n, lobby.settings.selected)
@@ -485,7 +497,7 @@ function payRewards(lobby, result) {
     if (won) lines.push([wolf ? 'Győzelem farkasként' : 'Győzelem', wolf ? R.winWolf : R.win]);
     const hideMode = isHide(lobby);
     if (alive && !(hideMode && roleOf(lobby, p.id) === 'seeker')) lines.push([hideMode ? 'Nem találtak meg' : 'Túlélted', R.survive]);
-    if (kills) lines.push([kills + (hideMode ? ' megtalált bújó' : isSurvive(lobby) ? ' legyőzött ellenfél' : ' áldozat'), R.kill * kills]);
+    if (kills) lines.push([kills + (hideMode ? ' megtalált bújó' : isSurvive(lobby) ? ' legyőzött ellenfél' : isSumo(lobby) ? ' kilökött ellenfél' : isSpleef(lobby) ? ' vízbe ejtett ellenfél' : ' áldozat'), R.kill * kills]);
     if (wolfShot) lines.push(['Lelőtted a vérfarkast', R.wolfShot]);
     // A kör érméiből, ami nem ment el felszerelésre, most lesz arany.
     const left = game.hunt ? coinsLeft(game.hunt, p.id) : 0;
@@ -541,6 +553,8 @@ function connect(lobby, p, ws) {
     if (game.hunt) { sendGun(lobby, ws); sendCoins(lobby); }
     if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null }); sendPistol(lobby, p.id); }
     if (game.bomb) sendBomb(lobby, ws);
+    if (game.sumo) { sendSumo(lobby, ws); send(ws, { t: 'kb', x: a.x, y: a.y, ms: 0, k: a.kbSeq || 0 }); }
+    if (game.sp) { sendSpl(lobby, ws); send(ws, { t: 'kb', x: a.x, y: a.y, ms: 0, k: a.kbSeq || 0 }); }
     if (game.sv) { sendSv(lobby, ws); sendChests(lobby, ws); sendLoot(lobby, ws); sendMe(lobby, p.id); send(ws, { t: 'kb', x: a.x, y: a.y, ms: 0, k: a.kbSeq || 0 }); }
   }
   send(ws, { t: 'will', text: a.will || '' });
@@ -594,8 +608,13 @@ function handle(lobby, p, a, ws, msg) {
       // A Kilépés gomb: ha a gazda megy el, azonnal átadjuk a szerepet.
       if (isHost) lobby.g.hostGoneAt = now() - HOST_GRACE_MS;
       return;
-    case 'atk': case 'blk': case 'sel': case 'drop': case 'swap': return svMessage(lobby, a, msg);
+    case 'atk': case 'dash':
+      if (isSumo(lobby)) return suMessage(lobby, a, msg);
+      if (isSpleef(lobby)) return spMessage(lobby, a, msg);
+      return msg.t === 'atk' ? svMessage(lobby, a, msg) : undefined;
+    case 'blk': case 'sel': case 'drop': case 'swap': return svMessage(lobby, a, msg);
     case 'key':
+      if (lobby.phase === 'play' && (isSumo(lobby) || isSpleef(lobby)) && GAME(lobby)) { if (msg.k === 'F') toggleLamp(lobby, a); return; }
       if (lobby.phase === 'play' && isSurvive(lobby) && GAME(lobby)) {
         if (msg.k === 'F') toggleLamp(lobby, a);
         else if (msg.k === 'G' && a.sv) svMessage(lobby, a, { t: 'drop', s: 'h' + a.sv.sel });
@@ -748,8 +767,8 @@ function onOpts(lobby, msg) {
   // Ami ebben a módban nem választható (vadászpálya faluként, a nagy túlélőpálya máshol), az visszaáll;
   // túlélőversenyre váltva magától a nagy pálya jön.
   if (FALU.MAPS[msg.map] && FALU.mapOk(msg.map, s.variant)) s.map = msg.map;
-  else if (s.variant !== prevVariant && s.variant === 'survive' && msg.map == null) s.map = 'vadon';
-  if (!FALU.mapOk(s.map, s.variant)) s.map = FALU.DEFAULT_MAP;
+  else if (s.variant !== prevVariant && FALU.modeMap(s.variant) && msg.map == null) s.map = FALU.modeMap(s.variant);
+  if (!FALU.mapOk(s.map, s.variant)) s.map = FALU.modeMap(s.variant) || FALU.DEFAULT_MAP;
   // Botok csak az arénamódokban játszanak: falu módra váltva hazamennek.
   if (s.variant === 'village' && lobby.players.some(p => p.bot)) { lobby.players = lobby.players.filter(p => !p.bot); sendRoster(lobby); }
   if (WD(lobby) !== before) {
@@ -801,6 +820,9 @@ const botCtx = {
   fireGun, toggleGun, coinSpots, speedOf,
   // Túlélőverseny
   ITEMS, zoneR, throughWall, svMessage: (lobby, a, msg) => svMessage(lobby, a, msg),
+  // Sumo, spleef
+  suMessage: (lobby, a, msg) => suMessage(lobby, a, msg), spMessage: (lobby, a, msg) => spMessage(lobby, a, msg), suRing: (su, t) => suRing(su, t),
+  get SU_REACH() { return SU_REACH; }, get SP_REACH() { return SP_REACH; }, get SP_STONE_R() { return SP_STONE_R; },
   clearShot(lobby, a, b) {
     const W = WD(lobby), d = Math.hypot(b.x - a.x, b.y - a.y), cx = (b.x - a.x) / d, cy = (b.y - a.y) / d;
     if (d > SHOT_RANGE - 4) return false;
@@ -847,12 +869,15 @@ function onKick(lobby, msg) {
 
 function startGame(lobby, ws) {
   if (lobby.phase !== 'lobby') return;
+  delete lobby.g.world;   // a spleef saját (letördelt) pályája nem marad meg a következő körre
   if (enforceVariant(lobby)) sendLobby(lobby);
   syncHouses(lobby);
   if (isHunt(lobby)) return startHunt(lobby, ws);
   if (isHide(lobby)) return startHide(lobby, ws);
   if (isBomb(lobby)) return startBomb(lobby, ws);
   if (isSurvive(lobby)) return startSurvive(lobby, ws);
+  if (isSumo(lobby)) return startSumo(lobby, ws);
+  if (isSpleef(lobby)) return startSpleef(lobby, ws);
   if (lobby.players.some(p => p.bot)) { send(ws, { t: 'toast', text: 'Botok csak vadászatban játszanak — vedd ki őket, vagy válts vadászatra.' }); return; }
   const n = lobby.players.length;
   const sel = lobby.settings.selected;
@@ -994,6 +1019,8 @@ function advance(lobby) {
   if (phase === 'hide' || phase === 'seek') return advanceHide(lobby, phase);
   if (phase === 'bomb') return endBomb(lobby, 'Lejárt az idő — aki megmaradt, mind nyert.');
   if (phase === 'survive') return endSurvive(lobby);
+  if (phase === 'sumo') return endSumo(lobby);
+  if (phase === 'spleef') return endSpleef(lobby);
   if (phase === 'hunt') {
     endGame(lobby, { headline: '🌅 Felvirradt — a falu győzött!', explain: 'A farkas nem bírt el mindenkivel, mielőtt feljött a nap.',
       winners: lobby.players.filter(p => roleOf(lobby, p.id) && !isWolf(lobby, p.id)).map(p => p.id) });
@@ -1278,7 +1305,7 @@ function announceDeath(lobby, n) {
 
 function checkWin(lobby, when) {
   const r = isHunt(lobby) ? evaluateHunt(lobby) : isHide(lobby) ? evaluateHide(lobby) : isBomb(lobby) ? evaluateBomb(lobby)
-    : isSurvive(lobby) ? evaluateSurvive(lobby) : evaluate(lobby, when);
+    : isSurvive(lobby) ? evaluateSurvive(lobby) : isSumo(lobby) ? evaluateSumo(lobby) : isSpleef(lobby) ? evaluateSpleef(lobby) : evaluate(lobby, when);
   if (r) endGame(lobby, r);
   return !!r;
 }
@@ -2494,7 +2521,7 @@ function ringStarts(lobby, n) {
   }
   return out;
 }
-const svWaiting = (lobby, t) => { const g = GAME(lobby); return !!(g && g.sv && t < g.sv.goAt); };
+const svWaiting = (lobby, t) => { const g = GAME(lobby); return !!(g && ((g.sv && t < g.sv.goAt) || (g.goAt && t < g.goAt))); };
 function zoneR(z, t) {
   if (t <= z.t0) return z.r0;
   if (t >= z.t1) return z.r1;
@@ -3052,6 +3079,310 @@ function tickSurvive(lobby, t) {
   if (sv.lootDirty) sendLoot(lobby);
 }
 
+/* ============================================================ közös: rajt körben, kiesés */
+
+/** n hely egyenletesen egy R sugarú körön (cx, cy) körül, szabad és elérhető csempéken (ha nem fér ki: a pálya kezdőhelyei). */
+function ringPlaces(lobby, n, cx, cy, R) {
+  const W = WD(lobby);
+  const spots = coinSpots(lobby).map(([x, y]) => [x * T + 8, y * T + 10])
+    .filter(([x, y]) => !W.blocked(x, y) && Math.abs(Math.hypot(x - cx, y - cy) - R) <= T);
+  const out = [], a0 = Math.random() * Math.PI * 2, spare = shuffle(W.STARTS.slice());
+  for (let i = 0; i < n; i++) {
+    const want = a0 + i / n * Math.PI * 2;
+    let best = null, bs = Infinity;
+    for (const p of spots) {
+      if (out.some(o => Math.hypot(o[0] - p[0], o[1] - p[1]) < 14)) continue;
+      const sc = angDiff(Math.atan2(p[1] - cy, p[0] - cx), want) * R + Math.abs(Math.hypot(p[0] - cx, p[1] - cy) - R);
+      if (sc < bs) { bs = sc; best = p; }
+    }
+    out.push(best || spare[i % Math.max(1, spare.length)] || [cx, cy]);
+  }
+  return out;
+}
+
+/** Arénajáték indítása: szerep, alaphelyzet, rajt körben a közép felé fordulva. */
+function arenaStart(lobby, role, extra, R, phase, ms, setup) {
+  const game = lobby.g.game = Object.assign(arenaGame(), extra);
+  lobby.players.forEach((p, i) => {
+    game.roles[p.id] = role; game.shown[p.id] = role;
+    const a = avatarOf(lobby, p);
+    a.baseHome = WD(lobby).RESIDENCES[i % Math.max(1, WD(lobby).RESIDENCES.length)];
+    a.will = '';
+    resetAvatar(a);
+    delete a.need;
+    a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true;
+    setup(a);
+  });
+  const W = WD(lobby), cx = W.WELL[0] * T + 8, cy = W.WELL[1] * T + 8;
+  const ring = ringPlaces(lobby, lobby.players.length, cx, cy, R);
+  shuffle(lobby.players.slice()).forEach((p, i) => {
+    const a = lobby.g.avatars[p.id];
+    [a.x, a.y] = ring[i]; a.area = 0; a.budget = 0;
+    a.aim = Math.atan2(cy - a.y, cx - a.x); faceTo(a, cx, cy);
+    sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
+  });
+  lobby.phase = 'play';
+  sendLobby(lobby);
+  sendRoster(lobby);
+  for (const p of lobby.players) sendRole(lobby, p.id);
+  broadcast(lobby, { t: 'started' });
+  sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
+  setClock(lobby, phase, SV_COUNT_MS + ms, 'end');
+  return { game, cx, cy };
+}
+
+/** Kiesett (kilökték, a vízbe esett): szellem lesz; aki utoljára meglökte / alóla törte a deszkát, pontot kap. Chatbe semmi. */
+function arenaOut(lobby, a, by, text, fxKind) {
+  const game = GAME(lobby);
+  a.alive = false; a.hold = null; a.moving = false; a.stunUntil = 0;
+  game.publicDead.add(a.pid);
+  const killer = by && lobby.g.avatars[by] && by !== a.pid ? by : null;
+  fx(lobby, fxKind, a.x, a.y, a.area, { id: a.pid, range: 16 * T });
+  if (killer) { countKill(game, killer); flash(lobby, killer, (fxKind === 'spFall' ? 'A vízbe ejtetted: ' : 'Kilökted: ') + nameOf(lobby, a.pid)); }
+  sendTo(lobby, a.pid, { t: 'ko', by: killer ? nameOf(lobby, killer) : null, text: text(killer ? nameOf(lobby, killer) : null) });
+  sendRoster(lobby);
+  lobby.g.dirty = true;
+}
+const roleAlive = (lobby, role) => lobby.players.filter(p => roleOf(lobby, p.id) === role && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
+function lastStanding(lobby, role, emo) {
+  const alive = roleAlive(lobby, role);
+  if (alive.length > 1) return null;
+  const w = alive[0];
+  return { headline: emo + ' ' + (w ? nameOf(lobby, w.id) + ' nyert!' : 'Senki sem maradt.'), explain: w ? 'Utolsóként maradt talpon.' : 'Az utolsók egyszerre estek ki.', winners: w ? [w.id] : [] };
+}
+
+/* ============================================================ Sumo (minijáték) */
+
+// Kör alakú küzdőtér: aki kikerül a körből, kiesik. Kattintás: lökés (nyomva tartva erősebb, legfeljebb háromszoros),
+// jobb gomb / Q: nekirontás. Minden kapott lökéstől „fáradtabb” leszel (százalék a fejed fölött): annál messzebbre repülsz.
+// Fél perc múlva szűkülni kezd a kör. Az nyer, aki utolsóként marad bent.
+const isSumo = lobby => lobby.settings.variant === 'sumo';
+const SU_ROUND_MS = 180000;
+const SU_R0 = 8 * T, SU_R1 = 3.5 * T, SU_SHRINK_AT = 35000, SU_SHRINK_END = 100000;
+const SU_REACH = 21, SU_ARC = 0.95, SU_CD = 420, SU_KB = 10, SU_CHARGE_MS = 800;
+const SU_DASH = 48, SU_DASH_CD = 2600, SU_CREDIT_MS = 5000;
+
+function startSumo(lobby, ws) {
+  const n = lobby.players.length;
+  if (n < 2) { send(ws, { t: 'toast', text: 'A sumóhoz legalább 2 játékos kell.' }); return; }
+  const go = now() + SV_COUNT_MS;
+  const { game, cx, cy } = arenaStart(lobby, 'wrestler', { goAt: go, sumo: { total: n, goAt: go, start: go, last: {} } }, 4.5 * T, 'sumo', SU_ROUND_MS,
+    a => { a.su = { tired: 0, atkReady: 0, chargeAt: 0, dashReady: 0 }; });
+  Object.assign(game.sumo, { cx, cy });
+  sendSumo(lobby);
+}
+
+const suRing = (su, t) => (t <= su.start + SU_SHRINK_AT ? SU_R0 : t >= su.start + SU_SHRINK_END ? SU_R1
+  : SU_R0 + (SU_R1 - SU_R0) * (t - su.start - SU_SHRINK_AT) / (SU_SHRINK_END - SU_SHRINK_AT));
+
+function sendSumo(lobby, ws) {
+  const su = GAME(lobby).sumo;
+  const msg = { t: 'sumo', alive: roleAlive(lobby, 'wrestler').length, total: su.total, go: su.goAt, cx: su.cx, cy: su.cy,
+    r0: SU_R0, r1: SU_R1, s0: su.start + SU_SHRINK_AT, s1: su.start + SU_SHRINK_END, cd: SU_CD, dashCd: SU_DASH_CD, charge: SU_CHARGE_MS, now: now() };
+  if (ws) send(ws, msg); else broadcast(lobby, msg);
+}
+
+function suMessage(lobby, a, msg) {
+  const game = GAME(lobby), su = game && game.sumo, s = a.su, t = now();
+  if (lobby.phase !== 'play' || !su || game.result || !s || !a.alive || t < su.goAt) return;
+  if (msg.a != null && Number.isFinite(Number(msg.a))) { a.aim = Number(msg.a); faceTo(a, a.x + Math.cos(a.aim), a.y + Math.sin(a.aim)); }
+  if (msg.t === 'atk') {
+    if (msg.on) { if (!s.chargeAt && t >= s.atkReady - 40) { s.chargeAt = t; lobby.g.dirty = true; } return; }
+    if (!s.chargeAt) return;
+    const c = Math.min(1, (t - s.chargeAt) / SU_CHARGE_MS);
+    s.chargeAt = 0;
+    return shove(lobby, a, c, t);
+  }
+  if (msg.t === 'dash') return suDash(lobby, a, t);
+}
+
+/** Lökés: az előtted (az ívben) állókat hátralöki; minél fáradtabbak, annál messzebbre. */
+function shove(lobby, a, c, t) {
+  const su = GAME(lobby).sumo, ang = facing(a);
+  a.su.atkReady = t + SU_CD;
+  fx(lobby, 'suShove', a.x, a.y, a.area, { by: a.pid, ang: r3(ang), c: r2(c), range: 12 * T });
+  const hit = Object.values(lobby.g.avatars).filter(b => b !== a && b.alive && b.su && b.area === a.area && [[b.x, b.y], posAgo(b, t - SV_LAG_MS)].some(([bx, by]) => {
+    const d = Math.hypot(bx - a.x, by - a.y);
+    return d <= SU_REACH + 5 && (d < 6 || angDiff(Math.atan2(by - a.y, bx - a.x), ang) <= SU_ARC + Math.atan2(5, d));
+  })).slice(0, 3);
+  for (const b of hit) push(lobby, b, a, Math.atan2(b.y - a.y, b.x - a.x), SU_KB * (1 + 1.4 * c), 7 + 9 * c, t);
+  lobby.g.dirty = true;
+}
+
+/** Egy találat: nő a fáradtság, és ahhoz mérten repül. */
+function push(lobby, b, a, ang, kb, tired, t) {
+  const su = GAME(lobby).sumo;
+  b.su.tired = Math.min(300, b.su.tired + Math.round(tired));
+  su.last[b.pid] = { by: a.pid, t };
+  b.su.chargeAt = 0;
+  fx(lobby, 'suHit', b.x, b.y, b.area, { id: b.pid, by: a.pid, tired: b.su.tired, ang: r3(ang), range: 12 * T });
+  knock(lobby, b, ang, kb * (1 + b.su.tired / 100), t);
+}
+
+/** Nekirontás: rövid, gyors előrevetődés; akibe beleütközöl, azt nagyot löki. */
+function suDash(lobby, a, t) {
+  const s = a.su, W = WD(lobby);
+  if (t < s.dashReady || s.chargeAt) return;
+  s.dashReady = t + SU_DASH_CD;
+  const ang = facing(a), ux = Math.cos(ang), uy = Math.sin(ang);
+  let d = 0, victim = null;
+  while (d < SU_DASH) {
+    const x = a.x + ux * (d + 2), y = a.y + uy * (d + 2);
+    if (W.blocked(x, y)) break;
+    d += 2;
+    victim = Object.values(lobby.g.avatars).find(b => b !== a && b.alive && b.su && b.area === a.area && Math.hypot(b.x - x, b.y - y) <= 10);
+    if (victim) break;
+  }
+  fx(lobby, 'suDash', a.x, a.y, a.area, { by: a.pid, ang: r3(ang), range: 12 * T });
+  if (d > 0) knock(lobby, a, ang, d, t);
+  if (victim) push(lobby, victim, a, ang, 16, 12, t);
+  sendTo(lobby, a.pid, { t: 'sumoMe', dashReady: s.dashReady, now: now() });
+}
+
+function tickSumo(lobby, t) {
+  const game = GAME(lobby), su = game.sumo;
+  if (t < su.goAt) return;
+  const r = suRing(su, t);
+  for (const p of roleAlive(lobby, 'wrestler')) {
+    const a = lobby.g.avatars[p.id];
+    if (Math.hypot(a.x - su.cx, a.y - su.cy) <= r) continue;
+    const last = su.last[a.pid], by = last && t - last.t < SU_CREDIT_MS ? last.by : null;
+    arenaOut(lobby, a, by, k => (k ? k + ' kilökött a körből.' : 'Kiléptél a körből.'), 'suOut');
+    sendSumo(lobby);
+    if (checkWin(lobby, 'sumo')) return;
+  }
+}
+const evaluateSumo = lobby => lastStanding(lobby, 'wrestler', '👊');
+function endSumo(lobby) {
+  endGame(lobby, { headline: '👊 Lejárt az idő', explain: 'Aki bent maradt a körben, mind nyert.', winners: roleAlive(lobby, 'wrestler').map(p => p.id) });
+}
+
+/* ============================================================ Spleef (minijáték) */
+
+// Deszkatutaj a tó közepén. Kattintás: a közeledben lévő deszkát kitöröd (megreped, aztán letörik); jobb gomb / Q: követ dobsz
+// egy távolabbi deszkára. Akinek a lába alól eltűnik a deszka, a vízbe esik, és kiesik. Később magától is korhad a tutaj.
+// A pálya ebben a szobában változik: saját példánya van (lobby.g.world), a szoba végén visszaáll.
+const isSpleef = lobby => lobby.settings.variant === 'spleef';
+const SP_ROUND_MS = 240000;
+const SP_REACH = 2.8 * T, SP_CD = 280, SP_CRACK_MS = 700, SP_STONE_CD = 2400, SP_STONE_R = 8 * T, SP_STONE_SPEED = 0.26;
+const SP_ROT_AT = 50000, SP_CREDIT_MS = 6000;
+
+function startSpleef(lobby, ws) {
+  const n = lobby.players.length;
+  if (n < 2) { send(ws, { t: 'toast', text: 'A spleefhez legalább 2 játékos kell.' }); return; }
+  // saját, változtatható pálya ebben a szobában (nem kerül a mentésbe: újraindításkor a letört deszkákból újraépül)
+  Object.defineProperty(lobby.g, 'world', { value: FALU.get(lobby.settings.map, lobby.settings.houses, true, true), writable: true, configurable: true, enumerable: false });
+  const go = now() + SV_COUNT_MS;
+  arenaStart(lobby, 'spleefer', { goAt: go, sp: { total: n, goAt: go, start: go, cracks: [], broken: [], stones: [], who: {}, rotAt: 0 } }, 5 * T, 'spleef', SP_ROUND_MS,
+    a => { a.spl = { atkReady: 0, stoneReady: 0 }; });
+  sendSpl(lobby);
+}
+
+function sendSpl(lobby, ws) {
+  const sp = GAME(lobby).sp;
+  sp.dirty = false;
+  const msg = { t: 'spl', alive: roleAlive(lobby, 'spleefer').length, total: sp.total, go: sp.goAt, rot: sp.start + SP_ROT_AT,
+    cracks: sp.cracks.map(c => [c.x, c.y, c.until]), broken: sp.broken, reach: SP_REACH, stoneR: SP_STONE_R, cd: SP_CD, stoneCd: SP_STONE_CD, now: now() };
+  if (ws) send(ws, msg); else broadcast(lobby, msg);
+}
+
+/** A célzott deszka: a megadott csempe, vagy (telefonon) a nézés irányában. */
+function spTarget(a, msg, dist) {
+  if (Number.isInteger(msg.tx) && Number.isInteger(msg.ty)) return [msg.tx, msg.ty];
+  const ang = facing(a);
+  return [Math.floor((a.x + Math.cos(ang) * dist) / T), Math.floor((a.y + Math.sin(ang) * dist) / T)];
+}
+
+function spMessage(lobby, a, msg) {
+  const game = GAME(lobby), sp = game && game.sp, s = a.spl, t = now(), W = WD(lobby);
+  if (lobby.phase !== 'play' || !sp || game.result || !s || !a.alive || t < sp.goAt) return;
+  if (msg.a != null && Number.isFinite(Number(msg.a))) { a.aim = Number(msg.a); faceTo(a, a.x + Math.cos(a.aim), a.y + Math.sin(a.aim)); }
+  if (msg.t === 'atk' && msg.on) {
+    const [tx, ty] = spTarget(a, msg, 1.5 * T);
+    if (t < s.atkReady - 40 || W.tileAt(tx, ty) !== '#' || Math.hypot(tx * T + 8 - a.x, ty * T + 8 - a.y) > SP_REACH + 6) return;
+    if (sp.cracks.some(c => c.x === tx && c.y === ty)) return;
+    s.atkReady = t + SP_CD;
+    faceTo(a, tx * T + 8, ty * T + 8);
+    crack(lobby, tx, ty, a.pid, t, SP_CRACK_MS);
+    fx(lobby, 'spHack', tx * T + 8, ty * T + 8, a.area, { by: a.pid, range: 10 * T });
+  } else if (msg.t === 'dash') {
+    const [tx, ty] = spTarget(a, msg, 5 * T);
+    const px = tx * T + 8, py = ty * T + 8, d = Math.hypot(px - a.x, py - a.y);
+    if (t < s.stoneReady || W.tileAt(tx, ty) !== '#' || d > SP_STONE_R + 6) return;
+    s.stoneReady = t + SP_STONE_CD;
+    const ms = Math.max(200, Math.round(d / SP_STONE_SPEED));
+    sp.stones.push({ x: tx, y: ty, at: t + ms, by: a.pid });
+    fx(lobby, 'spStone', a.x, a.y, a.area, { by: a.pid, tx: px, ty: py, ms, range: 16 * T });
+    sendTo(lobby, a.pid, { t: 'splMe', stoneReady: s.stoneReady, now: now() });
+  }
+}
+
+function crack(lobby, x, y, by, t, ms) {
+  const sp = GAME(lobby).sp;
+  if (sp.cracks.some(c => c.x === x && c.y === y)) return;
+  sp.cracks.push({ x, y, until: t + ms, by });
+  sp.dirty = true;
+}
+
+function tickSpleef(lobby, t) {
+  const game = GAME(lobby), sp = game.sp, W = WD(lobby);
+  if (t < sp.goAt) return;
+  // a dobott kő becsapódik: a deszka megreped
+  for (let i = sp.stones.length - 1; i >= 0; i--) {
+    const st = sp.stones[i];
+    if (t < st.at) continue;
+    sp.stones.splice(i, 1);
+    if (W.tileAt(st.x, st.y) === '#') crack(lobby, st.x, st.y, st.by, t, SP_CRACK_MS * 0.7);
+  }
+  // korhadás: a vége felé egyre gyakrabban reped meg magától egy-egy deszka
+  if (t >= sp.start + SP_ROT_AT && t >= sp.rotAt) {
+    sp.rotAt = t + Math.max(220, 1300 - (t - sp.start - SP_ROT_AT) / 50);
+    const intact = [];
+    for (let y = 0; y < W.H; y++) for (let x = 0; x < W.MAIN_W; x++) if (W.tileAt(x, y) === '#' && !sp.cracks.some(c => c.x === x && c.y === y)) intact.push([x, y]);
+    if (intact.length) { const [x, y] = pick(intact); crack(lobby, x, y, null, t, 900); }
+  }
+  // a megrepedt deszka letörik
+  for (let i = sp.cracks.length - 1; i >= 0; i--) {
+    const c = sp.cracks[i];
+    if (t < c.until) continue;
+    sp.cracks.splice(i, 1);
+    if (W.tileAt(c.x, c.y) !== '#') continue;
+    W.setTile(c.x, c.y, '~');
+    sp.broken.push([c.x, c.y]);
+    sp.who[c.x + ',' + c.y] = { by: c.by, t };
+    fx(lobby, 'spBreak', c.x * T + 8, c.y * T + 8, 0, { range: 12 * T });
+    sp.dirty = true;
+  }
+  // akinek a lába alatt víz van, beleesik
+  for (const p of roleAlive(lobby, 'spleefer')) {
+    const a = lobby.g.avatars[p.id], k = Math.floor(a.x / T) + ',' + Math.floor(a.y / T);
+    if (W.tileAt(Math.floor(a.x / T), Math.floor(a.y / T)) !== '~') continue;
+    const w = sp.who[k], by = w && w.by && t - w.t < SP_CREDIT_MS ? w.by : null;
+    arenaOut(lobby, a, by, kk => (kk ? kk + ' kitörte alólad a deszkát.' : 'Elnyelt a tó.'), 'spFall');
+    toShore(lobby, a);
+    sp.dirty = true;
+    if (checkWin(lobby, 'spleef')) return;
+  }
+  if (sp.dirty) sendSpl(lobby);
+}
+
+/** A vízbe esett szellem a partra kerül (onnan nézheti a többieket). */
+function toShore(lobby, a) {
+  const W = WD(lobby);
+  let best = null, bd = Infinity;
+  for (let y = 0; y < W.H; y++) for (let x = 0; x < W.MAIN_W; x++) {
+    const c = W.tileAt(x, y);
+    if (c === '#' || W.solidTile(x, y) || W.blocked(x * T + 8, y * T + 10)) continue;
+    const d = Math.hypot(x * T + 8 - a.x, y * T + 10 - a.y);
+    if (d < bd) { bd = d; best = [x * T + 8, y * T + 10]; }
+  }
+  if (best) teleport(lobby, a, best[0], best[1]);
+}
+const evaluateSpleef = lobby => lastStanding(lobby, 'spleefer', '🌊');
+function endSpleef(lobby) {
+  endGame(lobby, { headline: '🌊 Lejárt az idő', explain: 'Aki a tutajon maradt, mind nyert.', winners: roleAlive(lobby, 'spleefer').map(p => p.id) });
+}
+
 /* ============================================================ visszajátszás */
 
 /** A játék végén megmutatott „Mi történt valójában?” idővonalhoz jegyzi fel az eseményeket. */
@@ -3155,7 +3486,8 @@ function speedOf(lobby, a) {
   const wolf = (a.wolfForm ? WOLF_SPEED * (eventIs(lobby, 'moon') ? 1.15 : 1) : 1) * (a.slowUntil > now() ? 0.7 : 1)   // késsel megsebezve lassabb
     * (a.disguise ? DISGUISE_SLOW : 1)   // tárgynak álcázva lassabb
     * (GAME(lobby) && GAME(lobby).bomb && GAME(lobby).bomb.holder === a.pid ? BOMB_HOLDER_SPEED : 1)   // a bombás gyorsabb
-    * (GAME(lobby) && GAME(lobby).sv ? svSpeed(a) : 1);   // pajzzsal, íjjal, evés közben lassabb
+    * (GAME(lobby) && GAME(lobby).sv ? svSpeed(a) : 1)
+    * (a.su && a.su.chargeAt ? 0.7 : 1);   // sumo: lökésre készülve lassabb   // pajzzsal, íjjal, evés közben lassabb
   return FALU.SPEED * wolf * NEEDS.speedMul(lobby, needsCtx(lobby), a);
 }
 
@@ -3542,8 +3874,9 @@ function snapshotFor(lobby, pid) {
     }
     const row = [id, Math.round(a.x * 10) / 10, Math.round(a.y * 10) / 10, a.dir, a.moving ? 1 : 0, flags, actCode(a)];
     const fighter = game && game.sv && a.sv && a.alive;
-    if (armed || bow || fighter) row.push(Math.round((a.aim == null ? DIR_ANGS[a.dir | 0] : a.aim) * 100) / 100);
+    if (armed || bow || fighter || (game && (game.sumo || game.sp) && a.alive)) row.push(Math.round((a.aim == null ? DIR_ANGS[a.dir | 0] : a.aim) * 100) / 100);
     if (fighter) (out.sv = out.sv || {})[id] = svRow(a);
+    if (game && game.sumo && a.su && a.alive) (out.su = out.su || {})[id] = [a.su.tired, a.su.chargeAt ? 1 : 0];
     // Farkasalakban a bundája (név nélkül is látszik — aki ismeri, felismerheti).
     if (a.wolfForm && a.look && a.look.fur) { if (row.length < 8) row.push(null); row.push(a.look.fur); }
     out.p.push(row);
@@ -3640,6 +3973,7 @@ function actionsFor(lobby, a) {
   if (isHide(lobby)) return withPassage(lobby, a, hideActions(lobby, a));
   if (isBomb(lobby)) return withPassage(lobby, a, bombActions(lobby, a));
   if (isSurvive(lobby)) return withPassage(lobby, a, svActions(lobby, a));
+  if (isSumo(lobby) || isSpleef(lobby)) return out;
   return withPassage(lobby, a, villageActions(lobby, a, game, t));
 }
 
@@ -4113,6 +4447,8 @@ function tickPlay(lobby, t) {
   if (isHide(lobby)) return tickHide(lobby, t);
   if (isBomb(lobby)) return tickBomb(lobby, t);
   if (isSurvive(lobby)) return tickSurvive(lobby, t);
+  if (isSumo(lobby)) return tickSumo(lobby, t);
+  if (isSpleef(lobby)) return tickSpleef(lobby, t);
 
   for (const a of Object.values(g.avatars)) {
     if (a.alive && a.dyingUntil && t >= a.dyingUntil) die(lobby, a.pid, 'wolf');

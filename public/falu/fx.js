@@ -249,6 +249,48 @@
         return ['thunk'];
       },
       svDrop() { return ['thock']; },
+      // Sumo: lökés (fehér ív, por), találat, nekirontás (porcsík), kiesés
+      suShove(m) {
+        const g = scene.add.graphics().setDepth(DARK_DEPTH - 1), r = 14 + (m.c || 0) * 6;
+        g.lineStyle(2 + (m.c || 0) * 2, 0xffffff, 0.7); g.beginPath(); g.arc(m.x, m.y - 7, r, m.ang - 0.9, m.ang + 0.9); g.strokePath();
+        scene.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+        spray(4 + Math.round((m.c || 0) * 6), m.x + Math.cos(m.ang) * 10, m.y - 2, { key: 'puff', color: [0xe0cf9a, 0xc8b070], angle: m.ang, spread: 0.8, speed: [6, 14], grow: 1.6, scale: 0.25, life: 380, alpha: 0.6 });
+        return [(m.c || 0) > 0.6 ? 'swingHeavy' : 'swing'];
+      },
+      suHit(m) {
+        spray(8, m.x, m.y - 8, { color: [0xffffff, 0xfff2b0], angle: m.ang, spread: 1, speed: [8, 18], life: 280, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        spray(5, m.x, m.y - 1, { key: 'puff', color: [0xe0cf9a], angle: m.ang + Math.PI, spread: 0.7, speed: [4, 10], grow: 1.8, scale: 0.3, life: 500, alpha: 0.55 });
+        return ['punch', 'thud'];
+      },
+      suDash(m) {
+        for (let i = 0; i < 6; i++) spray(1, m.x + Math.cos(m.ang) * i * 7, m.y - 1 + Math.sin(m.ang) * i * 7, { key: 'puff', color: 0xe0cf9a, speed: [1, 4], grow: 1.8, scale: 0.28, life: 450, alpha: 0.55 });
+        return ['whoosh'];
+      },
+      suOut(m) {
+        spray(16, m.x, m.y - 4, { key: 'puff', color: [0xe0cf9a, 0xc8b070, 0xffffff], speed: [8, 24], grow: 2.4, scale: 0.4, life: 800, alpha: 0.7 });
+        return ['crash', 'thud'];
+      },
+      // Spleef: csákányütés (forgács), a deszka letörik (szilánk + csobbanás), kő repül, valaki a vízbe esik
+      spHack(m) { spray(5, m.x, m.y - 2, { color: [0xc9a36a, 0x8a5f35], speed: [4, 12], gravity: 8, life: 450 }); return ['chop']; },
+      spBreak(m) {
+        spray(10, m.x, m.y, { color: [0x8a5f35, 0xa8774a, 0x6b4a2b], speed: [6, 18], gravity: 10, life: 650 });
+        spray(10, m.x, m.y - 2, { color: [0xd8f0ff, 0x8ac4e8, 0xffffff], angle: -Math.PI / 2, spread: 1.3, speed: [8, 22], gravity: 14, life: 600, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['splinter', 'splash'];
+      },
+      spStone(m) {
+        const img = scene.add.image(m.x, m.y - 8, 'dot').setTint(0x8a8a90).setScale(2.4).setDepth(DARK_DEPTH - 1);
+        const sh = scene.add.ellipse(m.x, m.y, 6, 3, 0x000000, 0.3).setDepth(0.5);
+        const o = { k: 0 };
+        scene.tweens.add({ targets: o, k: 1, duration: m.ms, ease: 'Linear',
+          onUpdate: () => { const x = m.x + (m.tx - m.x) * o.k, y = m.y + (m.ty - m.y) * o.k; img.setPosition(x, y - 8 - Math.sin(o.k * Math.PI) * 26); sh.setPosition(x, y); },
+          onComplete: () => { img.destroy(); sh.destroy(); spray(6, m.tx, m.ty, { color: [0xc9a36a, 0x8a8a90], speed: [4, 12], gravity: 8, life: 400 }); SND.play('thunk', { dx: m.tx - c0.x, dy: m.ty - c0.y, range: 14 * T }); } });
+        const c0 = { x: scene.cameras.main.midPoint.x, y: scene.cameras.main.midPoint.y };
+        return ['whoosh'];
+      },
+      spFall(m) {
+        spray(18, m.x, m.y - 4, { color: [0xd8f0ff, 0x8ac4e8, 0xffffff, 0x2f7ab0], angle: -Math.PI / 2, spread: 1.5, speed: [10, 30], gravity: 18, life: 800, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        return ['splash', 'gasp'];
+      },
       // csillogás (legendás holmi, aranypáncél, ital hatása), szédülés (buzogány)
       svGlint(m) { spray(1, m.x, m.y, { color: m.c || 0xffd84a, angle: -Math.PI / 2, spread: 1.2, speed: [2, 6], life: 600, blend: 'ADD', depth: DARK_DEPTH + 3, scale: 0.8 }); return []; },
       svStun(m) {
