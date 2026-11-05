@@ -54,6 +54,13 @@
 
   const serverNow = () => Date.now() + timeOffset;
 
+  // Túlélőverseny (harc): HUD, táska, fegyverek, nyilak, ládák, kör — az arena.js-ben
+  const ARENA = window.FALU_ARENA({
+    S, me, ents, T, serverNow, send: m => sendMsg(m), toast: t => toast(t), scene: () => scene, area: () => area,
+    textureFor: look => textureFor(look), hiddenBehind: (e, id, vp) => hiddenBehind(e, id, vp), BANNER,
+    get UI() { return UI; }, get touch() { return touchDevice; }
+  });
+
   /* ------------------------------------------------------------ munkamenet */
 
   function loadSession() {
@@ -141,6 +148,7 @@
     if (e.key === 'Enter' && !typing() && !UI.modalOpen()) { e.preventDefault(); chatInput.focus(); return; }
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (KEYMAP[e.code]) { me.keys[KEYMAP[e.code]] = true; e.preventDefault(); return; }
+    if (ARENA.onKey(e, true)) return;
     if (e.code === 'KeyE' && !e.repeat && tryFire()) return;
     if ((e.code === 'KeyE' || e.code === 'KeyR') && !e.repeat) {
       const k = e.code === 'KeyE' ? 'E' : 'R';
@@ -168,9 +176,10 @@
   });
   document.addEventListener('keyup', e => {
     if (KEYMAP[e.code]) me.keys[KEYMAP[e.code]] = false;
+    if (ARENA.onKey(e, false)) return;
     if (e.code === 'KeyE' || e.code === 'KeyR') sendMsg({ t: 'act', k: e.code === 'KeyE' ? 'E' : 'R', on: false });
   });
-  window.addEventListener('blur', releaseKeys);
+  window.addEventListener('blur', () => { releaseKeys(); ARENA.release(); });
   document.addEventListener('click', e => { if (e.target.closest('button')) SND.play('click'); });
 
   /* -------------------------------------------- érintőképernyős vezérlés */
@@ -395,6 +404,7 @@
   }
 
   function onMessage(m) {
+    if (ARENA.onMessage(m)) return;
     switch (m.t) {
       case 'hello': {
         S.myId = m.you;
@@ -426,7 +436,8 @@
         {
           // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
           const v = S.settings && S.settings.variant;
-          const sub = v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
+          const sub = v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name
+            : v === 'survive' ? '⚔️ Túlélőverseny — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
           let shown = false;
           const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
           document.addEventListener('rolecardclosed', show);
@@ -442,11 +453,12 @@
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
         S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun();
         S.hide = null; S.props = null; S.dk = null; S.disguise = null; S.bomb = null; S.rb = null; renderHuntHud();
+        ARENA.reset();
         { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) { qb.textContent = '🍖'; qb.hidden = false; } }
         for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
         break;
-      case 's': S.dk = m.dk || null; S.props = m.props || null; S.rb = m.rb || null; applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
+      case 's': S.dk = m.dk || null; S.props = m.props || null; S.rb = m.rb || null; ARENA.onSnap(m); applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
       case 'fix': me.x = m.x; me.y = m.y; break;
       case 'lit': S.lit = new Set(m.h); break;
       case 'toast': toast(m.text); logLine(null, m.text); break;
@@ -480,7 +492,8 @@
         SND.play('bell');
         break;
       case 'fx':
-        if (FX) FX.effect(m, listener(), S.myId, ents);
+        if (FX && !ARENA.skipFx(m)) FX.effect(m, listener(), S.myId, ents);
+        ARENA.onFx(m);
         {
           // Akit eltaláltak, egy pillanatra fehéren felvillan; a közelben eldördülő lövés kicsit megrázza a képet.
           const vic = ents.get(m.hit || m.victim);
@@ -529,7 +542,7 @@
       case 'fires': S.fires = new Set(m.h); break;
       case 'coins':
         S.coins = m; drawCoins(); renderHuntHud(); renderGearShop(); break;
-      case 'lamp': S.huntLamp = m.on; renderHuntHud(); SND.play('lantern'); break;
+      case 'lamp': S.huntLamp = m.on; renderHuntHud(); ARENA.refresh(); SND.play('lantern'); break;
       case 'gear':
         S.gear = m;   // readyAt: szerveridő, mint a puskánál
         renderHuntHud(); renderGearShop();
@@ -758,6 +771,7 @@
       // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
       for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel', 'bombSpr']) e[k] = null;
       FX = null; scene = null; camKey = ''; lastArea = null;
+      ARENA.sceneChanged();
       phaserGame.destroy(true);
       phaserGame = null;
     }
@@ -807,6 +821,7 @@
     scene = this;
     if (/[?&]debug=1/.test(location.search)) {   // fejlesztéshez: a jelenet és egy effekt-indító a konzolból
       window.FALU_SCENE = this;
+      window.FALU_SV = ARENA;
       window.FALU_FX_TEST = m => FX && FX.effect(Object.assign({ area }, m), listener(), S.myId, ents);
     }
     INDOOR_LIGHTS = indoorLights();
@@ -1043,14 +1058,18 @@
     // Célzóvonal (csak a sajátunk) és a farkas támadókörei
     this.aimGfx = this.add.graphics().setDepth(DARK_DEPTH_UI);
     this.reachGfx = this.add.graphics().setDepth(0.4);
+    this.input.mouse.disableContextMenu();
     this.input.on('pointerdown', p => {
+      if (ARENA.pointerDown(p, p.positionToCamera(this.cameras.main))) return;
       if (p.button !== 0) return;
       const w = p.positionToCamera(this.cameras.main);
       if (armedMe() && p.wasTouch) { me.touchAim = p; return; }   // érintésnél: húzd a célra, engedd el
       if (armedMe()) tryFire(w.x, w.y);
       else if (wolfMe()) tryClaw(w.x, w.y);
     });
+    this.input.on('wheel', (p, objs, dx, dy) => { ARENA.onWheel(dy); });
     this.input.on('pointerup', p => {
+      if (ARENA.pointerUp(p, p.positionToCamera(this.cameras.main))) return;
       if (me.touchAim !== p) return;
       me.touchAim = null;
       const w = p.positionToCamera(this.cameras.main);
@@ -1074,7 +1093,7 @@
     ART.addWalkFrames(tex, canvas);   // emote-karállások (12+) és a járás köztes kockái (40+)
   }
 
-  const lookKey = look => look ? [look.skin, look.hair, look.style, look.tunic, look.hat, look.extra, look.shirt | 0, look.pants | 0, look.shoes | 0].join('-') : 'x';
+  const lookKey = look => look ? [look.skin, look.hair, look.style, look.tunic, look.hat, look.extra, look.shirt | 0, look.pants | 0, look.shoes | 0, look.arm || ''].join('-') : 'x';
 
   function textureFor(look) {
     const key = 'ch_' + lookKey(look);
@@ -1340,6 +1359,7 @@
   function destroyEnt(e) {
     if (FX) FX.forget(e);
     for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel', 'bombSpr']) if (e[k]) e[k].destroy();
+    ARENA.forget(e);
   }
 
   function showBubble(e, text) {
@@ -1447,6 +1467,8 @@
     if (c.phase === 'night') return Math.min(1, (c.end - t) / DAWN_MS);
     // Vadászat: a kör 20%-ánál kezd sötétedni, a 40%-ára teljes az éj (a szerver 30%-tól számít éjszakának).
     if (c.phase === 'hunt' || c.phase === 'seek') return Math.max(0, Math.min(1, ((t - c.start) / Math.max(1, c.end - c.start) - 0.2) / 0.2));
+    // Túlélőverseny: a vége felé sötétedik (a szerver a 65%-tól számít éjszakának)
+    if (c.phase === 'survive') return Math.max(0, Math.min(1, ((t - c.start) / Math.max(1, c.end - c.start) - 0.55) / 0.2));
     if (c.next === 'night') return Math.max(0, 1 - (c.end - t) / DUSK_MS);
     return 0;
   }
@@ -2018,7 +2040,8 @@
     if (me.ready) {
       let vx = 0, vy = 0;
       const accused = S.trial && S.trial.pid === S.myId && S.clock && (S.clock.phase === 'trial' || S.clock.phase === 'judge');
-      const frozen = S.dying || S.peek || S.hold || accused || (self && (self.flags & 32)) || chatFocused || UI.modalOpen();
+      const kbAt = ARENA.kbPos();   // túlélőverseny: hátralökés közben a szerver visz
+      const frozen = S.dying || S.peek || S.hold || accused || (self && (self.flags & 32)) || chatFocused || UI.modalOpen() || !!kbAt;
       let analog = 1;
       if (!frozen) {
         if (me.keys.left) vx -= 1;
@@ -2036,7 +2059,7 @@
       if (vx) me.dir = vx < 0 ? 1 : 2;
       if (Math.abs(vy) > Math.abs(vx)) me.dir = vy < 0 ? 3 : 0;
       // Elővett puskával arra nézel, amerre célzol (egér, telefonon a joystick iránya).
-      const armed = armedMe();
+      const armed = armedMe() || ARENA.wantsAim();
       if (armed) {
         if (touchDevice) {
           // Telefonon: ujjal a pályán húzva célzol (a célzóvonal követi), felengedve lősz.
@@ -2049,10 +2072,11 @@
         }
         me.dir = dirOfAng(me.aim);
       }
-      this.game.canvas.style.cursor = (armed || wolfMe()) && !touchDevice ? 'none' : '';
-      const sp = F.SPEED * (wolf ? 1.35 : 1) * (S.needs.spd || 1);
+      this.game.canvas.style.cursor = touchDevice ? '' : ARENA.active() && S.alive ? 'crosshair' : (armed || wolfMe()) ? 'none' : '';
+      const sp = F.SPEED * (wolf ? 1.35 : 1) * (S.needs.spd || 1) * ARENA.speedMul();
       const ox = me.x, oy = me.y;
-      [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
+      if (kbAt) [me.x, me.y] = kbAt;
+      else [me.x, me.y] = F.move(me.x, me.y, vx * sp * dt, vy * sp * dt);
       // Ha a gazda bekapcsolta, nem léphetsz bele a többiekbe (tengelyenként csúszol mellettük).
       if (S.settings.bump && S.settings.variant === 'village' && S.phase === 'play' && S.alive && (me.x !== ox || me.y !== oy)) {
         const hit = (x, y) => [...ents].some(([id, e]) => id !== S.myId && e.seen && !(e.flags & (2 | 4 | 2048 | 128)) &&
@@ -2066,6 +2090,7 @@
 
       const pos = { x: +me.x.toFixed(1), y: +me.y.toFixed(1), d: me.dir, m: me.moving ? 1 : 0 };
       if (armed) pos.a = +me.aim.toFixed(2);
+      if (me.kbSeq) pos.k = me.kbSeq;   // a szerver így tudja, hogy a hátralökés után küldtük
       const state = pos.x + ',' + pos.y + ',' + pos.d + ',' + pos.m + ',' + (pos.a == null ? '' : pos.a);
       const tx = Math.floor(me.x / T);
       const doorTile = F.tileAt(tx, Math.floor((me.y - 5) / T));
@@ -2077,7 +2102,7 @@
         me.doorAt = time;
         sendMsg(Object.assign({ t: 'exit' }, pos));
         me.sent = state; me.sentAt = time;
-      } else if (time - me.sentAt >= SEND_MS && (state !== me.sent || time - me.sentAt > 1000)) {
+      } else if (!kbAt && time - me.sentAt >= SEND_MS && (state !== me.sent || time - me.sentAt > 1000)) {
         sendMsg(Object.assign({ t: 'mv' }, pos));
         me.sent = state; me.sentAt = time;
       }
@@ -2130,7 +2155,7 @@
       const ex = Math.round(e.x), ey = Math.round(e.y);
       const isWolfForm = e.flags & 1, dying = e.flags & 2, ghost = e.flags & 4, scent = e.flags & 128, asleep = e.flags & 2048;
       const disg = (e.flags & 131072) && e.prop ? e.prop : null;   // bújócska: tárggyá álcázva
-      const tex = disg ? 'hp-' + disg : isWolfForm ? wolfTexture(e.fur) : (e.humanKey || 'wolf');
+      const tex = disg ? 'hp-' + disg : isWolfForm ? wolfTexture(e.fur) : (ARENA.texFor(e, id) || e.humanKey || 'wolf');
       if (e.sprite.texture.key !== tex) e.sprite.setTexture(tex, 0);
       const pass = e.sprite.texture.has(40);   // vannak-e a lapon köztes járáskockák (embernek igen, farkasnak nem)
       const frame = disg ? 0 : ART.walkFrame(e.dir, time, e.moving && !dying, pass);
@@ -2203,6 +2228,7 @@
         }
         e.zzz.setVisible(true).setPosition(e.x + 6 + Math.sin(time / 500) * 2, e.y - 16 - (time / 60 % 6)).setAlpha(0.5 + 0.5 * Math.sin(time / 300));
       } else if (e.zzz) e.zzz.setVisible(false);
+      ARENA.drawEnt(e, id, visible && !hidden && !disg, time, dt);
       if (e.bubble) e.bubble.setVisible(visible && !hidden).setPosition(ex, ey - 29);
     }
 
@@ -2223,6 +2249,7 @@
     }
     drawProps(this, vp, k);
     drawRollingBomb(this, vp, time);
+    ARENA.frame(time, dt, vp, level);
     if (S.bomb && (S.bomb.holder || S.rb) && S.phase === 'play' && time >= (this.nextTick || 0)) {
       this.nextTick = time + (S.bomb.urgent ? 260 : 900);
       const hb = S.bomb.holder ? ents.get(S.bomb.holder) : { x: S.rb[0], y: S.rb[1] };

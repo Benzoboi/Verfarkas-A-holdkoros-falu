@@ -210,6 +210,46 @@
     }
 
     const EFFECTS = {
+      // Túlélőverseny: találat (vér, pengével több), kivédett csapás (szikra / forgács), kiesés, láda, gyógyulás
+      svHit(m) {
+        const blade = m.k === 'arrow' || (m.w && m.w !== 'fist');
+        if (m.k !== 'zone') {
+          blood(m.x, m.y - 8, { n: blade ? 10 + Math.round(m.dmg * 2) : 5, angle: m.ang, spread: 0.9, speed: [6, 16 + m.dmg * 2] });
+          if (blade && m.dmg >= 3) splat(m.x + Math.cos(m.ang) * 6, m.y + Math.sin(m.ang) * 3, 3, 4);
+        } else spray(6, m.x, m.y - 8, { color: [0xc0302a, 0x7a1a1a], speed: [3, 8], life: 500, alpha: 0.8 });
+        return m.k === 'zone' ? ['hurt'] : blade ? ['cut'] : ['punch'];
+      },
+      svBlock(m) {
+        const fx_ = m.x + Math.cos(m.ang + Math.PI) * 6, fy = m.y - 8 + Math.sin(m.ang + Math.PI) * 4;
+        spray(8, fx_, fy, { color: [0xfff2b0, 0xffffff, 0xffc060], speed: [8, 20], life: 260, blend: 'ADD', depth: DARK_DEPTH + 3, angle: m.ang + Math.PI, spread: 1.2 });
+        return ['clang'];
+      },
+      svBreak(m) {
+        spray(14, m.x, m.y - 8, { color: [0x8a5a2a, 0xb8844c, 0x5e3a1c, 0xaab0ba], speed: [8, 24], gravity: 12, life: 700 });
+        return ['splinter'];
+      },
+      svKO(m) {
+        blood(m.x, m.y - 8, { n: 22, speed: [8, 24] });
+        splat(m.x, m.y, 8, 7);
+        spray(10, m.x, m.y - 6, { key: 'puff', color: [0xd8d0e0, 0xa8a0b8], speed: [4, 14], grow: 2.4, scale: 0.4, life: 900, alpha: 0.7 });
+        return ['ko', 'thud'];
+      },
+      svChest(m) {
+        spray(m.gold ? 20 : 8, m.x, m.y - 8, { color: m.gold ? [0xffe08a, 0xfff6c8, 0xf2c94c] : [0xffe9a0, 0xd8c08a], angle: -Math.PI / 2, spread: 1.3, speed: [8, 22], life: 600, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        return m.gold ? ['chestOpen', 'fanfare'] : ['chestOpen'];
+      },
+      svPick(m) { spray(5, m.x, m.y - 3, { color: [0xffffff, 0xffe9a0], angle: -Math.PI / 2, spread: 1.4, speed: [4, 10], life: 350, blend: 'ADD', depth: DARK_DEPTH + 3 }); return [/^(head|body|legs|feet|shield)/.test(m.k || '') ? 'equip' : 'pickup']; },
+      svHeal(m) { spray(10, m.x, m.y - 10, { color: [0x9fe59a, 0xd8ffd0], angle: -Math.PI / 2, spread: 0.9, speed: [6, 14], life: 700, blend: 'ADD', depth: DARK_DEPTH + 3 }); return ['heal']; },
+      svUse(m) { return [m.k === 'potion' ? 'drink' : 'eat']; },
+      svDraw() { return ['bowDraw']; },
+      svLoose() { return ['twang']; },
+      svSwing(m) { return [m.w === 'fist' ? 'swingLight' : m.w === 'knife' ? 'swingLight' : /^sword[IG]/.test(m.w) ? 'swingHeavy' : 'swing']; },
+      svLand(m) {
+        spray(4, m.x, m.y - 2, { color: m.wall ? [0xb8a888, 0x8a7a68] : [0x9a8a68, 0x6e8a4a], speed: [3, 8], life: 300 });
+        return ['thunk'];
+      },
+      svDrop() { return ['thock']; },
+      svFeast() { return ['bell']; },
       // Bombás fogócska: robbanás, átadás, a kanóc meggyullad
       boom(m) {
         spray(26, m.x, m.y - 8, { color: [0xffe08a, 0xff9a30, 0xe0402e, 0xffffff], speed: [14, 40], life: 650, blend: 'ADD', depth: DARK_DEPTH + 3, scale: 1.4 });

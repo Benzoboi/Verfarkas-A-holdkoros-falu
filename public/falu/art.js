@@ -2527,12 +2527,71 @@
     } else if (hat === 25) {                            // nyuszifül
       for (const x of [6, 9]) { p.rect(x, -4 + b, 2, 5, '#f6f6f2'); p.px(x + (back ? 0 : 1), -3 + b, '#f0a0b8'); p.px(x + (back ? 0 : 1), -2 + b, '#f0a0b8'); }
     }
+    // Túlélőverseny: a felvett páncél (négy számjegy: fej, test, láb, lábfej — 1 bőr, 2 vas, 3 arany)
+    if (look.arm) drawArmor(c, p, String(look.arm), { dir, f, b, front, back, side, backX, arm, skin, emote: !!emoteArms });
     // Emote-karok (integetés, taps, izmozás…): a kar a ruha színe, a kéz bőrszínű (páncélban kesztyűs)
     if (emoteArms) {
       const hand = sh === 6 || sh === 17 ? shade(arm, 1.15) : skin;
       for (const [pts, hands] of ARM_POSES[arms]) {
         for (const [x, y] of pts) p.px(x, y, arm);
         for (const [x, y] of hands) p.px(x, y, hand);
+      }
+    }
+  }
+
+  // Páncélszínek szintenként: [alap, árnyék, csillanás] — bőr, vas, arany
+  const ARMOR_COL = [null, ['#8a5a30', '#5e3a1c', '#b8844c'], ['#aab0ba', '#6a707a', '#eef2f6'], ['#e8c040', '#a07a1e', '#fff2a8']];
+  /**
+   * A páncél a kész alakra: sisak a fejre, mellvért vállvérttel a testre. A láb- és lábfejvértnél a már megrajzolt
+   * lábak képpontjait színezzük át — így minden lépéskockán és minden irányból a lábon marad.
+   */
+  function drawArmor(c, p, code, o) {
+    const [h, bd, lg, ft] = code.split('').map(Number);
+    const { dir, f, b, front, back, side, backX } = o;
+    if (lg || ft) {
+      const img = c.getImageData(0, 0, CH_W, CH_H), d = img.data;
+      const on = (x, y) => x >= 0 && x < CH_W && d[((y + OY) * CH_W + x) * 4 + 3] >= 200;
+      const out = [];
+      for (let y = 12; y <= 14; y++) for (let x = 3; x < 14; x++) {
+        const tier = y === 14 ? ft : lg;
+        if (!tier || !on(x, y)) continue;
+        const C = ARMOR_COL[tier];
+        out.push([x, y, !on(x + 1, y) ? C[1] : !on(x - 1, y) || (y === 12 && tier > 1) ? C[2] : C[0]]);
+      }
+      for (const [x, y, col] of out) p.px(x, y, col);
+    }
+    if (bd) {
+      const [m, dk, hi] = ARMOR_COL[bd];
+      if (!side && !o.emote && bd > 1) { p.rect(4, 8 + b, 1, 3, dk); p.rect(12, 8 + b, 1, 3, dk); }   // láncing az ujjakon
+      p.rect(5, 8 + b, 7, 4 - b, m);
+      p.rect(5, 8 + b, 7, 1, hi);
+      p.rect(11, 9 + b, 1, 3 - b, dk);
+      if (bd === 1) { if (!back) { p.px(8, 9 + b, dk); p.px(8, 10 + b, dk); p.px(7, 9 + b, hi); p.px(9, 10 + b, hi); } }   // fűzés
+      else {
+        if (front) { p.px(8, 9 + b, hi); p.rect(8, 10 + b, 1, 2 - b, dk); }
+        p.rect(5, 11, 7, 1, dk);                                                           // öv
+        if (bd === 3 && front) p.px(8, 9 + b, '#d83a3a');                                  // drágakő
+      }
+      if (!side) { p.rect(3, 8 + b, 2, 2, m); p.rect(12, 8 + b, 2, 2, m); p.px(3, 8 + b, hi); p.px(13, 9 + b, dk); }   // vállvért
+      else {
+        // oldalnézetben a kar a test előtt van: újra rá kell rajzolni (páncélban kesztyűsen)
+        const sw = f === 1 || f === 4 ? 1 : f === 2 || f === 3 ? -1 : 0, ax = dir === 1 ? 8 + sw : 8 - sw;
+        p.rect(ax, 9 + b, 1, 3, bd > 1 ? dk : o.arm); p.px(ax, 12 + b, bd > 1 ? m : o.skin);
+        p.rect(7, 8 + b, 3, 2, m); p.px(7, 8 + b, hi);
+      }
+    }
+    if (h) {
+      const [m, dk, hi] = ARMOR_COL[h];
+      if (h === 1) {                                     // bőrsapka
+        p.rect(5, 0 + b, 7, 3, m); p.rect(4, 2 + b, 9, 1, dk); p.rect(6, 0 + b, 2, 1, hi);
+        if (back) p.rect(5, 3 + b, 7, 2, m);
+      } else {                                           // sisak: kupola, tarkóvédő, elöl orrvédő; az aranyon taréj
+        p.rect(5, -1 + b, 7, 1, m); p.rect(4, 0 + b, 9, 3, m);
+        p.rect(5, -1 + b, 3, 1, hi); p.px(4, 0 + b, hi); p.rect(12, 0 + b, 1, 3, dk);
+        if (front) { p.rect(4, 3 + b, 1, 4, m); p.rect(12, 3 + b, 1, 4, dk); p.rect(5, 3 + b, 7, 1, dk); p.px(8, 4 + b, m); p.px(8, 5 + b, m); }
+        else if (back) { p.rect(4, 3 + b, 9, 4, m); p.rect(4, 6 + b, 9, 1, dk); }
+        else { p.rect(backX - 1, 3 + b, 4, 4, m); p.rect(dir === 1 ? 4 : 11, 3 + b, 2, 1, dk); }
+        if (h === 3) { p.rect(7, -3 + b, 3, 2, '#c0443a'); p.px(8, -4 + b, '#e86a5a'); }
       }
     }
   }

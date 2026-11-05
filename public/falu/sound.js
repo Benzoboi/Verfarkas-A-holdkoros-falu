@@ -319,6 +319,34 @@
       tone('triangle', 420, t, 0.06, out, 0.4, 0.002);
       burst(t, 0.05, out, { type: 'bandpass', freq: 1600, peak: 0.5 });
     },
+    /* ---- Túlélőverseny ---- */
+    // suhintás: rövid, süvítő légáram (a kard mélyebb és hosszabb, a kés éles és rövid)
+    swing({ t, out }) { burst(t, 0.16, out, { type: 'bandpass', freq: 700, endFreq: 2600, q: 1.4, peak: 0.32, a: 0.02 }); },
+    swingHeavy({ t, out }) { burst(t, 0.22, out, { type: 'bandpass', freq: 420, endFreq: 1800, q: 1.2, peak: 0.4, a: 0.03 }); tone('sine', 140, t, 0.12, out, 0.08, 0.02, 90); },
+    swingLight({ t, out }) { burst(t, 0.09, out, { type: 'bandpass', freq: 1800, endFreq: 4200, q: 2, peak: 0.24, a: 0.01 }); },
+    // találat: tompa puffanás + csattanás; pengével éles vágás
+    punch({ t, out }) { tone('sine', 120, t, 0.08, out, 0.5, 0.002, 60); burst(t, 0.06, out, { freq: 500, peak: 0.45, a: 0.002 }); },
+    cut({ t, out }) { burst(t, 0.05, out, { type: 'highpass', freq: 2600, peak: 0.5, a: 0.001 }); tone('sine', 150, t, 0.1, out, 0.45, 0.002, 70); burst(t + 0.01, 0.12, out, { freq: 800, peak: 0.3 }); },
+    hurt({ t, out }) { tone('sawtooth', 240, t, 0.1, out, 0.07, 0.01, 150); },
+    // pajzs: fémes csengés (vaspajzs) / fakopogás
+    clang({ t, out }) {
+      [1240, 1870, 2630].forEach((f, i) => tone('triangle', f, t, 0.35 - i * 0.08, out, 0.12 - i * 0.03, 0.002));
+      burst(t, 0.05, out, { type: 'highpass', freq: 3000, peak: 0.5, a: 0.001 });
+    },
+    thock({ t, out }) { tone('triangle', 260, t, 0.08, out, 0.4, 0.002, 140); burst(t, 0.05, out, { type: 'bandpass', freq: 900, q: 2, peak: 0.4 }); },
+    splinter({ t, out }) { for (let i = 0; i < 5; i++) burst(t + i * 0.03, 0.05, out, { type: 'bandpass', freq: 1500 + Math.random() * 1500, q: 2, peak: 0.35 }); tone('triangle', 180, t, 0.15, out, 0.3, 0.002, 80); },
+    // íj: a húr megfeszül (nyikorgás), elengedve pendül
+    bowDraw({ t, out }) { tone('triangle', 180, t, 0.5, out, 0.05, 0.15, 260); burst(t, 0.45, out, { type: 'bandpass', freq: 1200, q: 4, peak: 0.05, a: 0.2 }); },
+    twang({ t, out }) { tone('triangle', 330, t, 0.22, out, 0.3, 0.002, 180); burst(t, 0.12, out, { type: 'bandpass', freq: 2200, endFreq: 600, q: 1, peak: 0.25, a: 0.002 }); },
+    thunk({ t, out }) { tone('sine', 210, t, 0.06, out, 0.4, 0.002, 120); burst(t, 0.04, out, { type: 'bandpass', freq: 1300, q: 2, peak: 0.35 }); },
+    // láda nyílik (zsanér + fa koppanás), holmi felvétele, felöltözés
+    chestOpen({ t, out }) {
+      tone('triangle', 300, t, 0.25, out, 0.06, 0.05, 520); burst(t + 0.05, 0.2, out, { type: 'bandpass', freq: 1500, q: 5, peak: 0.08, a: 0.06 });
+      tone('triangle', 160, t + 0.32, 0.08, out, 0.4, 0.002, 90); burst(t + 0.32, 0.06, out, { freq: 500, peak: 0.3 });
+    },
+    pickup({ t, out }) { tone('square', 660, t, 0.04, out, 0.05, 0.002); tone('square', 990, t + 0.05, 0.06, out, 0.05, 0.002); },
+    equip({ t, out }) { for (let i = 0; i < 3; i++) tone('triangle', 1500 + i * 400, t + i * 0.045, 0.08, out, 0.06, 0.002); burst(t, 0.1, out, { type: 'highpass', freq: 4000, peak: 0.12 }); },
+    ko({ t, out }) { tone('sine', 220, t, 0.5, out, 0.25, 0.01, 60); burst(t, 0.3, out, { freq: 300, peak: 0.5 }); tone('sine', 70, t + 0.2, 0.3, out, 0.5, 0.004, 40); },
     /* ---- Vadászat 3D ---- */
     // nehéz puskalövés: éles csattanás + mély dörej + zajfarok + visszhang a házfalakról (~180 ms)
     gunshot3d({ t, out }) {

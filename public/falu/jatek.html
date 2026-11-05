@@ -71,6 +71,7 @@
       <button data-variant="village" class="lp-preset"><b>🐺 Vérfarkas falu</b><small>Szerepek, nappal és éjszaka, szavazás, bíróság.</small></button>
       <button data-variant="hunt" class="lp-preset"><b>🎯 Vadászat</b><small>Gyors kör: 1 farkas, 1 puskás vadász, aranygyűjtés.</small></button>
       <button data-variant="bomb" class="lp-preset"><b>💥 Bombás fogócska</b><small>Minijáték: add tovább a bombát, mielőtt nálad robban!</small></button>
+      <button data-variant="survive" class="lp-preset"><b>⚔️ Túlélőverseny</b><small>Harc: gyűjts fegyvert és páncélt a ládákból, és maradj utolsóként talpon!</small></button>
       <button data-variant="hide" class="lp-preset"><b>🙈 Bújócska</b><small>Minijáték: másold le a melletted álló tárgyat, és ne találjanak meg!</small></button>
     </div>
     <div class="hunt-only">
@@ -82,6 +83,11 @@
         akitől kaptad, 1,5 mp-ig nem kaphatja vissza. A bombás kicsit gyorsabb. [E]: eldobod — de csak ha van valaki a közeledben; a bomba a legközelebbi felé gurul,
         és ha mindenki elfut, visszagurul hozzád (az utolsó 5 mp-ben már nem lehet eldobni; ha gurulás közben robban, aki mellette áll, kiesik). Hogy mikor robban, senki sem tudja, csak a ketyegés gyorsul a végén.
         Akinél felrobban, kiesik, és 3 mp múlva új bomba jön. Az nyer, aki utolsóként marad. (Legalább 2 játékos.)</p>
+      <p class="muted small survive-text">Mindenki mindenki ellen, 10 szívvel. A pályán ládák vannak (tartsd nyomva mellettük az [E]-t): kés, kard, íj és nyílvessző,
+        bőr-, vas- és aranypáncél (sisak, mellvért, lábvért, csizma), pajzs, kenyér és gyógyfőzet. Kattintás: támadás — a kard széles ívben suhint és hátralök,
+        a kés gyors, és hátba szúrva duplán sebez; az íjat nyomva tartva ajzod fel. Jobb gomb vagy [Q]: pajzs fel — elölről mindent felfog.
+        1–6 vagy görgő: mit tartasz a kezedben, [Tab]: táska, [G]: eldobás. Az elején 20 mp béke van, aztán szűkülni kezd a kör: aki kívül reked, sebződik.
+        Középen aranyláda is megjelenik. Aki kiesik, annak minden holmija a földre hullik. Az utolsó talpon maradt nyer. (Legalább 2 játékos.)</p>
       <p class="muted small hunt-text">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
         A vadásznál egylövetű puska van (egérrel céloz, kattintásra lő): ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
         A falusiak közben aranyat 🪙 gyűjtenek. A kör közepén besötétedik: kell a lámpás, és jöhet telihold, köd vagy vihar. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
@@ -263,6 +269,9 @@
       <button data-k="T" class="tb" aria-label="Inni">💧</button>
       <button data-k="F" class="tb" aria-label="Lámpás">🏮</button>
       <button data-k="G" class="tb" aria-label="Kaját adni">🎁</button>
+      <button id="tAtk" class="tb big sv-atk" aria-label="Támadás" hidden>⚔️</button>
+      <button id="tBlk" class="tb sv-blk" aria-label="Pajzs" hidden>🛡️</button>
+      <button id="tInv" class="tb sv-inv" aria-label="Táska" hidden>🎒</button>
     </div>
     <div class="tside">
       <button id="tPing" class="tb" aria-label="Jelzés">📍</button>
@@ -336,6 +345,8 @@
 <script src="killcut.js"></script>
 <script src="emotes.js"></script>
 <script src="fx.js"></script>
+<script src="items.js"></script>
+<script src="arena.js"></script>
 <script src="ui.js"></script>
 <script src="game.js"></script>
 </body>

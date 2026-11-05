@@ -1179,7 +1179,7 @@
     ['games', 'Játékok', 'dice'], ['wins', 'Győzelmek', 'trophy'], ['rate', 'Győzelmi arány', 'scales'],
     ['wolfWins', 'Farkasként nyert', 'wolf'], ['kills', 'Áldozatok farkasként', 'skull'], ['wolfShots', 'Lelőtt vérfarkasok', 'gun'],
     ['survived', 'Túlélt körök', 'shield'], ['coins', 'Felszedett érmék', 'coin'], ['bestStreak', 'Leghosszabb győzelmi sorozat', 'fire'],
-    ['huntGames', 'Vadászat körök', 'target'], ['hideGames', 'Bújócska körök', 'zip'], ['bombGames', 'Bombás fogócska körök', 'boom'], ['villageGames', 'Falu körök', 'house']
+    ['huntGames', 'Vadászat körök', 'target'], ['hideGames', 'Bújócska körök', 'zip'], ['bombGames', 'Bombás fogócska körök', 'boom'], ['surviveGames', 'Túlélőverseny körök', 'swords'], ['villageGames', 'Falu körök', 'house']
   ];
   const statOf = (p, k) => k === 'rate' ? (p.games ? Math.round((p.stats.wins | 0) / p.games * 100) + '%' : '—') : (p.stats[k] | 0);
 
@@ -1331,7 +1331,7 @@
     op.innerHTML = '';
     for (const p of partiesOpen) {
       if (party && p.id === party.id) continue;
-      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : p.mode === 'hide' ? '🙈 Bújócska' : p.mode === 'bomb' ? '💥 Bombás fogócska' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
+      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : p.mode === 'hide' ? '🙈 Bújócska' : p.mode === 'bomb' ? '💥 Bombás fogócska' : p.mode === 'survive' ? '⚔️ Túlélőverseny' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
       const b = el('button', 'mini primary', 'Csatlakozom');
       b.onclick = () => send({ t: 'party', op: 'join', party: p.id });
       row.appendChild(b); op.appendChild(row);
@@ -1380,6 +1380,8 @@
     $('goClosed').disabled = !lead; $('goOpen').disabled = !lead;
     const n = party ? party.members.length : 1;
     $('playNote').textContent = !lead ? 'A csapat vezetője indítja a játékot.'
+      : playMode === 'survive'
+        ? 'Túlélőverseny: mindenki mindenki ellen — ládákból gyűjtesz fegyvert, páncélt, pajzsot, és szűkül a kör. Az utolsó talpon maradt nyer. Zárt játék: csak ti ' + n + '-an (3 fő alatt botok töltik fel). Nyílt játék: a párosító idegenekkel tölti fel.'
       : playMode === 'bomb'
         ? 'Bombás fogócska: a bomba érintésre száll át, akinél felrobban, kiesik — az utolsó nyer. Zárt játék: csak ti ' + n + '-an (3 fő alatt botok töltik fel). Nyílt játék: a párosító idegenekkel tölti fel.'
         : playMode === 'hide'

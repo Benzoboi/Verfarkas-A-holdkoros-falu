@@ -1439,6 +1439,138 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ----------------------------------------------- túlélőverseny (harc) */
+  {
+    const { lobby: LS, P: S } = setup(['Vera', 'Zoli', 'Xénia']);
+    say(S.Vera, { t: 'opts', variant: 'survive', map: 'nyar' });
+    FALU.select('nyar', LS.settings.houses, true);
+    say(S.Vera, { t: 'start' });
+    const G = game(LS), sv = G.sv;
+    ok(LS.phase === 'play' && sv && LS.g.clock.phase === 'survive' && Object.values(G.roles).every(r => r === 'fighter'), 'a túlélőverseny elindult, mindenki harcos');
+    ok(sv.chests.length >= 8 && sv.chests.filter(c => c.kind === 'rich').length >= 1, 'ládák a pályán, középen gazdagabbak');
+    ok(Object.values(S).every(x => x.a.sv.hp === 20 && x.ws.last('svme') && x.ws.last('sv').alive === 3), 'mindenkinek 20 életereje van, és tudja, hányan vannak');
+    // láda kinyitása
+    const ch = sv.chests.find(c => c.kind === 'plain');
+    place(S.Vera, ch.x + 6, ch.y);
+    const eo = MODE._internal.actionsFor(LS, S.Vera.a).E;
+    ok(eo && eo.id === 'svOpen' && eo.ms > 0, 'a láda mellett [E]: kinyitni');
+    const lootBefore = sv.loot.length;
+    await hold(S.Vera, 'E');
+    const vs = S.Vera.a.sv, got = vs.hot.filter(Boolean).length + Object.values(vs.eq).filter(Boolean).length;
+    ok(ch.open && (got > 0 || sv.loot.length > lootBefore) && S.Vera.ws.last('flash') && /ládában/.test(S.Vera.ws.last('flash').text), 'kinyitotta: a holmi a táskájába került');
+    // béke: senki sem sebezhet
+    const V = S.Vera, Z = S.Zoli, X = S.Xénia;
+    V.a.sv.hot = [{ k: 'swordI', n: 1 }, null, null, null, null, null]; V.a.sv.sel = 0;
+    place(V, ...plaza(0, 0)); place(Z, ...plaza(14, 0)); place(X, ...plaza(-120, 0));
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.hp === 20, 'a béke alatt nem lehet sebezni');
+    sv.graceUntil = Date.now() - 1;
+    // kardcsapás: sebzés + hátralökés
+    V.a.sv.atkReady = 0; Z.ws.clear();
+    const zx = Z.a.x;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.hp === 15.5, 'a vaskard 4,5-öt sebzett');
+    const kb = Z.ws.last('kb');
+    ok(Z.a.x > zx + 8 && kb && kb.k === Z.a.kbSeq && kb.x === Z.a.x, 'a kard hátralökte (és a kliens is tudja, hova)');
+    // a lökés előtt elküldött lépés nem húzza vissza
+    say(Z, { t: 'mv', x: zx + 1, y: Z.a.y, d: 1, m: 1 });
+    ok(Z.a.x > zx + 8, 'a lökés előtti (úton lévő) lépést a szerver eldobja');
+    await sleep(200);   // a kliens a lökés végén (160 ms) lép újra
+    say(Z, { t: 'mv', x: Z.a.x - 1, y: Z.a.y, d: 1, m: 1, k: Z.a.kbSeq });
+    ok(Math.abs(Z.a.x - (kb.x - 1)) < 0.01, 'a lökés után a kliens innen folytatja');
+    // páncél
+    Z.a.sv.eq.body = { k: 'bodyI', n: 1 }; Z.a.sv.eq.head = { k: 'headI', n: 1 };
+    place(Z, ...plaza(14, 0)); V.a.sv.atkReady = 0; Z.a.sv.hp = 20;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.hp === 17, 'a páncél csökkenti a sebzést (7 védelem: 4,5 helyett 3)');
+    // pajzs: elölről mindent felfog, hátulról nem
+    Z.a.sv.eq.off = { k: 'shieldW', n: 1, d: 18 };
+    say(Z, { t: 'blk', on: 1, a: Math.PI });
+    place(Z, ...plaza(14, 0)); V.a.sv.atkReady = 0; Z.a.sv.hp = 20;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.hp === 20 && Z.a.sv.eq.off.d < 18 && Z.a.sv.block, 'a felemelt pajzs elölről felfogja a csapást (és kopik)');
+    say(Z, { t: 'blk', on: 1, a: 0 });   // hátat fordít
+    Z.a.aim = 0; place(Z, ...plaza(14, 0)); V.a.sv.atkReady = 0;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.hp < 20, 'hátulról a pajzs nem véd');
+    say(Z, { t: 'blk', on: 0 });
+    // íj: felajzás, repülő nyíl
+    Z.a.sv.eq = { head: null, body: null, legs: null, feet: null, off: null };
+    V.a.sv.hot = [{ k: 'bow', n: 1 }, { k: 'arrow', n: 5 }, null, null, null, null]; V.a.sv.sel = 0;
+    place(V, ...plaza(0, 0)); place(Z, ...plaza(70, 0)); Z.a.sv.hp = 20; V.a.sv.atkReady = 0;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(V.a.sv.drawAt > 0, 'az íj felajzva');
+    V.a.sv.drawAt = Date.now() - 1000;
+    say(V, { t: 'atk', on: 0, a: 0 });
+    ok(sv.arrows.length === 1 && V.a.sv.hot[1].n === 4, 'kilőtte: a nyíl repül, eggyel kevesebb vessző');
+    for (let i = 0; i < 20 && sv.arrows.length; i++) await sleep(60);
+    ok(Z.a.sv.hp === 13, 'a teljesen felajzott nyíl 7-et sebzett');
+    // evés
+    Z.a.sv.hot = [{ k: 'bread', n: 2 }, null, null, null, null, null]; Z.a.sv.sel = 0;
+    say(Z, { t: 'atk', on: 1, a: 0 });
+    ok(Z.a.sv.use && Z.a.sv.use.k === 'bread', 'eszik');
+    Z.a.sv.use.until = Date.now();
+    await sleep(120);
+    ok(Z.a.sv.hp === 17 && Z.a.sv.hot[0].n === 1, 'a kenyér 4-et gyógyított');
+    // kör: aki kívül marad, sebződik
+    sv.zone.t0 = Date.now() - 2000; sv.zone.t1 = Date.now() - 1000; sv.zone.r1 = 20;
+    place(X, sv.zone.cx + 200, sv.zone.cy); X.a.sv.hp = 20; sv.zoneAt = 0;
+    await sleep(120);
+    ok(X.a.sv.hp === 19, 'a körön kívül sebződik');
+    sv.zone.r1 = 9999;
+    // kiesés: minden holmija a földre hullik, chatüzenet nincs
+    for (const x of Object.values(S)) x.ws.clear();
+    Z.a.sv.hp = 1; Z.a.sv.eq.feet = { k: 'feetI', n: 1 };
+    V.a.sv.hot = [{ k: 'knife', n: 1 }, null, null, null, null, null]; V.a.sv.sel = 0; V.a.sv.atkReady = 0;
+    place(V, ...plaza(0, 0)); place(Z, ...plaza(12, 0));
+    const before = sv.loot.length;
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(!Z.a.alive && Z.ws.last('ko') && Z.ws.last('ko').by === 'Vera' && sv.loot.length >= before + 2, 'kiesett, a holmija a földre hullott');
+    ok(!Object.values(S).some(x => x.ws.all('say').length || x.ws.all('death').length || x.ws.all('toast').some(m => /legyőz|kiesett|meghalt/i.test(m.text))), 'a kiesésről nincs chatüzenet');
+    ok(G.kills && G.kills[V.id] === 1 && V.ws.last('sv').alive === 2, 'a győztes kapott egy pontot, a számláló csökkent');
+    // felvétel a földről
+    const boots = sv.loot.find(l => l.k === 'feetI');
+    place(V, boots.x, boots.y);
+    const ep = MODE._internal.actionsFor(LS, V.a).E;
+    ok(ep && ep.id === 'svPick', 'a földön heverő holmit fel lehet venni');
+    say(V, { t: 'act', k: 'E', on: true });
+    ok(V.a.sv.eq.feet && V.a.sv.eq.feet.k === 'feetI', 'felvette, és rögtön fel is húzta');
+    // rossz szándékú üzenetek: nem törnek el semmit
+    const lootN = sv.loot.length;
+    for (const m of [{ t: 'drop', s: '__proto__' }, { t: 'drop', s: 'constructor' }, { t: 'swap', i: -1, j: 99 }, { t: 'sel', i: 7 }, { t: 'atk', on: 1, a: 'x' }, { t: 'blk', on: 1, a: 1e309 }]) say(V, m);
+    ok(sv.loot.length === lootN && Object.getPrototypeOf(V.a.sv.eq) === Object.prototype && V.a.sv.sel >= 0 && V.a.sv.sel < 6, 'a rossz üzenetek nem rontanak el semmit');
+    // az utolsó talpon maradt nyer
+    X.a.sv.hp = 1; V.a.sv.atkReady = 0; X.a.sv.eq = { head: null, body: null, legs: null, feet: null, off: null };
+    place(V, ...plaza(0, 0)); place(X, ...plaza(12, 0));
+    say(V, { t: 'atk', on: 1, a: 0 });
+    ok(LS.phase === 'over' && G.result.winners.length === 1 && G.result.winners[0] === V.id, 'az utolsó talpon maradt nyert');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- túlélőverseny botokkal */
+  {
+    const { lobby: LB, P: Bq } = setup(['Yvett']);
+    say(Bq.Yvett, { t: 'opts', variant: 'survive', map: 'nyar' });
+    for (let i = 0; i < 3; i++) say(Bq.Yvett, { t: 'bot' });
+    ok(LB.players.length === 4, 'három bot a túlélőversenyben');
+    say(Bq.Yvett, { t: 'start' });
+    const sv = game(LB).sv;
+    sv.graceUntil = Date.now() + 4000;
+    const Y = Bq.Yvett.a;
+    place(Bq.Yvett, sv.zone.cx, sv.zone.cy);
+    const bots = LB.players.filter(p => p.bot).map(p => LB.g.avatars[p.id]);
+    await sleep(6000);
+    const opened = sv.chests.filter(c => c.open).length;
+    const geared = bots.filter(b => b.sv.hot.some(Boolean) || Object.values(b.sv.eq).some(Boolean)).length;
+    ok(opened >= 1 && geared >= 1, 'a botok ládákat nyitnak és felszerelkeznek (' + opened + ' láda, ' + geared + ' bot)');
+    // összeengedjük őket: harcolni kezdenek
+    for (const b of bots) { b.sv.hot[0] = { k: 'swordW', n: 1 }; b.sv.sel = 0; b.x = sv.zone.cx + (bots.indexOf(b) - 1) * 14; b.y = sv.zone.cy + 20; b.bot.goal = null; b.bot.path = null; }
+    Y.x = sv.zone.cx + 400; Y.y = sv.zone.cy;
+    await sleep(3000);
+    ok(bots.some(b => b.sv.hp < 20 || !b.alive), 'a botok megtámadják egymást');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   MODE.setVillage(true);
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');

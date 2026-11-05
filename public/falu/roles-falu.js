@@ -135,6 +135,15 @@
            'Hogy mikor robban, senki sem tudja — csak a ketyegés gyorsul a végén. Akinél felrobban, kiesik; jön az új bomba. ' +
            'Az nyer, aki utolsóként marad.'
     },
+    // Túlélőverseny (minijáték)
+    fighter: {
+      name: 'Harcos', emoji: '⚔️', team: 'survive', teamText: 'Mindenki mindenki ellen', color: '#e3bd6e', hunt: true,
+      short: 'Gyűjts felszerelést, és maradj utolsóként talpon!',
+      how: 'Ládák vannak a pályán: állj melléjük, és tartsd nyomva az [E]-t — fegyver, páncél, pajzs, étel van bennük. ' +
+           'Kattints a támadáshoz (a kard széles ívben suhint és hátralök, a kés gyors, hátba szúrva duplát sebez); az íjat tartsd nyomva, hogy felajzd, és engedd el. ' +
+           'Jobb egérgomb vagy [Q]: pajzs fel — elölről mindent felfog, de lassabb vagy. 1–6 / görgő: mit tartasz a kezedben, [Tab]: táska, [G]: eldobod. ' +
+           'Az elején 20 mp béke van. Később szűkül a kör — aki kívül marad, sebződik. Középen aranyláda is megjelenik. Az nyer, aki utolsóként marad talpon.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',

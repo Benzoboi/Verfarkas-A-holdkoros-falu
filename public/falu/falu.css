@@ -814,3 +814,93 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* Bombás fogócska: ha nálad a bomba, a HUD piroson villog */
 #huntHud.danger { border-color: #e0524b; box-shadow: 0 0 0 1px #e0524b, 0 0 14px rgba(224, 82, 75, .45); animation: bombPulse .6s ease-in-out infinite alternate; }
 @keyframes bombPulse { from { background: rgba(60, 10, 10, .78); } to { background: rgba(120, 20, 16, .85); } }
+
+/* ===================================================== Túlélőverseny (harc) */
+#lobbyPanel:not(.survive) .survive-text, #lobbyPanel.survive .hunt-text, #lobbyPanel.survive .opts-hunt { display: none; }
+#svHud {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none;
+}
+#svHud .sv-bars { display: flex; gap: 14px; align-items: center; justify-content: space-between; width: 100%; padding: 0 6px; }
+#svHearts, #svArmor { display: flex; gap: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .7)); }
+#svHearts img.ic, #svArmor img.ic { width: 17px; height: 17px; margin: 0 -1px; }
+#svHearts.low img.ic { animation: svBeat .7s ease-in-out infinite; }
+#svHearts.shake { animation: invShake .3s; }
+@keyframes svBeat { 50% { transform: translateY(-1px) scale(1.08); } }
+#svArmor { pointer-events: auto; }
+#svHot {
+  display: flex; align-items: center; gap: 5px; padding: 5px 7px; pointer-events: auto;
+  background: rgba(10, 9, 18, .78); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.sv-slot { width: 44px; height: 44px; }
+.sv-slot img.ic { width: 26px; height: 26px; margin: 0; }
+.sv-slot.sel { border-color: #fff2b0; box-shadow: 0 0 0 2px #f3d36b, 0 0 14px rgba(243, 211, 107, .45); background: rgba(243, 211, 107, .16); transform: translateY(-3px); }
+.sv-slot.t1 { background: linear-gradient(180deg, rgba(184, 132, 76, .16), rgba(255, 255, 255, .02)); }
+.sv-slot.t2 { background: linear-gradient(180deg, rgba(220, 228, 240, .16), rgba(255, 255, 255, .02)); }
+.sv-slot.t3 { background: linear-gradient(180deg, rgba(246, 208, 74, .28), rgba(255, 255, 255, .02)); border-color: rgba(246, 208, 74, .7); }
+.sv-slot.pick { box-shadow: 0 0 0 2px #9fd18a; border-color: #9fd18a; }
+.sv-slot[data-i="off"].sel { box-shadow: 0 0 0 2px #8ad0f6, 0 0 14px rgba(138, 208, 246, .5); border-color: #8ad0f6; }
+#svLabel { font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-size: .88rem; transition: opacity .3s; white-space: nowrap; }
+#svTop { position: absolute; top: 56px; left: 12px; background: rgba(10, 9, 18, .74); border: 1px solid var(--line); border-radius: 12px;
+  padding: 6px 12px; font-weight: 700; pointer-events: none; max-width: 300px; }
+#svTop .hh-total { color: var(--muted); font-weight: 400; font-size: .8rem; }
+#svTop .sv-phase { font-size: .82rem; font-weight: 400; color: var(--muted); margin-top: 2px; }
+#svTop .sv-peace { color: #9fe59a; }
+#svTop .sv-warn { color: #ff8a7a; }
+#svTop .sv-feast { color: #ffd84a; font-size: .85rem; margin-top: 2px; }
+#svTop .sv-outmsg { color: #fff; background: rgba(160, 24, 30, .75); border-radius: 8px; padding: 2px 8px; margin-top: 4px; font-size: .85rem; animation: bombPulse .5s ease-in-out infinite alternate; }
+#svEdge { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 55%, rgba(200, 20, 20, .55) 100%); }
+#svEdge.hit { animation: svHit .45s ease-out; }
+@keyframes svHit { 0% { opacity: 1; } 100% { opacity: 0; } }
+body.sv-out #svEdge { opacity: .8; animation: svOut 1s ease-in-out infinite alternate; }
+@keyframes svOut { from { opacity: .45; } to { opacity: .9; } }
+body.sv #hints { bottom: 112px; }
+body.sv #holdBar { bottom: 150px; }
+body.sv #huntHud, body.sv #huntInv { display: none !important; }
+
+/* táska */
+#svInv {
+  position: absolute; left: 50%; bottom: 116px; transform: translateX(-50%); z-index: 8; width: min(470px, calc(100vw - 24px));
+  background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 14px; padding: 10px 14px 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, .6);
+}
+#svInv header { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+#svInv header b { font-family: var(--font-display); color: var(--gold); }
+#svInv header .x { margin-left: auto; padding: 2px 10px; }
+#svInv .muted { color: var(--muted); font-size: .85rem; }
+.sv-inv-body { display: flex; gap: 14px; }
+.sv-doll { display: grid; grid-template-columns: 48px 48px; grid-template-areas: "h ." "b o" "l ." "f ." "d d"; gap: 5px; justify-items: center; align-items: center; }
+.sv-doll [data-s="head"] { grid-area: h; } .sv-doll [data-s="body"] { grid-area: b; } .sv-doll [data-s="legs"] { grid-area: l; } .sv-doll [data-s="feet"] { grid-area: f; }
+.sv-doll .sv-off { grid-area: o; }
+.sv-doll .sv-def { grid-area: d; font-size: .8rem; color: var(--muted); text-align: center; margin-top: 2px; line-height: 1.2; }
+.sv-doll .sv-def b { color: #8ad0f6; }
+.sv-bag { flex: 1; min-width: 0; }
+.sv-hotgrid { display: grid; grid-template-columns: repeat(6, 44px); gap: 5px; }
+.sv-info { margin-top: 10px; font-size: .88rem; }
+.sv-info p { margin: 4px 0 6px; color: var(--text); opacity: .85; }
+.sv-info table { border-collapse: collapse; font-size: .82rem; }
+.sv-info td { padding: 1px 10px 1px 0; }
+.sv-info td:first-child { color: var(--muted); }
+.sv-name { font-size: 1rem; }
+.sv-name.t1 { color: #d8a868; } .sv-name.t2 { color: #e4e8ee; } .sv-name.t3 { color: #ffd84a; }
+.sv-btns { display: flex; gap: 6px; margin-top: 8px; }
+
+/* telefon: támadás, pajzs, táska */
+.tb.sv-atk { grid-area: r; color: #fff; border-color: #e0524b; background: rgba(120, 20, 16, .55); font-size: 1.5rem; }
+.tb.sv-blk { grid-area: q; border-color: #8ad0f6; }
+.tb.sv-inv { grid-area: g; }
+body.touch #svHud { bottom: 6px; }
+body.touch.sv .tbtns { grid-template-areas: "g q" "r e"; }
+.sv-slot.lamp.on { border-color: #ffb050; box-shadow: 0 0 10px rgba(255, 176, 80, .45); }
+body.touch .sv-slot { width: 38px; height: 38px; }
+body.touch .sv-slot img.ic { width: 22px; height: 22px; }
+body.touch #svHearts img.ic, body.touch #svArmor img.ic { width: 14px; height: 14px; }
+body.touch #svTop { top: 100px; font-size: .85rem; padding: 4px 10px; }
+body.touch #svInv { bottom: 100px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch #svTop { top: 48px; }
+  body.touch #svHot { gap: 3px; padding: 3px 5px; }
+  body.touch .sv-slot { width: 34px; height: 34px; }
+  body.touch #svInv { bottom: 84px; max-height: calc(100vh - 100px); overflow: auto; }
+  body.touch.sv #hints { bottom: 96px; }
+}

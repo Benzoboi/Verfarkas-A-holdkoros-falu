@@ -10,6 +10,9 @@
  *  - farkas: eleinte emberként gyűjtöget, aztán magányos áldozatot keres, átváltozik, üldözi,
  *    lecsap, majd visszaváltozik és elvegyül.
  *
+ * Túlélőversenyben: ládát nyit, felveszi a jobb holmit, megtámadja, akit lát (kard, kés, íj), néha pajzzsal véd,
+ * sebesülten eszik vagy elfut, és a szűkülő kör közepe felé húzódik.
+ *
  * Bújócskában:
  *  - bújó: egy csalitárgy mellé siet, lemásolja, és mozdulatlanul vár; ha a kereső nagyon
  *    közel ér, néha pánikba esik, leveszi az álcát és elfut;
@@ -65,6 +68,7 @@ function tick(lobby, t, ctx) {
   if (!game || game.result) return;
   if (game.hide) return tickHide(lobby, t, ctx, game);
   if (game.bomb) return tickBomb(lobby, t, ctx, game);
+  if (game.sv) return tickSurvive(lobby, t, ctx, game);
   if (!game.hunt) return;
   const g = lobby.g, h = game.hunt, W = ctx.WD(lobby), T = ctx.T;
   const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
@@ -383,6 +387,117 @@ function tickBomb(lobby, t, ctx, game) {
       } else if (!B.goal) wander(lobby, a, B, ctx);
     }
     if (!a.hold && !(a.stunUntil > t)) walk(lobby, a, B, dtMs, ctx, W, T);
+  }
+}
+
+/* ------------------------------------------------------------- túlélőverseny */
+
+function tickSurvive(lobby, t, ctx, game) {
+  const g = lobby.g, W = ctx.WD(lobby), T = ctx.T, sv = game.sv;
+  const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
+  g.botAt = t;
+  for (const p of lobby.players) {
+    if (!p.bot) continue;
+    const a = g.avatars[p.id];
+    if (!a || !a.alive || !a.sv) continue;
+    const B = a.bot = a.bot || { path: null, goal: null, think: 0, skill: rnd(0.55, 1), brave: Math.random() };
+    // Az íjat felajzás után elengedi, a pajzsot egy idő után leengedi.
+    if (B.looseAt && t >= B.looseAt) {
+      B.looseAt = 0;
+      const f = g.avatars[B.foe];
+      const ang = f ? Math.atan2(f.y - a.y, f.x - a.x) + rnd(-0.12, 0.12) * (1.4 - B.skill) : a.aim;
+      ctx.svMessage(lobby, a, { t: 'atk', on: 0, a: ang });
+    }
+    if (B.blockUntil && t >= B.blockUntil) { B.blockUntil = 0; ctx.svMessage(lobby, a, { t: 'blk', on: 0 }); }
+    if (t >= B.think) { B.think = t + 170 + rnd(0, 130); thinkFighter(lobby, a, B, t, ctx, sv); }
+    if (!a.hold && !(a.stunUntil > t) && !(B.standUntil > t) && !B.looseAt) walk(lobby, a, B, dtMs, ctx, W, T);
+    else if (a.moving) ctx.onMove(lobby, a, fakeWs, { x: a.x, y: a.y, d: a.dir, m: 0 });
+  }
+}
+
+function thinkFighter(lobby, a, B, t, ctx, sv) {
+  const g = lobby.g, T = ctx.T, s = a.sv, IT = ctx.ITEMS.ITEMS, W = ctx.WD(lobby);
+  if (a.hold || B.looseAt) return;
+  const grace = t < sv.graceUntil;
+  const slot = pred => s.hot.findIndex(h => h && pred(IT[h.k], h));
+  const sel = i => { if (i >= 0 && i !== s.sel) ctx.svMessage(lobby, a, { t: 'sel', i }); };
+  let melee = -1, md = 0;
+  s.hot.forEach((h, i) => { const it = h && IT[h.k]; if (it && it.kind === 'melee' && it.dmg > md) { md = it.dmg; melee = i; } });
+  const bow = slot(it => it.kind === 'bow'), arrows = slot(it => it.kind === 'ammo'), food = slot(it => it.kind === 'food');
+  // a legközelebbi ellenfél, akit lát
+  let foe = null, fd = 6.5 * T;
+  for (const o of Object.values(g.avatars)) {
+    if (o === a || !o.alive || !o.sv || o.area !== a.area || ctx.canSee(lobby, a, o) !== 1) continue;
+    const d = Math.hypot(o.x - a.x, o.y - a.y);
+    if (d < fd) { fd = d; foe = o; }
+  }
+  const z = sv.zone, zr = ctx.zoneR(z, t + 12000), toMid = Math.hypot(a.x - z.cx, a.y - z.cy);
+  // sebesülten: ha nincs közel senki, eszik; ha közel van, néha elfut
+  if (s.hp <= 8 && food >= 0 && !s.use && (!foe || fd > 4 * T)) { sel(food); ctx.svMessage(lobby, a, { t: 'atk', on: 1 }); return; }
+  if (s.use) return;
+  // Fegyver nélkül nem kezd ki a felfegyverzett ellenféllel: inkább gyűjtöget tovább, és ha az közel jön, elfut.
+  const armedFoe = foe && foe.sv.hot[foe.sv.sel] && ['melee', 'bow'].includes(IT[foe.sv.hot[foe.sv.sel].k].kind);
+  const unarmed = melee < 0 && !(bow >= 0 && arrows >= 0);
+  if (foe && unarmed && armedFoe && !grace) {
+    if (fd < 3 * T || B.brave < 0.3) { a.aim = Math.atan2(foe.y - a.y, foe.x - a.x); flee(lobby, a, B, foe, ctx); return; }
+    foe = null;
+  }
+  if (foe && !grace) {
+    const ang = Math.atan2(foe.y - a.y, foe.x - a.x);
+    a.aim = ang;
+    if (s.hp <= 5 && B.brave < 0.6 && fd < 5 * T) { flee(lobby, a, B, foe, ctx); return; }
+    B.foe = foe.pid;
+    const clear = !ctx.throughWall(W, a.x, a.y, foe.x, foe.y);
+    if (bow >= 0 && arrows >= 0 && fd > 3.2 * T && clear && t >= s.atkReady) {
+      sel(bow);
+      B.goal = null; B.path = null;
+      ctx.svMessage(lobby, a, { t: 'atk', on: 1, a: ang });
+      B.looseAt = t + rnd(550, 950);
+      return;
+    }
+    sel(melee >= 0 ? melee : s.hot.findIndex(h => !h));
+    const w = melee >= 0 ? IT[s.hot[melee].k] : IT.fist;
+    // pajzs: ha közel van, és épp nem tud csapni, néha felemeli
+    if (s.eq.off && fd < 1.8 * T && t < s.atkReady - 150 && Math.random() < 0.3) {
+      ctx.svMessage(lobby, a, { t: 'blk', on: 1, a: ang });
+      B.blockUntil = t + rnd(350, 650);
+      return;
+    }
+    if (fd <= w.reach + 2) {
+      if (t >= s.atkReady && !s.block) ctx.svMessage(lobby, a, { t: 'atk', on: 1, a: ang + rnd(-0.25, 0.25) * (1.2 - B.skill) });
+      B.standUntil = t + 120;
+      return;
+    }
+    setGoal(B, foe.x, foe.y); B.path = null;
+    return;
+  }
+  // a kör széle felé tart: inkább a közepe felé
+  if (toMid > zr - 2 * T) { setGoal(B, z.cx + rnd(-T, T), z.cy + rnd(-T, T)); return; }
+  // láda, aztán a földön heverő jobb holmi
+  let best = null, bd = 16 * T;
+  for (const c of sv.chests) {
+    if (c.open || c.area !== a.area) continue;
+    const d = Math.hypot(c.x - a.x, c.y - a.y) - (c.kind === 'gold' ? 6 * T : 0);
+    if (d < bd) { bd = d; best = c; }
+  }
+  const items = ctx.ITEMS;
+  for (const l of sv.loot) {
+    if (l.area !== a.area) continue;
+    const it = IT[l.k], d = Math.hypot(l.x - a.x, l.y - a.y);
+    if (d >= bd || d > 10 * T) continue;
+    const want = it.slot ? items.better(l, s.eq[it.slot])
+      : it.kind === 'melee' ? it.dmg > md : it.kind === 'bow' ? bow < 0 : it.kind === 'ammo' ? bow >= 0 : it.kind === 'food' ? s.hot.filter(h => h && IT[h.k].kind === 'food').length < 2 : false;
+    if (want && (it.slot || s.hot.includes(null) || (it.stack && s.hot.some(h => h && h.k === l.k)))) { bd = d; best = l; }
+  }
+  if (best) {
+    if (Math.hypot(best.x - a.x, best.y - a.y) < 13) { B.goal = null; ctx.onAct(lobby, a, fakeWs, { k: 'E', on: true }); return; }
+    setGoal(B, best.x, best.y);
+    return;
+  }
+  if (!B.goal) {
+    const spots = ctx.coinSpots(lobby).filter(([x, y]) => Math.hypot(x * T + 8 - z.cx, y * T + 10 - z.cy) < Math.max(3 * T, zr * 0.7));
+    const sp = spots[Math.floor(Math.random() * spots.length)];
+    if (sp) setGoal(B, sp[0] * T + 8, sp[1] * T + 10);
   }
 }
 

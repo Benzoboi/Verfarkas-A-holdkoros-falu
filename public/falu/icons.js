@@ -128,7 +128,20 @@
     power: ['.....r......', '..r..r..r...', '.r...r...r..', 'r....r....r.', 'r....r....r.', 'r.........r.', 'r.........r.', '.r.......r..', '..r.....r...', '...rrrrr....', '............', '............'],
     fullscreen: ['ggg......ggg', 'g..........g', 'g..........g', '............', '............', '............', '............', '............', '............', 'g..........g', 'g..........g', 'ggg......ggg'],
     cauldron: ['..e..e.e....', '...e..e..e..', '.GGGGGGGGGG.', 'GeeeeeeeeeeG', 'GGGGGGGGGGGG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', 'GkkkkkkkkkkG', '.GkkkkkkkkG.', '..GGGGGGGG..', '..o.o..o.o..', '...ooooo....'],
-    flag: ['.bwwwwwww...', '.bwrrwwrrw..', '.bwwwwwwww..', '.bwrrwwrrw..', '.bwwwwwwww..', '.b..........', '.b..........', '.b..........', '.b..........', '.b..........', 'bbb.........', '............']
+    flag: ['.bwwwwwww...', '.bwrrwwrrw..', '.bwwwwwwww..', '.bwrrwwrrw..', '.bwwwwwwww..', '.b..........', '.b..........', '.b..........', '.b..........', '.b..........', 'bbb.........', '............'],
+    // Túlélőverseny: fegyverek, páncél, láda, szívek
+    sword: ['..........gw', '.........gwg', '........gwg.', '.......gwg..', '......gwg...', '.....gwg....', '..Y.gwg.....', '...YwG......', '...bYY......', '..bb..Y.....', '.bb.........', 'bb..........'],
+    helmet: ['............', '....GGGG....', '...GggggG...', '..GgwgggggG.', '..GwggggggG.', '..GggggggGG.', '..GGGGGGGGG.', '..GkkkGkkkG.', '..GgggGgggG.', '..GggGGGggG.', '...GG...GG..', '............'],
+    chestplate: ['............', '.GG......GG.', '.GgG....GgG.', '.GggGGGGggG.', '.GgwggggggG.', '..GwgggggG..', '..GggggggG..', '..GggGGggG..', '..GggggggG..', '..GggggggG..', '...GGGGGG...', '............'],
+    greaves: ['............', '..GGGGGGGG..', '..GgwggggG..', '..GwgGGggG..', '..Ggg..ggG..', '..Ggg..ggG..', '..Ggg..ggG..', '..Ggg..ggG..', '..Ggg..ggG..', '..Ggg..ggG..', '..GGG..GGG..', '............'],
+    arrow: ['.........ggg', '..........gg', '.........b.g', '........b...', '.......b....', '......b.....', '.....b......', '....b.......', '.r.b........', '.rrb........', '..rr........', '............'],
+    fist: ['............', '............', '....nnnnn...', '...nnnnnnn..', '..nnbnbnbnn.', '..nnnnnnnnn.', '..nnnnnnnnn.', '...nnnnnnn..', '....nnnnn...', '.....bbb....', '.....bbb....', '............'],
+    treasure: ['............', '..bbbbbbbb..', '.bBBBBBBBBb.', '.bbbbbbbbbb.', '.YYYYYYYYYY.', '.bbbbyybbbb.', '.bBBBYYBBBb.', '.bbbbbbbbbb.', '.bBBBBBBBBb.', '.bbbbbbbbbb.', '.YYYYYYYYYY.', '............'],
+    heartHalf: ['............', '..rr....GG..', '.rrrr..GGGG.', 'rrwrrrGGGGGG', 'rrrrrrGGGGGG', 'rrrrrrGGGGGG', '.rrrrrGGGGG.', '..rrrrGGGG..', '...rrrGGG...', '....rrGG....', '.....rG.....', '............'],
+    heartEmpty: ['............', '..GG....GG..', '.GGGG..GGGG.', 'GGGGGGGGGGGG', 'GGGGGGGGGGGG', 'GGGGGGGGGGGG', '.GGGGGGGGGG.', '..GGGGGGGG..', '...GGGGGG...', '....GGGG....', '.....GG.....', '............'],
+    armorPt: ['............', '.ss......ss.', '.sgs....sgs.', '.sggssssggs.', '.sgwggggggs.', '..swgggggs..', '..sggggggs..', '..sggssggs..', '..sggggggs..', '..sggggggs..', '...ssssss...', '............'],
+    armorHalf: ['............', '.ss......GG.', '.sgs....GGG.', '.sggssGGGGG.', '.sgwggGGGGG.', '..swggGGGG..', '..sgggGGGG..', '..sggsGGGG..', '..sgggGGGG..', '..sgggGGGG..', '...sssGGG...', '............'],
+    armorEmpty: ['............', '.GG......GG.', '.GGG....GGG.', '.GGGGGGGGGG.', '.GGGGGGGGGG.', '..GGGGGGGG..', '..GGGGGGGG..', '..GGGGGGGG..', '..GGGGGGGG..', '..GGGGGGGG..', '...GGGGGG...', '............'],
   };
 
   /* Melyik emoji melyik ikon (több emoji is ugyanarra mutathat). A tipográfiai jeleket (✕ ← ✓ ✦ ♥ ▼) szövegként hagyjuk. */
@@ -149,7 +162,7 @@
     '🤷': 'shrug', '❔': 'question', '⛈': 'storm', '🌫': 'fog', '🎪': 'circus', '🎡': 'circus', '⚔': 'swords', '💪': 'muscle', '🛢': 'barrel',
     '🏴‍☠️': 'pirate', '🐸': 'frog', '🦇': 'bat', '🕶': 'glasses', '👕': 'shirt', '👖': 'pants', '👢': 'boot', '⏹': 'stop', '🌱': 'sprout',
     '🌾': 'sprout', '🌡': 'thermo', '📱': 'phone', '✨': 'sparkle', '⏻': 'power', '⛶': 'fullscreen', '🍲': 'cauldron', '⏱': 'stopwatch',
-    '🌊': 'wave', '🧙': 'witch'
+    '🌊': 'wave', '🧙': 'witch', '🗡': 'sword', '⛑': 'helmet', '🪖': 'helmet', '👊': 'fist', '🧰': 'treasure', '🎒': 'treasure'
   };
 
   /* -------------------------------------------------------------- rajzolás */

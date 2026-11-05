@@ -60,8 +60,21 @@ Mind a vadászpályákon megy, botokkal is.
   a bomba a hozzá legközelebbi játékos felé gurul (a falakat kerülve) — de csak ha van valaki 6 csempén belül, akihez
   rövid úton el is gurulhat; ha mindenki elfut, visszagurul a dobóhoz. Az utolsó 5 mp-ben már nem lehet eldobni. A pontos időt senki sem
   tudja, csak a ketyegés gyorsul a végén. Akinél felrobban, kiesik; 3 mp múlva új bomba jön. Az utolsó nyer.
-- Tervben, ebben a sorrendben: túlélőverseny (ládák, szűkülő köd, az utolsó túlélő nyer), sumo, eltűnő padló
-  (spleef), lámpásőrzés (lopd el a másik csapat lámpását).
+- **Túlélőverseny** (kész, harc): mindenki mindenki ellen, 10 szívvel (20 életerő). A pályán ládák vannak ([E] nyomva
+  tartva nyílik), középen gazdagabbak: kés, fa-/vas-/aranykard, íj és nyílvessző, bőr-, vas- és aranypáncél (sisak,
+  mellvért, lábvért, csizma), fa- és vaspajzs, kenyér, gyógyfőzet. A páncél látszik is a karakteren, és csökkenti a
+  sebzést (félszívre kerekítve, legfeljebb 72%-kal). Kattintás: támadás — a kard széles ívben suhint (egyszerre több
+  ellenfelet is eltalálhat) és hátralök, a kés gyors, hátba szúrva duplát sebez; az íjat nyomva tartva ajzod fel, a nyíl
+  repül (ki lehet térni előle), minél jobban felajzod, annál messzebbre és nagyobbat lő. Jobb gomb vagy [Q]: pajzs —
+  elölről mindent felfog, de kopik, és lassabb vagy. 1–6 / görgő: kézbe veszed, [Tab]: táska (páncél, részletek,
+  csere, eldobás), [G]: eldobás. Az elején 20 mp béke van, aztán szűkülni kezd a kör (kívül másodpercenként fél szív),
+  középen aranyláda is megjelenik, a vége felé besötétedik. Aki kiesik, minden holmija a földre hullik. A chatbe semmi
+  sem kerül; csak a „talpon” számláló változik. A szerver dönt mindenről (sebzés, hátralökés, nyilak), könnyű
+  késéskiegyenlítéssel. Telefonon: támadás-, pajzs- és táskagomb, a támadás a legközelebbi ellenfélre céloz.
+  A tárgyak a `public/falu/items.js`-ben vannak (a szerver és a böngésző közösen használja), a kliens az `arena.js`-ben.
+  Visszaállás előtte: `git checkout tulelo-elott`.
+- Tervben, ebben a sorrendben: sumo, eltűnő padló (spleef), lámpásőrzés (lopd el a másik csapat lámpását),
+  őrtüzek.
 
 Visszaállás a minijátékok előtti állapotra: `git checkout minijatekok-elott` (címke).
 
