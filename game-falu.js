@@ -2143,6 +2143,9 @@ const BOMB_ROUND_MS = 12 * 60 * 1000;   // biztonsági felső határ egy körre
 const BOMB_ROLL_SPEED = 1.5;      // a guruló bomba ennyiszer gyorsabb egy futó embernél
 const BOMB_THROW_AFTER_MS = 600;  // a bomba megkapása után ennyi idő múlva lehet eldobni
 const BOMB_BLAST_R = 24;          // ha gurulás közben robban: aki ennyire van tőle, kiesik
+const BOMB_THROW_R = 6 * T;       // csak a környékeden lévőre dobhatod (és gurulás közben is csak ennyire keres)
+const BOMB_PATH_MAX = 9;          // … és csak ha el is tud gurulni hozzá (legfeljebb ennyi csempényi úton)
+const BOMB_ROLL_MAX_MS = 3500;    // ennyi gurulás után, ha senkit sem ért el, visszagurul a dobóhoz
 
 const runnersAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'runner' && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
 
@@ -2183,7 +2186,7 @@ function startBomb(lobby, ws) {
 function sendBomb(lobby, ws) {
   const game = GAME(lobby), b = game && game.bomb;
   if (!b) return;
-  const msg = { t: 'bomb', holder: b.holder, alive: runnersAlive(lobby).length, total: b.total, urgent: b.urgent, pause: !b.holder && !b.roll, rolling: !!b.roll };
+  const msg = { t: 'bomb', holder: b.holder, alive: runnersAlive(lobby).length, total: b.total, urgent: b.urgent, pause: !b.holder && !b.roll, rolling: !!b.roll, range: BOMB_THROW_R };
   if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
 
@@ -2240,13 +2243,31 @@ function bombActions(lobby, a) {
   if (!b || b.holder !== a.pid || !a.alive) return { E: null, R: null };
   if (b.urgent) return { E: { label: 'Már késő eldobni — érints meg valakit!' }, R: null };
   if (t - b.givenAt < BOMB_THROW_AFTER_MS) return { E: { label: 'Mindjárt eldobhatod…' }, R: null };
-  return { E: { id: 'throwBomb', label: 'Eldobni a bombát — a legközelebbi felé gurul' }, R: null };
+  const tg = throwTarget(lobby, a);
+  if (!tg) return { E: { label: 'Senki sincs a közelben — nincs kire dobni' }, R: null };
+  return { E: { id: 'throwBomb', label: 'Eldobni a bombát — ' + nameOf(lobby, tg.pid) + ' felé gurul' }, R: null };
+}
+
+/**
+ * Kire gurulhat az eldobott bomba: a legközelebbi élő játékos a környéken (BOMB_THROW_R-en belül),
+ * akihez el is tud gurulni (rövid úton, nem egy fal mögötti nagy kerülővel). Ha nincs ilyen: senkire.
+ */
+function throwTarget(lobby, from, except) {
+  const g = lobby.g, near = runnersAlive(lobby).map(p => g.avatars[p.id])
+    .filter(o => o !== from && o.pid !== except && o.area === from.area && Math.hypot(o.x - from.x, o.y - from.y) <= BOMB_THROW_R)
+    .sort((x, y) => Math.hypot(x.x - from.x, x.y - from.y) - Math.hypot(y.x - from.x, y.y - from.y));
+  for (const o of near) {
+    const path = BOTS.findPath(WD(lobby), T, [from.x, from.y], [o.x, o.y], 900);
+    if (path && path.length <= BOMB_PATH_MAX) return o;
+  }
+  return null;
 }
 
 /** Eldobás: a bomba a földre kerül, és a hozzá legközelebbi játékos felé gurul (vissza a dobóhoz nem). */
 function throwBomb(lobby, a) {
   const game = GAME(lobby), b = game && game.bomb, t = now();
   if (!b || game.result || b.holder !== a.pid || !a.alive || b.urgent || t - b.givenAt < BOMB_THROW_AFTER_MS) return;
+  if (!throwTarget(lobby, a)) return;   // senki sincs a közelben: nincs kire dobni
   b.holder = null;
   b.roll = { x: a.x, y: a.y, area: a.area, from: a.pid, path: null, target: null, repathAt: 0, at: t };
   fx(lobby, 'bombPass', a.x, a.y, a.area, { from: a.pid });
@@ -2271,9 +2292,22 @@ function rollBomb(lobby, t) {
     g.dirty = true;
     return;
   }
-  if (!others.length) return;
-  let tgt = others[0], td = Infinity;
-  for (const o of others) { const d = Math.hypot(o.x - r.x, o.y - r.y); if (d < td) { td = d; tgt = o; } }
+  // Csak a bomba környékén lévőket veszi célba; ha mindenki elfutott, vagy túl sokáig gurul: vissza a dobóhoz.
+  const inRange = others.filter(o => Math.hypot(o.x - r.x, o.y - r.y) <= BOMB_THROW_R);
+  const thrower = g.avatars[r.from];
+  if (!inRange.length || t - r.at > BOMB_ROLL_MAX_MS) {
+    b.roll = null;
+    if (thrower && thrower.alive) {
+      b.holder = thrower.pid; b.giver = null; b.givenAt = t;
+      fx(lobby, 'bombPass', thrower.x, thrower.y, thrower.area, { to: thrower.pid });
+      flash(lobby, thrower.pid, 'Senkit sem ért el — visszagurult hozzád!');
+    } else b.pauseUntil = t + 500;
+    sendBomb(lobby);
+    g.dirty = true;
+    return;
+  }
+  let tgt = inRange[0], td = Infinity;
+  for (const o of inRange) { const d = Math.hypot(o.x - r.x, o.y - r.y); if (d < td) { td = d; tgt = o; } }
   if (tgt.pid !== r.target || t >= r.repathAt || !r.path || !r.path.length) {
     r.target = tgt.pid; r.repathAt = t + 300;
     r.path = BOTS.findPath(WD(lobby), T, [r.x, r.y], [tgt.x, tgt.y]) || [[tgt.x, tgt.y]];

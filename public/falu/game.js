@@ -464,7 +464,7 @@
       // Bombás fogócska
       case 'bomb': {
         const had = S.bomb && S.bomb.holder;
-        S.bomb = { holder: m.holder, alive: m.alive, total: m.total, urgent: !!m.urgent, pause: !!m.pause, rolling: !!m.rolling };
+        S.bomb = { holder: m.holder, alive: m.alive, total: m.total, urgent: !!m.urgent, pause: !!m.pause, rolling: !!m.rolling, range: m.range || 96 };
         if (m.holder === S.myId && had !== S.myId) SND.play('alarm');
         renderHuntHud(); UI.onTime();
         break;
@@ -1209,7 +1209,7 @@
     const mine = S.bomb.holder === S.myId && S.alive;
     const who = S.bomb.holder && ents.get(S.bomb.holder);
     box.innerHTML = '💥 <b>' + S.bomb.alive + '</b> / ' + S.bomb.total + ' <span class="hh-total">játékos maradt</span>' +
-      (mine ? '<div class="hh-gun"><b>Nálad a bomba!</b> ' + (S.bomb.urgent ? 'Már késő eldobni — érints meg valakit!' : 'Érints meg valakit, vagy [E]: eldobod.') + '</div>'
+      (mine ? '<div class="hh-gun"><b>Nálad a bomba!</b> ' + (S.bomb.urgent ? 'Már késő eldobni — érints meg valakit!' : 'Érints meg valakit, vagy [E]: eldobod a körön belül állóra.') + '</div>'
             : S.bomb.rolling ? '<div class="hh-gun"><b>A bomba gurul</b> — a legközelebbi felé!</div>'
             : S.bomb.pause ? '<div class="hh-gun">Mindjárt jön az új bomba…</div>'
             : who ? '<div class="hh-gun">A bomba: <b>' + escHtml(who.name || '?') + '</b></div>' : '');
@@ -1910,6 +1910,12 @@
     const g = sc.reachGfx;
     g.clear();
     if (S.phase !== 'play') return;
+    // Bombás fogócska: ha nálad a bomba, halvány kör mutatja, meddig dobhatod (az utolsó 5 mp-ben már nem dobhatsz).
+    if (S.bomb && S.bomb.holder === S.myId && S.alive && !S.bomb.urgent) {
+      const r = S.bomb.range, pulse = 0.5 + 0.5 * Math.sin(time / 260);
+      g.fillStyle(0xffb050, 0.04 + 0.02 * pulse).fillCircle(me.x, me.y - 4, r);
+      g.lineStyle(1, 0xffb050, 0.28 + 0.12 * pulse).strokeCircle(me.x, me.y - 4, r);
+    }
     const hunt = !!S.coins;
     for (const [id, e] of ents) {
       if (!(e.flags & 1) || (e.flags & (2 | 4)) || !(id === S.myId ? me.ready : e.seen)) continue;
