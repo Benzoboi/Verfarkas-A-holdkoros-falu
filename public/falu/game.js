@@ -426,7 +426,7 @@
         {
           // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
           const v = S.settings && S.settings.variant;
-          const sub = v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
+          const sub = v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
           let shown = false;
           const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
           document.addEventListener('rolecardclosed', show);
@@ -441,7 +441,7 @@
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
         S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun();
-        S.hide = null; S.props = null; S.dk = null; S.disguise = null; renderHuntHud();
+        S.hide = null; S.props = null; S.dk = null; S.disguise = null; S.bomb = null; renderHuntHud();
         { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) { qb.textContent = '🍖'; qb.hidden = false; } }
         for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
@@ -459,6 +459,20 @@
         UI.onDead('👻 Megtaláltak! Szellemként bejárhatod a pályát és mindent látsz. A többi szellemmel beszélgethetsz.');
         SND.play('ghost');
         BANNER.show('Megtaláltak!', { theme: 'blue', sub: m.by + ' rád talált. Szellemként nézheted a többieket.', ms: 3000 });
+        renderHuntHud();
+        break;
+      // Bombás fogócska
+      case 'bomb': {
+        const had = S.bomb && S.bomb.holder;
+        S.bomb = { holder: m.holder, alive: m.alive, total: m.total, urgent: !!m.urgent, pause: !!m.pause };
+        if (m.holder === S.myId && had !== S.myId) SND.play('alarm');
+        renderHuntHud(); UI.onTime();
+        break;
+      }
+      case 'boomed':
+        S.alive = false; S.dying = 0;
+        UI.onDead('👻 Nálad robbant fel a bomba. Szellemként nézheted a többieket — a többi szellemmel beszélgethetsz.');
+        BANNER.show('Felrobbantál!', { theme: 'red', sub: 'Szellemként nézheted a többieket.', ms: 2600 });
         renderHuntHud();
         break;
       case 'seekStart':
@@ -742,7 +756,7 @@
     if (key === builtMap) return;
     if (phaserGame) {
       // A régi jelenet minden objektuma vele együtt megszűnik; a szereplők újra kapnak sprite-ot.
-      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel']) e[k] = null;
+      for (const e of ents.values()) for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel', 'bombSpr']) e[k] = null;
       FX = null; scene = null; camKey = ''; lastArea = null;
       phaserGame.destroy(true);
       phaserGame = null;
@@ -1184,7 +1198,28 @@
     for (const k of ['T', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = true; }
   }
 
+  const escHtml = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /** Bombás fogócska HUD: hányan maradtak, és ha nálad a bomba, figyelmeztetés. */
+  function renderBombHud() {
+    const box = $('huntHud'), bar = $('huntInv');
+    const on = S.phase === 'play' && !!S.bomb;
+    box.hidden = !on; bar.hidden = true;
+    if (!on) return;
+    const mine = S.bomb.holder === S.myId && S.alive;
+    const who = S.bomb.holder && ents.get(S.bomb.holder);
+    box.innerHTML = '💥 <b>' + S.bomb.alive + '</b> / ' + S.bomb.total + ' <span class="hh-total">játékos maradt</span>' +
+      (mine ? '<div class="hh-gun"><b>Nálad a bomba!</b> Érints meg valakit!</div>'
+            : S.bomb.pause ? '<div class="hh-gun">Mindjárt jön az új bomba…</div>'
+            : who ? '<div class="hh-gun">A bomba: <b>' + escHtml(who.name || '?') + '</b></div>' : '');
+    box.classList.toggle('danger', mine);
+    const qb = document.querySelector('#touch [data-k="Q"]');
+    if (qb) qb.hidden = true;
+    for (const k of ['T', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = true; }
+  }
+
   function renderHuntHud() {
+    if (S.bomb) return renderBombHud();
     if (S.hide) return renderHideHud();
     const box = $('huntHud');
     const on = S.phase === 'play' && !!S.coins;
@@ -1303,7 +1338,7 @@
 
   function destroyEnt(e) {
     if (FX) FX.forget(e);
-    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel']) if (e[k]) e[k].destroy();
+    for (const k of ['sprite', 'label', 'bubble', 'mark', 'zzz', 'gunSpr', 'lampSpr', 'lampGlow', 'bloodSpr', 'petSpr', 'labelIc', 'petLabel', 'bombSpr']) if (e[k]) e[k].destroy();
   }
 
   function showBubble(e, text) {
@@ -1756,6 +1791,24 @@
     return id !== S.myId && vp.area === 0 && S.alive && S.phase === 'play' && Math.hypot(e.x - vp.x, e.y - vp.y) > T && F.eyesBlocked(vp.x, vp.y, e.x, e.y);
   }
 
+  /** Bombás fogócska: égő kanócú bomba lebeg annak a feje fölött, akinél van (a kanóc szikrázik). */
+  function drawBomb(e, on, time) {
+    if (!on) { if (e.bombSpr) e.bombSpr.setVisible(false); return; }
+    if (!scene.textures.exists('bombIcon')) {
+      const c = document.createElement('canvas'); c.width = 11; c.height = 12;
+      const g = c.getContext('2d'), px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+      px(2, 4, 7, 7, '#1a1820'); px(1, 5, 9, 5, '#1a1820'); px(3, 3, 5, 9, '#1a1820');   // test
+      px(3, 5, 2, 2, '#5a5866'); px(3, 5, 1, 1, '#9a98a8');                              // csillanás
+      px(5, 2, 2, 2, '#4a4652'); px(7, 1, 1, 2, '#8a6a3a'); px(8, 0, 1, 1, '#8a6a3a');      // nyak, kanóc
+      scene.textures.addCanvas('bombIcon', c);
+    }
+    if (!e.bombSpr) e.bombSpr = scene.add.image(0, 0, 'bombIcon').setOrigin(0.5, 1).setDepth(100002);
+    const urgent = S.bomb && S.bomb.urgent;
+    const bob = Math.sin(time / (urgent ? 60 : 160)) * (urgent ? 1.2 : 0.8);
+    e.bombSpr.setVisible(true).setPosition(Math.round(e.x), Math.round(e.y - 30 + bob)).setTint(urgent && Math.floor(time / 120) % 2 ? 0xff7060 : 0xffffff);
+    if (FX && Math.random() < (urgent ? 0.5 : 0.2)) FX.effect({ kind: 'ember', x: e.x + 3, y: e.y - 41, area }, listener(), S.myId, ents);
+  }
+
   /** Égő lámpás a kézben: a test mellett lóg, járás közben leng, körülötte meleg fény. */
   function drawHeldLamp(e, visible, time) {
     const on = visible && (e.flags & 256) && !(e.flags & (1 | 2 | 4));
@@ -2093,6 +2146,7 @@
       if (off.dx || off.dy) e.sprite.setPosition(e.sprite.x + off.dx, e.sprite.y + off.dy);
       drawHeldGun(e, id, visible, dt);
       drawHeldLamp(e, visible && !disg && !hiddenBehind(e, id, vp), time);
+      drawBomb(e, visible && (e.flags & 524288) && !hiddenBehind(e, id, vp), time);
       drawBlood(e, visible && !ghost && !disg && !hiddenBehind(e, id, vp), time);
       drawPet(e, visible && !ghost && !isWolfForm && !disg && !scent && !hiddenBehind(e, id, vp), time, dt);
 
@@ -2109,7 +2163,7 @@
       // Álcában a név csak neked (és halványan a bújótársaknak) látszik.
       const showLabel = visible && near && !scent && !!name;
       e.label.setText(name).setVisible(showLabel).setAlpha(disg && id !== S.myId ? 0.55 : 1).setPosition(ex + (icName ? 4 : 0), ey - 19)
-        .setColor(id === S.myId ? '#f3d58e' : isWolfForm || (knowsWolves && (e.flags & 16)) ? '#ff8a7a' : '#ffffff');
+        .setColor(e.flags & 524288 ? '#ff6a5a' : id === S.myId ? '#f3d58e' : isWolfForm || (knowsWolves && (e.flags & 16)) ? '#ff8a7a' : '#ffffff');
       if (icName && !e.labelIc) e.labelIc = scene.add.image(0, 0, ICONS.texture(scene, icName)).setOrigin(1, 1).setDepth(100001).setScale(0.6);
       if (e.labelIc) {
         if (icName) e.labelIc.setTexture(ICONS.texture(scene, icName));
@@ -2142,6 +2196,11 @@
         !(o.isName && corpseNear.get(o.pid) === false));
     }
     drawProps(this, vp, k);
+    if (S.bomb && S.bomb.holder && S.phase === 'play' && time >= (this.nextTick || 0)) {
+      this.nextTick = time + (S.bomb.urgent ? 260 : 900);
+      const hb = ents.get(S.bomb.holder);
+      if (hb) SND.play('tick', { dx: hb.x - me.x, dy: hb.y - me.y, range: 14 * T, vol: S.bomb.holder === S.myId ? 1 : 0.6 });
+    }
     renderBlind();
     // A földön heverő puska (és a fénye) is csak akkor látszik, ha rálátsz — különben elárulná, hol halt meg a vadász.
     if (this.gunSprite) {

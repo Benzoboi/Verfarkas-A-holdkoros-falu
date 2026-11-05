@@ -125,6 +125,15 @@
            'Fél percenként minden bújó elkiáltja magát („Kukucs!”) — a kereső hallja, merről. Ha a kereső megbök, megvagy — onnantól szellemként nézheted a többieket. ' +
            'Ha lejár az idő, és legalább egy bújó megmaradt, a bújók nyernek.'
     },
+    // Bombás fogócska (minijáték)
+    runner: {
+      name: 'Futó', emoji: '💥', team: 'bomb', teamText: 'Mindenki mindenki ellen', color: '#e0524b', hunt: true,
+      short: 'Ne nálad robbanjon a bomba!',
+      how: 'Egy játékosnál égő kanócú bomba van — a feje fölött látszik. Ha hozzáér valakihez, a bomba átszáll rá. ' +
+           'Visszaadni nem lehet azonnal: akitől kaptad, 1,5 mp-ig védett. A bombás kicsit gyorsabb, így utol tud érni. ' +
+           'Hogy mikor robban, senki sem tudja — csak a ketyegés gyorsul a végén. Akinél felrobban, kiesik; jön az új bomba. ' +
+           'Az nyer, aki utolsóként marad.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',

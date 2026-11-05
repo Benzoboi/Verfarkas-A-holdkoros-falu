@@ -210,6 +210,21 @@
     }
 
     const EFFECTS = {
+      // Bombás fogócska: robbanás, átadás, a kanóc meggyullad
+      boom(m) {
+        spray(26, m.x, m.y - 8, { color: [0xffe08a, 0xff9a30, 0xe0402e, 0xffffff], speed: [14, 40], life: 650, blend: 'ADD', depth: DARK_DEPTH + 3, scale: 1.4 });
+        spray(14, m.x, m.y - 6, { key: 'puff', color: [0x4a4652, 0x6e6a72, 0x2a2830], speed: [8, 22], grow: 3, scale: 0.6, life: 1300, alpha: 0.85 });
+        if (Math.hypot(m.x - (scene.cameras.main.midPoint.x), m.y - scene.cameras.main.midPoint.y) < 12 * T) scene.cameras.main.shake(280, 0.012);
+        return ['crash', 'thud'];
+      },
+      bombPass(m) {
+        spray(10, m.x, m.y - 14, { color: [0xffe08a, 0xffffff], speed: [6, 16], life: 450, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['whoosh'];
+      },
+      bombLight(m) {
+        spray(8, m.x + 3, m.y - 40, { color: [0xffd070, 0xff9a40], speed: [4, 10], life: 500, blend: 'ADD', depth: DARK_DEPTH + 2 });
+        return ['fizzle'];
+      },
       // Por a lábak alatt (a kliens maga indítja lépésenként) és szikra az utcai lámpákból
       dust(m) {
         spray(2, m.x, m.y - 1, { key: 'puff', color: m.c || 0xb09a78, speed: [2, 6], grow: 1.6, scale: 0.22, life: 420, alpha: 0.45 });

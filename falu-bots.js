@@ -64,6 +64,7 @@ function tick(lobby, t, ctx) {
   const game = ctx.GAME(lobby);
   if (!game || game.result) return;
   if (game.hide) return tickHide(lobby, t, ctx, game);
+  if (game.bomb) return tickBomb(lobby, t, ctx, game);
   if (!game.hunt) return;
   const g = lobby.g, h = game.hunt, W = ctx.WD(lobby), T = ctx.T;
   const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
@@ -350,6 +351,35 @@ function thinkSeeker(lobby, a, B, t, ctx, all, game) {
   const q = props[Math.floor(Math.random() * Math.min(4, props.length))];
   B.prop = q;
   setGoal(B, q.x + (q.x > a.x ? -10 : 10), q.y);
+}
+
+/* ------------------------------------------------------------- bombás fogócska */
+
+// A bombás bot a legközelebbi játékost üldözi; a többi menekül, ha a bomba a közelben van, különben kószál.
+function tickBomb(lobby, t, ctx, game) {
+  const g = lobby.g, W = ctx.WD(lobby), T = ctx.T, b = game.bomb;
+  const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
+  g.botAt = t;
+  const alive = Object.values(g.avatars).filter(a => a.alive && ctx.roleOf(lobby, a.pid) === 'runner');
+  const holder = b.holder && g.avatars[b.holder];
+  for (const p of lobby.players) {
+    if (!p.bot) continue;
+    const a = g.avatars[p.id];
+    if (!a || !a.alive) continue;
+    const B = a.bot = a.bot || { path: null, goal: null, think: 0 };
+    if (t >= B.think) {
+      B.think = t + 250 + rnd(0, 150);
+      if (holder === a) {
+        // üldözés: a legközelebbi (de nem az, akitől épp kapta — azt úgysem kaphatja meg)
+        let best = null, bd = 1e9;
+        for (const o of alive) { if (o === a || o.area !== a.area || (o.pid === b.giver && t - b.givenAt < 1500)) continue; const d = Math.hypot(o.x - a.x, o.y - a.y); if (d < bd) { bd = d; best = o; } }
+        if (best) { setGoal(B, best.x, best.y); B.path = null; }
+      } else if (holder && holder.area === a.area && Math.hypot(holder.x - a.x, holder.y - a.y) < 9 * T) {
+        flee(lobby, a, B, holder, ctx);
+      } else if (!B.goal) wander(lobby, a, B, ctx);
+    }
+    if (!a.hold && !(a.stunUntil > t)) walk(lobby, a, B, dtMs, ctx, W, T);
+  }
 }
 
 module.exports = { tick, botName, findPath };

@@ -76,7 +76,7 @@ const live = new Set();
 /* A vérfarkas falu mód egyelőre ki van kapcsolva: csak a Vadászat választható.
    A kód megmaradt; FALU_VILLAGE=1 node server.js visszahozza. */
 let VILLAGE = process.env.FALU_VILLAGE === '1';
-const variants = () => (VILLAGE ? ['village', 'hunt', 'hide'] : ['hunt', 'hide']);
+const variants = () => (VILLAGE ? ['village', 'hunt', 'hide', 'bomb'] : ['hunt', 'hide', 'bomb']);
 /** Ha a falu mód ki van kapcsolva, az előszobában lévő falu-módú szoba vadászatra áll át (a futó játék végigmehet; a minijátékok maradnak). */
 function enforceVariant(lobby) {
   if (VILLAGE || lobby.phase !== 'lobby' || !lobby.settings || variants().includes(lobby.settings.variant)) return false;
@@ -323,7 +323,8 @@ function lobbyState(lobby) {
     settings: lobby.settings,
     rec: recFor(lobby, n),
     variants: variants(),
-    err: isHide(lobby) ? (n < 2 ? 'A bújócskához legalább 2 játékos kell.' : null)
+    err: isBomb(lobby) ? (n < 2 ? 'A bombás fogócskához legalább 2 játékos kell.' : null)
+       : isHide(lobby) ? (n < 2 ? 'A bújócskához legalább 2 játékos kell.' : null)
        : isHunt(lobby) ? (n < 3 ? 'A vadászathoz legalább 3 játékos kell.' : null) : FR.validate(n, lobby.settings.selected)
   };
 }
@@ -531,6 +532,7 @@ function connect(lobby, p, ws) {
     sendTrial(lobby, ws);
     if (game.hunt) { sendGun(lobby, ws); sendCoins(lobby); }
     if (game.hide) { sendHide(lobby, ws); send(ws, { t: 'disguise', kind: a.disguise || null }); sendPistol(lobby, p.id); }
+    if (game.bomb) sendBomb(lobby, ws);
   }
   send(ws, { t: 'will', text: a.will || '' });
   if (g.rosterKey !== rosterKey(lobby)) rosterChanged(lobby);
@@ -827,6 +829,7 @@ function startGame(lobby, ws) {
   syncHouses(lobby);
   if (isHunt(lobby)) return startHunt(lobby, ws);
   if (isHide(lobby)) return startHide(lobby, ws);
+  if (isBomb(lobby)) return startBomb(lobby, ws);
   if (lobby.players.some(p => p.bot)) { send(ws, { t: 'toast', text: 'Botok csak vadászatban játszanak — vedd ki őket, vagy válts vadászatra.' }); return; }
   const n = lobby.players.length;
   const sel = lobby.settings.selected;
@@ -966,6 +969,7 @@ function advance(lobby) {
   const s = lobby.settings;
   const phase = phaseOf(lobby);
   if (phase === 'hide' || phase === 'seek') return advanceHide(lobby, phase);
+  if (phase === 'bomb') return endBomb(lobby, 'Lejárt az idő — aki megmaradt, mind nyert.');
   if (phase === 'hunt') {
     endGame(lobby, { headline: '🌅 Felvirradt — a falu győzött!', explain: 'A farkas nem bírt el mindenkivel, mielőtt feljött a nap.',
       winners: lobby.players.filter(p => roleOf(lobby, p.id) && !isWolf(lobby, p.id)).map(p => p.id) });
@@ -1249,7 +1253,7 @@ function announceDeath(lobby, n) {
 /* ================================================================ győzelem */
 
 function checkWin(lobby, when) {
-  const r = isHunt(lobby) ? evaluateHunt(lobby) : isHide(lobby) ? evaluateHide(lobby) : evaluate(lobby, when);
+  const r = isHunt(lobby) ? evaluateHunt(lobby) : isHide(lobby) ? evaluateHide(lobby) : isBomb(lobby) ? evaluateBomb(lobby) : evaluate(lobby, when);
   if (r) endGame(lobby, r);
   return !!r;
 }
@@ -2124,6 +2128,140 @@ function tickHide(lobby, t) {
   }
 }
 
+/* ============================================================ Bombás fogócska (minijáték) */
+
+// Egy játékosnál égő kanócú bomba van; ha hozzáér valakihez, átszáll rá. Akinél felrobban, kiesik;
+// 3 mp szünet után új bomba jön. Az nyer, aki utolsóként marad. A chatbe semmi sem kerül arról, ki robbant fel.
+const isBomb = lobby => lobby.settings.variant === 'bomb';
+const BOMB_REACH = 13;            // ennyire kell hozzáérni, hogy átszálljon
+const BOMB_NO_BACK_MS = 1500;     // akitől kaptad, ennyi ideig nem kaphatja vissza
+const BOMB_PASS_GAP_MS = 400;     // két átadás között legalább ennyi
+const BOMB_PAUSE_MS = 3000;       // robbanás után ennyi szünet az új bombáig
+const BOMB_HOLDER_SPEED = 1.12;   // a bombás kicsit gyorsabb
+const BOMB_URGENT_MS = 5000;      // a végén gyorsul a ketyegés
+const BOMB_ROUND_MS = 12 * 60 * 1000;   // biztonsági felső határ egy körre
+
+const runnersAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'runner' && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
+
+function startBomb(lobby, ws) {
+  const n = lobby.players.length;
+  if (n < 2) { send(ws, { t: 'toast', text: 'A bombás fogócskához legalább 2 játékos kell.' }); return; }
+  const game = lobby.g.game = Object.assign(arenaGame(), {
+    bomb: { holder: null, giver: null, givenAt: 0, fuseEnd: 0, pauseUntil: now() + BOMB_PAUSE_MS, urgent: false, total: n, round: 0 }
+  });
+  lobby.players.forEach((p, i) => {
+    game.roles[p.id] = 'runner'; game.shown[p.id] = 'runner';
+    const a = avatarOf(lobby, p);
+    a.baseHome = WD(lobby).RESIDENCES[i % Math.max(1, WD(lobby).RESIDENCES.length)];
+    a.will = '';
+    resetAvatar(a);
+    delete a.need;
+    a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true;
+  });
+  const starts = shuffle(WD(lobby).STARTS.slice());
+  if (starts.length) {
+    lobby.players.forEach((p, i) => {
+      const a = lobby.g.avatars[p.id];
+      [a.x, a.y] = starts[i % starts.length]; a.area = 0; a.budget = 0; a.dir = 0;
+      sendTo(lobby, p.id, { t: 'fix', x: a.x, y: a.y });
+    });
+  } else placeAtHomes(lobby);
+  lobby.phase = 'play';
+  sendLobby(lobby);
+  sendRoster(lobby);
+  for (const p of lobby.players) sendRole(lobby, p.id);
+  broadcast(lobby, { t: 'started' });
+  sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
+  setClock(lobby, 'bomb', BOMB_ROUND_MS, 'end');
+  sendBomb(lobby);
+}
+
+/** Mindenkinek: kinél a bomba, hányan vannak még, és ketyeg-e már gyorsan (a pontos időt senki sem tudja). */
+function sendBomb(lobby, ws) {
+  const game = GAME(lobby), b = game && game.bomb;
+  if (!b) return;
+  const msg = { t: 'bomb', holder: b.holder, alive: runnersAlive(lobby).length, total: b.total, urgent: b.urgent, pause: !b.holder };
+  if (ws) send(ws, msg); else broadcast(lobby, msg);
+}
+
+/** Új bomba egy véletlen élő játékosnál; a kanóc annál rövidebb, minél kevesebben maradtak. */
+function giveBomb(lobby, t) {
+  const b = GAME(lobby).bomb, alive = runnersAlive(lobby);
+  if (alive.length < 2) return;
+  const p = pick(alive);
+  b.holder = p.id; b.giver = null; b.givenAt = t; b.urgent = false; b.round++;
+  const fuse = 12000 + Math.random() * 8000 + Math.min(10, alive.length) * 1000;
+  b.fuseEnd = t + fuse;
+  const a = lobby.g.avatars[p.id];
+  fx(lobby, 'bombLight', a.x, a.y, a.area, { id: p.id });
+  flash(lobby, p.id, 'Nálad a bomba! Érints meg valakit, hogy továbbadd!');
+  note(lobby, '💣 ' + nameOf(lobby, p.id) + ' kapta a bombát.');
+  sendBomb(lobby);
+  lobby.g.dirty = true;
+}
+
+function passBomb(lobby, from, to, t) {
+  const b = GAME(lobby).bomb;
+  b.holder = to.pid; b.giver = from.pid; b.givenAt = t;
+  fx(lobby, 'bombPass', to.x, to.y, to.area, { from: from.pid, to: to.pid });
+  flash(lobby, to.pid, 'Nálad a bomba! Add tovább!');
+  flash(lobby, from.pid, 'Továbbadtad!');
+  sendBomb(lobby);
+  lobby.g.dirty = true;
+}
+
+/** Bumm! Akinél volt, kiesik (szellemként nézheti tovább). Nincs holttest, nincs chatüzenet. */
+function explodeBomb(lobby, t) {
+  const game = GAME(lobby), b = game.bomb, a = lobby.g.avatars[b.holder];
+  b.holder = null; b.urgent = false; b.pauseUntil = t + BOMB_PAUSE_MS;
+  if (a && a.alive) {
+    a.alive = false; a.hold = null; a.moving = false; a.stunUntil = 0;
+    game.publicDead.add(a.pid);
+    broadcast(lobby, { t: 'fx', kind: 'boom', x: Math.round(a.x), y: Math.round(a.y), area: a.area });
+    sendTo(lobby, a.pid, { t: 'boomed' });
+    note(lobby, '💥 A bomba ' + nameOf(lobby, a.pid) + ' kezében robbant fel.');
+  }
+  sendBomb(lobby);
+  sendRoster(lobby);
+  lobby.g.dirty = true;
+  checkWin(lobby, 'bomb');
+}
+
+function evaluateBomb(lobby) {
+  const alive = runnersAlive(lobby);
+  if (alive.length > 1) return null;
+  const w = alive[0];
+  return { headline: w ? '💥 ' + nameOf(lobby, w.id) + ' nyert!' : '💥 Senki sem maradt.', explain: w ? 'Utolsóként maradt talpon — a bomba sosem nála robbant.' : 'Mindenki felrobbant.',
+           winners: w ? [w.id] : [] };
+}
+
+function endBomb(lobby, explain) {
+  const alive = runnersAlive(lobby);
+  endGame(lobby, { headline: '💥 Vége a körnek', explain, winners: alive.map(p => p.id) });
+}
+
+function tickBomb(lobby, t) {
+  const game = GAME(lobby), b = game.bomb, g = lobby.g;
+  tickHolds(lobby, t);
+  if (game.result) return;
+  if (!b.holder) { if (t >= b.pauseUntil) giveBomb(lobby, t); return; }
+  const h = g.avatars[b.holder];
+  if (!h || !h.alive) { b.holder = null; b.pauseUntil = t + 1000; sendBomb(lobby); return; }
+  if (t >= b.fuseEnd) return explodeBomb(lobby, t);
+  if (!b.urgent && b.fuseEnd - t <= BOMB_URGENT_MS) { b.urgent = true; sendBomb(lobby); }
+  // Érintés: a legközelebbi élő játékosra száll át (aki az előbb adta, az még védett).
+  if (t - b.givenAt < BOMB_PASS_GAP_MS) return;
+  let best = null, bd = BOMB_REACH;
+  for (const p of runnersAlive(lobby)) {
+    const o = g.avatars[p.id];
+    if (o === h || o.area !== h.area) continue;
+    if (p.id === b.giver && t - b.givenAt < BOMB_NO_BACK_MS) continue;
+    const d = dist(h, o);
+    if (d <= bd) { bd = d; best = o; }
+  }
+  if (best) passBomb(lobby, h, best, t);
+}
+
 /* ============================================================ visszajátszás */
 
 /** A játék végén megmutatott „Mi történt valójában?” idővonalhoz jegyzi fel az eseményeket. */
@@ -2225,7 +2363,8 @@ function onShoot(lobby, a, msg) {
 
 function speedOf(lobby, a) {
   const wolf = (a.wolfForm ? WOLF_SPEED * (eventIs(lobby, 'moon') ? 1.15 : 1) : 1) * (a.slowUntil > now() ? 0.7 : 1)   // késsel megsebezve lassabb
-    * (a.disguise ? DISGUISE_SLOW : 1);   // tárgynak álcázva lassabb
+    * (a.disguise ? DISGUISE_SLOW : 1)   // tárgynak álcázva lassabb
+    * (GAME(lobby) && GAME(lobby).bomb && GAME(lobby).bomb.holder === a.pid ? BOMB_HOLDER_SPEED : 1);   // a bombás gyorsabb
   return FALU.SPEED * wolf * NEEDS.speedMul(lobby, needsCtx(lobby), a);
 }
 
@@ -2597,6 +2736,7 @@ function snapshotFor(lobby, pid) {
     const armed = (game && game.hunt && game.hunt.gunOwner === p.id && game.hunt.drawn && a.alive) || pistol;
     if (armed) flags |= 4096;
     if (pistol) flags |= 262144;
+    if (game && game.bomb && game.bomb.holder === p.id && a.alive) flags |= 524288;   // nála a bomba
     const bow = game && game.hunt && a.bowDrawn && a.alive && !a.wolfForm;
     if (bow) flags |= 32768;
     if (a.alive && a.bloodyUntil > t) flags |= a.bloodyUntil - t > BLOODY_MS - 10000 ? 8192 : 16384;
@@ -2697,6 +2837,7 @@ function actionsFor(lobby, a) {
   if (!game || game.result || !a.alive || a.dyingUntil || a.stunUntil > t) return out;
   if (isHunt(lobby)) return withPassage(lobby, a, huntActions(lobby, a));
   if (isHide(lobby)) return withPassage(lobby, a, hideActions(lobby, a));
+  if (isBomb(lobby)) return withPassage(lobby, a, { E: null, R: null });   // a bomba érintésre száll át, nincs gomb
   return withPassage(lobby, a, villageActions(lobby, a, game, t));
 }
 
@@ -3166,6 +3307,7 @@ function tickPlay(lobby, t) {
   if (g.clock && t >= g.clock.end) { advance(lobby); if (game.result) return; }
   if (isHunt(lobby)) return tickHunt(lobby, t);
   if (isHide(lobby)) return tickHide(lobby, t);
+  if (isBomb(lobby)) return tickBomb(lobby, t);
 
   for (const a of Object.values(g.avatars)) {
     if (a.alive && a.dyingUntil && t >= a.dyingUntil) die(lobby, a.pid, 'wolf');

@@ -1353,6 +1353,65 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     FALU.select(lobby.settings.map, lobby.settings.houses);
   }
 
+  /* ----------------------------------------------- bombás fogócska (minijáték) */
+  {
+    const { lobby: LM, P: M } = setup(['Rozi', 'Sanyi', 'Tibi']);
+    say(M.Rozi, { t: 'opts', variant: 'bomb', map: 'nyar' });
+    FALU.select('nyar', LM.settings.houses, true);
+    say(M.Rozi, { t: 'start' });
+    const G = game(LM), b = G.bomb;
+    ok(LM.phase === 'play' && b && LM.g.clock.phase === 'bomb' && Object.values(G.roles).every(r => r === 'runner'), 'a bombás fogócska elindult, mindenki futó');
+    ok(!b.holder, 'az elején rövid szünet: még senkinél sincs bomba');
+    b.pauseUntil = 0; await sleep(150);
+    const first = Object.values(M).find(x => x.id === b.holder);
+    ok(first && M.Sanyi.ws.last('bomb').holder === first.id, 'a bomba egy véletlen játékoshoz került, és mindenki tudja, kinél van');
+    // átadás érintéssel
+    const others = Object.values(M).filter(x => x !== first);
+    for (const x of Object.values(M)) place(x, ...plaza(-60 + Object.values(M).indexOf(x) * 60, 0));
+    b.givenAt = Date.now() - 1000;
+    place(others[0], first.a.x + 8, first.a.y);
+    await sleep(150);
+    ok(b.holder === others[0].id && b.giver === first.id, 'érintésre átszállt a bomba');
+    // azonnal vissza nem adható
+    b.givenAt = Date.now() - 500;
+    await sleep(150);
+    ok(b.holder === others[0].id, 'akitől kapta, az nem kaphatja vissza azonnal');
+    // robbanás
+    place(others[0], ...plaza(80, 30));
+    for (const x of Object.values(M)) x.ws.clear();
+    b.fuseEnd = Date.now(); await sleep(150);
+    ok(!others[0].a.alive && others[0].ws.last('boomed') && G.publicDead.has(others[0].id), 'a bomba nála robbant: kiesett');
+    ok(!Object.values(M).some(x => x.ws.all('say').length || x.ws.all('death').length || x.ws.all('toast').some(m => /robban|kiesett|meghalt/i.test(m.text))), 'a robbanásról nincs chatüzenet');
+    ok(!b.holder && LM.phase === 'play', 'szünet, aztán jön az új bomba');
+    b.pauseUntil = 0; await sleep(150);
+    const second = Object.values(M).find(x => x.id === b.holder);
+    ok(second && second.a.alive, 'új bomba egy élő játékosnál');
+    b.fuseEnd = Date.now(); await sleep(150);
+    const winner = Object.values(M).find(x => x.a.alive);
+    ok(LM.phase === 'over' && winner && G.result.winners.length === 1 && G.result.winners[0] === winner.id, 'az utolsó talpon maradt nyert');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
+  /* ----------------------------------------------- bombás fogócska botokkal */
+  {
+    const { lobby: LN, P: N } = setup(['Ubi']);
+    say(N.Ubi, { t: 'opts', variant: 'bomb', map: 'nyar' });
+    for (let i = 0; i < 3; i++) say(N.Ubi, { t: 'bot' });
+    say(N.Ubi, { t: 'start' });
+    const b = game(LN).bomb;
+    b.pauseUntil = 0;
+    let holderBot = null;
+    for (let i = 0; i < 30 && !holderBot; i++) {   // addig várunk, amíg botnál nem lesz a bomba
+      await sleep(100);
+      const hp = LN.players.find(p => p.id === b.holder);
+      if (hp && hp.bot) holderBot = LN.g.avatars[hp.id];
+      else if (hp) { b.holder = null; b.pauseUntil = 0; }
+    }
+    if (holderBot) { await sleep(900); ok(holderBot.bot && (holderBot.bot.goal || holderBot.moving || b.holder !== holderBot.pid), 'a bombás bot üldözőbe vette a többieket'); }
+    else ok(false, 'a bomba nem került bothoz');
+    FALU.select(lobby.settings.map, lobby.settings.houses);
+  }
+
   MODE.setVillage(true);
 
   console.log(fails ? '\n' + fails + ' HIBA' : '\nMinden rendben.');

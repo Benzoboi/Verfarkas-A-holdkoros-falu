@@ -55,8 +55,11 @@ Mind a vadászpályákon megy, botokkal is.
   válnak, mint a mellettük álló igazi tárgy. A pályán sok ilyen csalitárgy áll. A kereső [E]-vel megböki a gyanús tárgyat: ha bújó volt, megvan, ha igazi, egy
   pillanatra megtorpan. A keresőknek a szerver is csak névtelen tárgyakat küld, így a böngészőből sem lehet kilesni,
   melyik a játékos. Fél percenként minden bújó elkiáltja magát („Kukucs!”). A keresőnél pisztoly is van: messziről is lőhet a gyanús tárgyra, de ha igazi tárgyat talál, lassabban tölt újra. Ha lejár az idő és maradt bújó, a bújók nyernek.
+- **Bombás fogócska** (kész): egy játékosnál égő kanócú bomba van (a feje fölött látszik); ha hozzáér valakihez,
+  átszáll rá — akitől kaptad, 1,5 mp-ig nem kaphatja vissza. A bombás kicsit gyorsabb. A pontos időt senki sem
+  tudja, csak a ketyegés gyorsul a végén. Akinél felrobban, kiesik; 3 mp múlva új bomba jön. Az utolsó nyer.
 - Tervben, ebben a sorrendben: túlélőverseny (ládák, szűkülő köd, az utolsó túlélő nyer), sumo, eltűnő padló
-  (spleef), fogócska (akit elkapnak, maga is fogó lesz), lámpásőrzés (lopd el a másik csapat lámpását).
+  (spleef), lámpásőrzés (lopd el a másik csapat lámpását).
 
 Visszaállás a minijátékok előtti állapotra: `git checkout minijatekok-elott` (címke).
 

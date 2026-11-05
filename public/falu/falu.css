@@ -778,6 +778,7 @@ body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó
 
 /* ===================================================== Bújócska */
 #lobbyPanel:not(.hide) .hide-text, #lobbyPanel.hide .hunt-text { display: none; }
+#lobbyPanel:not(.bomb) .bomb-text, #lobbyPanel.bomb .hunt-text, #lobbyPanel.bomb .opts-hunt { display: none; }
 #blindBox {
   position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; text-align: center;   /* a nagy feliratok (9999) fölött */
   background: radial-gradient(circle at 50% 45%, rgba(20, 16, 34, .96), #050409 70%); color: var(--text);
@@ -809,3 +810,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Bombás fogócska: ha nálad a bomba, a HUD piroson villog */
+#huntHud.danger { border-color: #e0524b; box-shadow: 0 0 0 1px #e0524b, 0 0 14px rgba(224, 82, 75, .45); animation: bombPulse .6s ease-in-out infinite alternate; }
+@keyframes bombPulse { from { background: rgba(60, 10, 10, .78); } to { background: rgba(120, 20, 16, .85); } }
