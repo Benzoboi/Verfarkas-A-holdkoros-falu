@@ -355,7 +355,8 @@ function thinkSeeker(lobby, a, B, t, ctx, all, game) {
 
 /* ------------------------------------------------------------- bombás fogócska */
 
-// A bombás bot a legközelebbi játékost üldözi; a többi menekül, ha a bomba a közelben van, különben kószál.
+// A bombás bot a legközelebbi játékost üldözi, vagy eldobja a bombát (a végén már nem);
+// a többi menekül, ha a bomba (kézben vagy gurulva) a közelben van, különben kószál.
 function tickBomb(lobby, t, ctx, game) {
   const g = lobby.g, W = ctx.WD(lobby), T = ctx.T, b = game.bomb;
   const dtMs = Math.min(200, t - (g.botAt || t)) || 50;
@@ -369,13 +370,16 @@ function tickBomb(lobby, t, ctx, game) {
     const B = a.bot = a.bot || { path: null, goal: null, think: 0 };
     if (t >= B.think) {
       B.think = t + 250 + rnd(0, 150);
-      if (holder === a) {
+      const threat = holder || (b.roll ? { x: b.roll.x, y: b.roll.y, area: b.roll.area } : null);
+      if (holder === a && !b.urgent && t - b.givenAt > 900 && Math.random() < 0.3) {
+        ctx.onAct(lobby, a, fakeWs, { k: 'E', on: true });   // eldobja: gurul a legközelebbi felé
+      } else if (holder === a) {
         // üldözés: a legközelebbi (de nem az, akitől épp kapta — azt úgysem kaphatja meg)
         let best = null, bd = 1e9;
         for (const o of alive) { if (o === a || o.area !== a.area || (o.pid === b.giver && t - b.givenAt < 1500)) continue; const d = Math.hypot(o.x - a.x, o.y - a.y); if (d < bd) { bd = d; best = o; } }
         if (best) { setGoal(B, best.x, best.y); B.path = null; }
-      } else if (holder && holder.area === a.area && Math.hypot(holder.x - a.x, holder.y - a.y) < 9 * T) {
-        flee(lobby, a, B, holder, ctx);
+      } else if (threat && threat.area === a.area && Math.hypot(threat.x - a.x, threat.y - a.y) < 9 * T) {
+        flee(lobby, a, B, threat, ctx);   // menekül a bombás (vagy a guruló bomba) elől
       } else if (!B.goal) wander(lobby, a, B, ctx);
     }
     if (!a.hold && !(a.stunUntil > t)) walk(lobby, a, B, dtMs, ctx, W, T);

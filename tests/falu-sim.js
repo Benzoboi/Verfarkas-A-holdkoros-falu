@@ -1376,6 +1376,23 @@ const plaza = (dx, dy) => [21 * T + 8 + dx, 15 * T + 8 + dy];
     b.givenAt = Date.now() - 500;
     await sleep(150);
     ok(b.holder === others[0].id, 'akitől kapta, az nem kaphatja vissza azonnal');
+    // eldobás: a legközelebbi (nem a dobó) felé gurul, és annál lesz
+    const H = others[0], T1 = first, T2 = others[1];
+    place(H, ...plaza(0, 0)); place(T1, ...plaza(40, 0)); place(T2, ...plaza(-90, 0));
+    b.givenAt = Date.now() - 2000; b.giver = null; b.fuseEnd = Date.now() + 20000; b.urgent = false;
+    const ea = MODE._internal.actionsFor(LM, H.a).E;
+    ok(ea && ea.id === 'throwBomb', 'a bombás [E]-vel eldobhatja a bombát');
+    say(H, { t: 'act', k: 'E', on: true });
+    ok(!b.holder && b.roll && b.roll.from === H.id, 'eldobta: a bomba gurul');
+    for (let i = 0; i < 40 && b.roll; i++) await sleep(60);
+    ok(b.holder === T1.id, 'a legközelebbi játékoshoz gurult, és most nála van');
+    // a végén már nem lehet eldobni
+    b.givenAt = Date.now() - 2000; b.fuseEnd = Date.now() + 3000; await sleep(120);
+    const eu = MODE._internal.actionsFor(LM, T1.a).E;
+    say(T1, { t: 'act', k: 'E', on: true });
+    ok(b.urgent && eu && !eu.id && b.holder === T1.id && !b.roll, 'az utolsó másodpercekben már nem lehet eldobni');
+    // vissza a régi menetbe: a robbanás H-nál legyen
+    b.holder = H.id; b.giver = null; b.givenAt = Date.now(); b.urgent = false; b.fuseEnd = Date.now() + 20000;
     // robbanás
     place(others[0], ...plaza(80, 30));
     for (const x of Object.values(M)) x.ws.clear();

@@ -441,12 +441,12 @@
         S.alive = true; S.dying = 0; S.role = null; S.prints = []; S.corpses = []; S.traps = [];
         S.needs = { on: false }; S.fires = null; UI.onNeeds(S.needs);
         S.coins = null; S.gun = null; S.gear = null; S.huntLamp = true; S.huntDark = false; drawCoins(); drawGun();
-        S.hide = null; S.props = null; S.dk = null; S.disguise = null; S.bomb = null; renderHuntHud();
+        S.hide = null; S.props = null; S.dk = null; S.disguise = null; S.bomb = null; S.rb = null; renderHuntHud();
         { const qb = document.querySelector('#touch [data-k="Q"]'); if (qb) { qb.textContent = '🍖'; qb.hidden = false; } }
         for (const k of ['T', 'F', 'G']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = false; }
         UI.onReset();
         break;
-      case 's': S.dk = m.dk || null; S.props = m.props || null; applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
+      case 's': S.dk = m.dk || null; S.props = m.props || null; S.rb = m.rb || null; applyPositions(m.p, false); S.eyes = m.eyes || []; S.love = m.love || null; break;
       case 'fix': me.x = m.x; me.y = m.y; break;
       case 'lit': S.lit = new Set(m.h); break;
       case 'toast': toast(m.text); logLine(null, m.text); break;
@@ -464,7 +464,7 @@
       // Bombás fogócska
       case 'bomb': {
         const had = S.bomb && S.bomb.holder;
-        S.bomb = { holder: m.holder, alive: m.alive, total: m.total, urgent: !!m.urgent, pause: !!m.pause };
+        S.bomb = { holder: m.holder, alive: m.alive, total: m.total, urgent: !!m.urgent, pause: !!m.pause, rolling: !!m.rolling };
         if (m.holder === S.myId && had !== S.myId) SND.play('alarm');
         renderHuntHud(); UI.onTime();
         break;
@@ -1209,7 +1209,8 @@
     const mine = S.bomb.holder === S.myId && S.alive;
     const who = S.bomb.holder && ents.get(S.bomb.holder);
     box.innerHTML = '💥 <b>' + S.bomb.alive + '</b> / ' + S.bomb.total + ' <span class="hh-total">játékos maradt</span>' +
-      (mine ? '<div class="hh-gun"><b>Nálad a bomba!</b> Érints meg valakit!</div>'
+      (mine ? '<div class="hh-gun"><b>Nálad a bomba!</b> ' + (S.bomb.urgent ? 'Már késő eldobni — érints meg valakit!' : 'Érints meg valakit, vagy [E]: eldobod.') + '</div>'
+            : S.bomb.rolling ? '<div class="hh-gun"><b>A bomba gurul</b> — a legközelebbi felé!</div>'
             : S.bomb.pause ? '<div class="hh-gun">Mindjárt jön az új bomba…</div>'
             : who ? '<div class="hh-gun">A bomba: <b>' + escHtml(who.name || '?') + '</b></div>' : '');
     box.classList.toggle('danger', mine);
@@ -1794,6 +1795,30 @@
   /** Bombás fogócska: égő kanócú bomba lebeg annak a feje fölött, akinél van (a kanóc szikrázik). */
   function drawBomb(e, on, time) {
     if (!on) { if (e.bombSpr) e.bombSpr.setVisible(false); return; }
+    bombTexture();
+    if (!e.bombSpr) e.bombSpr = scene.add.image(0, 0, 'bombIcon').setOrigin(0.5, 1).setDepth(100002);
+    const urgent = S.bomb && S.bomb.urgent;
+    const bob = Math.sin(time / (urgent ? 60 : 160)) * (urgent ? 1.2 : 0.8);
+    e.bombSpr.setVisible(true).setPosition(Math.round(e.x), Math.round(e.y - 30 + bob)).setTint(urgent && Math.floor(time / 120) % 2 ? 0xff7060 : 0xffffff);
+    if (FX && Math.random() < (urgent ? 0.5 : 0.2)) FX.effect({ kind: 'ember', x: e.x + 3, y: e.y - 41, area }, listener(), S.myId, ents);
+  }
+
+  /** A földön guruló bomba (pörög, szikrázik); falon át és más helyiségbe nem látszik. */
+  function drawRollingBomb(sc, vp, time) {
+    const r = S.rb;
+    if (!r) { if (sc.rollSpr) sc.rollSpr.setVisible(false); return; }
+    bombTexture();
+    if (!sc.rollSpr) { sc.rollSpr = sc.add.image(r[0], r[1], 'bombIcon').setOrigin(0.5, 0.6); sc.rollPos = { x: r[0], y: r[1] }; }
+    const p = sc.rollPos;
+    if (Math.hypot(r[0] - p.x, r[1] - p.y) > 48) { p.x = r[0]; p.y = r[1]; } else { p.x += (r[0] - p.x) * 0.35; p.y += (r[1] - p.y) * 0.35; }
+    const seen = r[2] === vp.area && !hiddenBehind(p, null, vp);
+    const urgent = S.bomb && S.bomb.urgent;
+    sc.rollSpr.setVisible(seen).setPosition(Math.round(p.x), Math.round(p.y - 4)).setDepth(p.y).setAngle((time / 2) % 360)
+      .setTint(urgent && Math.floor(time / 120) % 2 ? 0xff7060 : 0xffffff);
+    if (seen && FX && Math.random() < 0.35) FX.effect({ kind: 'ember', x: p.x, y: p.y - 10, area }, listener(), S.myId, ents);
+  }
+
+  function bombTexture() {
     if (!scene.textures.exists('bombIcon')) {
       const c = document.createElement('canvas'); c.width = 11; c.height = 12;
       const g = c.getContext('2d'), px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
@@ -1802,11 +1827,6 @@
       px(5, 2, 2, 2, '#4a4652'); px(7, 1, 1, 2, '#8a6a3a'); px(8, 0, 1, 1, '#8a6a3a');      // nyak, kanóc
       scene.textures.addCanvas('bombIcon', c);
     }
-    if (!e.bombSpr) e.bombSpr = scene.add.image(0, 0, 'bombIcon').setOrigin(0.5, 1).setDepth(100002);
-    const urgent = S.bomb && S.bomb.urgent;
-    const bob = Math.sin(time / (urgent ? 60 : 160)) * (urgent ? 1.2 : 0.8);
-    e.bombSpr.setVisible(true).setPosition(Math.round(e.x), Math.round(e.y - 30 + bob)).setTint(urgent && Math.floor(time / 120) % 2 ? 0xff7060 : 0xffffff);
-    if (FX && Math.random() < (urgent ? 0.5 : 0.2)) FX.effect({ kind: 'ember', x: e.x + 3, y: e.y - 41, area }, listener(), S.myId, ents);
   }
 
   /** Égő lámpás a kézben: a test mellett lóg, járás közben leng, körülötte meleg fény. */
@@ -2196,9 +2216,10 @@
         !(o.isName && corpseNear.get(o.pid) === false));
     }
     drawProps(this, vp, k);
-    if (S.bomb && S.bomb.holder && S.phase === 'play' && time >= (this.nextTick || 0)) {
+    drawRollingBomb(this, vp, time);
+    if (S.bomb && (S.bomb.holder || S.rb) && S.phase === 'play' && time >= (this.nextTick || 0)) {
       this.nextTick = time + (S.bomb.urgent ? 260 : 900);
-      const hb = ents.get(S.bomb.holder);
+      const hb = S.bomb.holder ? ents.get(S.bomb.holder) : { x: S.rb[0], y: S.rb[1] };
       if (hb) SND.play('tick', { dx: hb.x - me.x, dy: hb.y - me.y, range: 14 * T, vol: S.bomb.holder === S.myId ? 1 : 0.6 });
     }
     renderBlind();

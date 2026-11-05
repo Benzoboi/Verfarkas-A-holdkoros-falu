@@ -131,6 +131,7 @@
       short: 'Ne nálad robbanjon a bomba!',
       how: 'Egy játékosnál égő kanócú bomba van — a feje fölött látszik. Ha hozzáér valakihez, a bomba átszáll rá. ' +
            'Visszaadni nem lehet azonnal: akitől kaptad, 1,5 mp-ig védett. A bombás kicsit gyorsabb, így utol tud érni. ' +
+           '[E]: eldobod — a földön gurul a hozzá legközelebbi játékos felé (vissza hozzád nem), és akit elér, annál lesz. Az utolsó 5 mp-ben már nem lehet eldobni. ' +
            'Hogy mikor robban, senki sem tudja — csak a ketyegés gyorsul a végén. Akinél felrobban, kiesik; jön az új bomba. ' +
            'Az nyer, aki utolsóként marad.'
     },

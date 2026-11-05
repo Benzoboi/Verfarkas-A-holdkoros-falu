@@ -2140,6 +2140,9 @@ const BOMB_PAUSE_MS = 3000;       // robbanás után ennyi szünet az új bombá
 const BOMB_HOLDER_SPEED = 1.12;   // a bombás kicsit gyorsabb
 const BOMB_URGENT_MS = 5000;      // a végén gyorsul a ketyegés
 const BOMB_ROUND_MS = 12 * 60 * 1000;   // biztonsági felső határ egy körre
+const BOMB_ROLL_SPEED = 1.5;      // a guruló bomba ennyiszer gyorsabb egy futó embernél
+const BOMB_THROW_AFTER_MS = 600;  // a bomba megkapása után ennyi idő múlva lehet eldobni
+const BOMB_BLAST_R = 24;          // ha gurulás közben robban: aki ennyire van tőle, kiesik
 
 const runnersAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'runner' && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
 
@@ -2147,7 +2150,7 @@ function startBomb(lobby, ws) {
   const n = lobby.players.length;
   if (n < 2) { send(ws, { t: 'toast', text: 'A bombás fogócskához legalább 2 játékos kell.' }); return; }
   const game = lobby.g.game = Object.assign(arenaGame(), {
-    bomb: { holder: null, giver: null, givenAt: 0, fuseEnd: 0, pauseUntil: now() + BOMB_PAUSE_MS, urgent: false, total: n, round: 0 }
+    bomb: { holder: null, giver: null, givenAt: 0, fuseEnd: 0, pauseUntil: now() + BOMB_PAUSE_MS, urgent: false, total: n, round: 0, roll: null }
   });
   lobby.players.forEach((p, i) => {
     game.roles[p.id] = 'runner'; game.shown[p.id] = 'runner';
@@ -2180,7 +2183,7 @@ function startBomb(lobby, ws) {
 function sendBomb(lobby, ws) {
   const game = GAME(lobby), b = game && game.bomb;
   if (!b) return;
-  const msg = { t: 'bomb', holder: b.holder, alive: runnersAlive(lobby).length, total: b.total, urgent: b.urgent, pause: !b.holder };
+  const msg = { t: 'bomb', holder: b.holder, alive: runnersAlive(lobby).length, total: b.total, urgent: b.urgent, pause: !b.holder && !b.roll, rolling: !!b.roll };
   if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
 
@@ -2212,19 +2215,75 @@ function passBomb(lobby, from, to, t) {
 
 /** Bumm! Akinél volt, kiesik (szellemként nézheti tovább). Nincs holttest, nincs chatüzenet. */
 function explodeBomb(lobby, t) {
-  const game = GAME(lobby), b = game.bomb, a = lobby.g.avatars[b.holder];
-  b.holder = null; b.urgent = false; b.pauseUntil = t + BOMB_PAUSE_MS;
-  if (a && a.alive) {
+  const game = GAME(lobby), b = game.bomb, roll = b.roll;
+  const at = roll || lobby.g.avatars[b.holder];
+  // Kézben robban: a gazdája esik ki. Gurulás közben: aki épp a közelében van.
+  const victims = roll ? runnersAlive(lobby).map(p => lobby.g.avatars[p.id]).filter(o => o.area === roll.area && Math.hypot(o.x - roll.x, o.y - roll.y) <= BOMB_BLAST_R)
+                       : [at].filter(o => o && o.alive);
+  b.holder = null; b.roll = null; b.urgent = false; b.pauseUntil = t + BOMB_PAUSE_MS;
+  if (at) broadcast(lobby, { t: 'fx', kind: 'boom', x: Math.round(at.x), y: Math.round(at.y), area: at.area });
+  for (const a of victims) {
     a.alive = false; a.hold = null; a.moving = false; a.stunUntil = 0;
     game.publicDead.add(a.pid);
-    broadcast(lobby, { t: 'fx', kind: 'boom', x: Math.round(a.x), y: Math.round(a.y), area: a.area });
     sendTo(lobby, a.pid, { t: 'boomed' });
-    note(lobby, '💥 A bomba ' + nameOf(lobby, a.pid) + ' kezében robbant fel.');
+    note(lobby, '💥 A bomba ' + nameOf(lobby, a.pid) + ' mellett robbant fel.');
   }
   sendBomb(lobby);
   sendRoster(lobby);
   lobby.g.dirty = true;
   checkWin(lobby, 'bomb');
+}
+
+/** A bombás az [E]-vel eldobhatja (a megkapása után kicsivel); az utolsó 5 mp-ben már nem. */
+function bombActions(lobby, a) {
+  const b = GAME(lobby).bomb, t = now();
+  if (!b || b.holder !== a.pid || !a.alive) return { E: null, R: null };
+  if (b.urgent) return { E: { label: 'Már késő eldobni — érints meg valakit!' }, R: null };
+  if (t - b.givenAt < BOMB_THROW_AFTER_MS) return { E: { label: 'Mindjárt eldobhatod…' }, R: null };
+  return { E: { id: 'throwBomb', label: 'Eldobni a bombát — a legközelebbi felé gurul' }, R: null };
+}
+
+/** Eldobás: a bomba a földre kerül, és a hozzá legközelebbi játékos felé gurul (vissza a dobóhoz nem). */
+function throwBomb(lobby, a) {
+  const game = GAME(lobby), b = game && game.bomb, t = now();
+  if (!b || game.result || b.holder !== a.pid || !a.alive || b.urgent || t - b.givenAt < BOMB_THROW_AFTER_MS) return;
+  b.holder = null;
+  b.roll = { x: a.x, y: a.y, area: a.area, from: a.pid, path: null, target: null, repathAt: 0, at: t };
+  fx(lobby, 'bombPass', a.x, a.y, a.area, { from: a.pid });
+  note(lobby, '💣 ' + nameOf(lobby, a.pid) + ' eldobta a bombát.');
+  sendBomb(lobby);
+  lobby.g.dirty = true;
+}
+
+/** Gurulás: mindig a legközelebbi (élő, nem a dobó) játékos felé, a falakat kerülve; akit elér, annál lesz. */
+function rollBomb(lobby, t) {
+  const game = GAME(lobby), b = game.bomb, r = b.roll, g = lobby.g;
+  if (t >= b.fuseEnd) return explodeBomb(lobby, t);
+  if (!b.urgent && b.fuseEnd - t <= BOMB_URGENT_MS) { b.urgent = true; sendBomb(lobby); }
+  const others = runnersAlive(lobby).map(p => g.avatars[p.id]).filter(o => o.pid !== r.from && o.area === r.area);
+  // elérte valakit?
+  const hit = others.find(o => Math.hypot(o.x - r.x, o.y - r.y) <= BOMB_REACH);
+  if (hit) {
+    b.roll = null; b.holder = hit.pid; b.giver = r.from; b.givenAt = t;
+    fx(lobby, 'bombPass', hit.x, hit.y, hit.area, { to: hit.pid });
+    flash(lobby, hit.pid, 'Hozzád gurult a bomba! Add tovább!');
+    sendBomb(lobby);
+    g.dirty = true;
+    return;
+  }
+  if (!others.length) return;
+  let tgt = others[0], td = Infinity;
+  for (const o of others) { const d = Math.hypot(o.x - r.x, o.y - r.y); if (d < td) { td = d; tgt = o; } }
+  if (tgt.pid !== r.target || t >= r.repathAt || !r.path || !r.path.length) {
+    r.target = tgt.pid; r.repathAt = t + 300;
+    r.path = BOTS.findPath(WD(lobby), T, [r.x, r.y], [tgt.x, tgt.y]) || [[tgt.x, tgt.y]];
+  }
+  let step = FALU.SPEED * BOMB_ROLL_SPEED * TICK_MS / 1000;
+  while (step > 0 && r.path.length) {
+    const [px, py] = r.path[0], dx = px - r.x, dy = py - r.y, d = Math.hypot(dx, dy);
+    if (d <= step) { r.x = px; r.y = py; step -= d; r.path.shift(); } else { r.x += dx / d * step; r.y += dy / d * step; step = 0; }
+  }
+  g.dirty = true;
 }
 
 function evaluateBomb(lobby) {
@@ -2244,6 +2303,7 @@ function tickBomb(lobby, t) {
   const game = GAME(lobby), b = game.bomb, g = lobby.g;
   tickHolds(lobby, t);
   if (game.result) return;
+  if (b.roll) return rollBomb(lobby, t);
   if (!b.holder) { if (t >= b.pauseUntil) giveBomb(lobby, t); return; }
   const h = g.avatars[b.holder];
   if (!h || !h.alive) { b.holder = null; b.pauseUntil = t + 1000; sendBomb(lobby); return; }
@@ -2755,6 +2815,7 @@ function snapshotFor(lobby, pid) {
   if (game && knowsWolves) {
     out.eyes = Object.values(g.avatars).filter(a => a.peek && a.alive && abilityOf(lobby, a.pid) === 'littlegirl').map(a => a.area - 1);
   }
+  if (game && game.bomb && game.bomb.roll) { const r = game.bomb.roll; out.rb = [Math.round(r.x), Math.round(r.y), r.area]; }
   if (hide) {
     // Csalitárgyak és (a keresőknek) az álcázott bújók egy listában, véletlen azonosító szerint rendezve.
     out.props = seekerCounting(lobby, me) ? [] : hide.decoys.map(d => [d.id, d.x, d.y, d.kind, d.area]).concat(propsOut)
@@ -2837,7 +2898,7 @@ function actionsFor(lobby, a) {
   if (!game || game.result || !a.alive || a.dyingUntil || a.stunUntil > t) return out;
   if (isHunt(lobby)) return withPassage(lobby, a, huntActions(lobby, a));
   if (isHide(lobby)) return withPassage(lobby, a, hideActions(lobby, a));
-  if (isBomb(lobby)) return withPassage(lobby, a, { E: null, R: null });   // a bomba érintésre száll át, nincs gomb
+  if (isBomb(lobby)) return withPassage(lobby, a, bombActions(lobby, a));
   return withPassage(lobby, a, villageActions(lobby, a, game, t));
 }
 
@@ -3019,6 +3080,7 @@ function perform(lobby, a, act) {
   switch (act.id) {
     case 'hkill': case 'hpick': return huntPerform(lobby, a, act);
     case 'catch': case 'poke': case 'disguise': case 'undisguise': return hidePerform(lobby, a, act);
+    case 'throwBomb': return throwBomb(lobby, a);
     case 'stab': return stab(lobby, a, act);
     case 'secret': {
       const pair = WD(lobby).SECRETS[act.pair];
