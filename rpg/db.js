@@ -6,7 +6,7 @@
  */
 const crypto = require('crypto');
 
-const MAX_CHARS = 3;
+const MAX_CHARS = 1;   // fiókonként egy hős (docs/rpg/10)
 const BAG_SIZE = 30;
 
 function create(db) {

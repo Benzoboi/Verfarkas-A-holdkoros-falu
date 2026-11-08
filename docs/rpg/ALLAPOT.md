@@ -34,7 +34,9 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 - [x] `rpg/combat.js` – automatikus párbaj (körönként; 1 kör ≈ 3 mp a 09-es DPS-görbékhez mérve), osztályképességek (Vasgyám kábító döfés, Hajnalvadász páncéltörő lövés és kezdés, Garabonciás villám, Táltos gyógyítás, Árnyjáró biztos kritikus nyitás, Holdkóros szörnyalak 50% ÉE alatt), kitérés, blokk, gyorsaság plusz ütés, determinisztikus mag, napló a visszajátszáshoz.
 - [x] Hangolás szimulációval (átlagos Kiváló/Remek felszerelés, 3–60. szint, 5 szörnytípus): `CLASS_TUNE` és `QUEST_MOB` = { hp ×3,0, sebzés ×1,1 }. Eredmény: azonos szintű küldetés-szörny ellen 86–96% győzelem, +2 szint ellen 64–76%, a harc 4–10 kör.
 - [x] Tárgygenerátor-javítás: szűrt slotnál (pl. mellékkéz) visszaesés illő osztályra (a Holdkórosnak nincs mellékkeze; korábban összeomlott).
-- [ ] Szerver: hős (1/fiók, a fiók neve), küldetések (`rpg/quests.js`: 3 ajánlat, időzítő, harc, jutalom), REST végpontok `/api/rpg/*` (RPG=1 mögött).
+- [x] Szerver: `rpg/index.js` – hős (1/fiók, a fiók neve, kezdőfelszerelés osztályonként), statpont, felszerelés/levétel, kocsma: 3 ajánlat (szint ±1, zóna a szint szerint, 1/3/5 perc + 10 szintenként +1; RPG_DEV=1 mellett másodperc), indítás, lemondás, újrasorsolás, lezárás → harc (combat.js) → XP, ezüst (napló), tárgy esély (20% + 5%/perc, max 60%). `rpg/content/monsters.json`: 9 zóna × 4 szörny a 09-es bestiáriumból. REST: POST `/api/rpg/<state|create|stat|equip|unequip|quest/start|quest/finish|quest/cancel|quest/reroll>` (server.js, RPG=1, sütis fiók, kéréskorlát).
+- [x] Kezdő könnyítés (`combat.questMob`): 1–5. szinten gyengébb szörny, a 6.-tól teljes erő. Csak kezdőfelszereléssel a küldetések 68–88%-a nyerhető.
+- [x] Teszt: tests/rpg-sim.js 34 ellenőrzés (képletek, tárgyak, harc-egyensúly minden osztályra, kocsma végig, napló).
 - [ ] Tábor: keleti RPG-negyed a patakon túl (HW 34 → ~54, hub.js HUB_W is), épületek: kocsma (U1), kovács, aréna, kazamata (U2–U4, "hamarosan").
 - [ ] Kliens: hős-létrehozás (osztályválasztás), karakterlap/táska, kocsma-ablak, harc-visszajátszás.
 - [ ] Teszt: tests/rpg-sim.js bővítése (harc, küldetés, jutalom).

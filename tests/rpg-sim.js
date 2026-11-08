@@ -57,6 +57,91 @@ class FakeWS extends EventEmitter {
   const named = ITEMS.generate({ secret: 's', source: 'x', event: 5, charId: 1, T: 30, rarity: 4, cls: 'vasgyam', table: 'normal' });
   console.log('    minta: ' + named.name.hu + ' | ' + named.name.en);
 
+  console.log('\nAutomatikus harc (10 3.)');
+  const C = require('../rpg/combat.js'), CH = require('../rpg/character.js');
+  const { seedOf } = require('../rpg/rng.js');
+  // Átlagos (Kiváló/Remek) felszerelésű hős szintenként, mint a 09-es referenciamodell
+  function modelHero(cls, L) {
+    const char = { class: cls, level: L, stats: CH.newStats(cls) };
+    for (let i = 1; i < L; i++) CH.onLevelUp(char);
+    char.stats.alloc[CH.CLASSES[cls].main] = 2 * (L - 1); char.stats.alloc.kit = 2 * (L - 1);
+    const gear = {}; let ev = 0;
+    for (const sl of ['fo_kez', 'mellek', 'fej', 'mell', 'kesztyu', 'ov', 'nadrag', 'csizma', 'kopeny', 'nyakek', 'gyuru', 'gyuru']) {
+      for (let k = 0; k < 300; k++) {
+        const it = ITEMS.generate({ secret: 'b', source: 'bal', event: ev++, charId: L, T: L, rarity: L < 6 ? 3 : 4, cls, table: 'normal', slots: [sl] });
+        const b = ITEMS.CONTENT.bases[it.base];
+        if (!ITEMS.usable(Object.assign({ id: it.base }, b), cls) || (b.family && b.family !== ITEMS.CONTENT.ownFamily[cls])) continue;
+        if (sl === 'mellek' && gear.fo_kez && gear.fo_kez.hands === 2) break;
+        it.dura = 100; gear[CH.equipSlotFor(it, gear)] = it; break;
+      }
+    }
+    return C.fromHero('h', char, CH.derive(char, gear, 0));
+  }
+  const h1 = modelHero('vasgyam', 10), m1 = C.fromMob('m', { key: 'k', arch: 'kozel', rank: 'normal' }, 10, C.QUEST_MOB);
+  ok(JSON.stringify(C.duel(h1, m1, 5n)) === JSON.stringify(C.duel(h1, m1, 5n)), 'ugyanabból a magból ugyanaz a harc');
+  const arch = [{ key: 'k', arch: 'kozel' }, { key: 'p', arch: 'pancelos', traits: ['pajzsos'] }, { key: 'v', arch: 'varazslo', element: 'hold' }, { key: 'o', arch: 'orias' }, { key: 'r', arch: 'orvtamado' }];
+  let bandOk = true, worst = '';
+  for (const cls of Object.keys(CH.CLASSES)) {
+    let w0 = 0, w2 = 0, n = 0, rounds = 0;
+    for (const L of [3, 10, 20, 40, 60]) {
+      const h = modelHero(cls, L);
+      for (let i = 0; i < 40; i++) {
+        const def = Object.assign({ rank: 'normal' }, arch[i % 5]);
+        const a0 = C.duel(h, C.fromMob('m', def, L, C.QUEST_MOB), seedOf('e', cls, L, i));
+        const a2 = C.duel(h, C.fromMob('m', def, Math.min(60, L + 2), C.QUEST_MOB), seedOf('f', cls, L, i));
+        n++; rounds += a0.rounds; if (a0.win) w0++; if (a2.win) w2++;
+      }
+    }
+    const p0 = w0 / n, p2 = w2 / n;
+    worst += ' ' + cls + ' ' + Math.round(p0 * 100) + '/' + Math.round(p2 * 100) + '%';
+    if (p0 < 0.78 || p0 > 0.99 || p2 < 0.5 || p2 > 0.88 || rounds / n < 3 || rounds / n > 14) bandOk = false;
+  }
+  ok(bandOk, 'egyensúly: azonos szinten 78–99%, +2 szint ellen 50–88% győzelem, 3–14 kör minden osztálynál (' + worst.trim() + ')');
+
+  console.log('\nTábor-RPG szerver (kocsma, hős)');
+  const accounts = require('../accounts.js');
+  const ACC = accounts.create({ file: ':memory:' });
+  const RPG = require('../rpg/index.js').create({ db: ACC.db, now: () => clock });
+  const user = (await ACC.register('Kalandor', 'titok123')).user;
+  const call = (a, b) => RPG.handle(a, b || {}, user);
+  ok(call('state').body.hero === null, 'kezdetben nincs hős');
+  ok(call('create', { cls: 'nincs' }).code === 400, 'ismeretlen osztály nem választható');
+  let r = call('create', { cls: 'vasgyam' });
+  ok(r.code === 200 && r.body.hero.name === 'Kalandor' && r.body.hero.level === 1, 'hős létrehozva a fiók nevével, 1. szinten');
+  ok(call('create', { cls: 'taltos' }).body.error === 'has_hero', 'fiókonként egy hős');
+  const hero0 = r.body.hero;
+  ok(hero0.gear.fo_kez && hero0.gear.fo_kez.base === 'w_kard' && hero0.gear.mellek && hero0.gear.mell, 'kezdő felszerelés: kard, pajzs, mellvért');
+  ok(hero0.quests.offers.length === 3 && hero0.quests.offers.every(o => o.zone === 'kodos_hatar' && o.xp > 0 && o.silver > 0), 'a kocsmában 3 küldetés a Ködös Határon');
+  ok(call('quest/finish').body.error === 'no_quest', 'futó küldetés nélkül nincs lezárás');
+  r = call('quest/start', { i: 0 });
+  ok(r.code === 200 && r.body.hero.quests.active, 'küldetés elindítva');
+  ok(call('quest/start', { i: 1 }).body.error === 'quest_busy', 'egyszerre egy küldetés fut');
+  ok(call('quest/finish').body.error === 'quest_running', 'az idő lejárta előtt nem zárható le');
+  clock += 120000;
+  let wins = 0, fights = 0, items = 0, lastFight = null;
+  for (let i = 0; i < 25; i++) {
+    if (i) { call('quest/start', { i: 0 }); clock += 400000; }
+    const f = call('quest/finish');
+    ok_(f.code === 200 && f.body.fight && f.body.fight.log.length > 0);
+    fights++; if (f.body.reward.win) wins++; if (f.body.reward.item) items++;
+    lastFight = f.body;
+  }
+  function ok_(c) { if (!c) throw new Error('küldetés-lezárás hibás'); }
+  const h = call('state').body.hero;
+  ok(wins >= 15, 'a kezdő hős a küldetések többségét megnyeri (' + wins + '/' + fights + ')');
+  ok(h.level > 1 && h.silver > 0, 'XP-ből szintet lép, ezüstöt kap (' + h.level + '. szint, ' + h.silver + ' ezüst)');
+  ok(items > 0 && h.bag.length > 0, 'a győztes küldetés néha tárgyat ad (' + items + ' db)');
+  ok(lastFight.fight.log.every(e => Array.isArray(e.hp) && e.hp.length === 2), 'a harc naplója visszajátszható (minden lépésnél mindkét fél ÉE-je)');
+  ok(h.stats.free === 4 * (h.level - 1), 'szintenként 4 szabad pont');
+  r = call('stat', { s: 'ero' });
+  ok(r.body.hero.stats.alloc.ero === 1, 'szabad pont elosztható');
+  const usable = h.bag.find(x => x.ilvl <= h.level + 3 && ['gyuru', 'nyakek', 'kopeny'].includes(x.slot));
+  if (usable) { r = call('equip', { id: usable.id }); ok(r.code === 200 && Object.values(r.body.hero.gear).some(g => g.id === usable.id), 'tárgy felszerelése'); }
+  r = call('unequip', { slot: 'mell' });
+  ok(r.code === 200 && !r.body.hero.gear.mell, 'tárgy levétele a táskába');
+  const ledger = ACC.db.prepare('SELECT SUM(delta) s FROM rpg_ledger').get().s;
+  ok(ledger === call('state').body.hero.silver, 'az ezüst-napló összege egyezik az egyenleggel');
+
   console.log('\n  ' + passed + ' ellenőrzés rendben.\n');
   process.exit(process.exitCode || 0);
 })().catch(e => { console.error(e); process.exit(1); });

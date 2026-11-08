@@ -1,0 +1,59 @@
+{
+  "_doc": "Küldetés-szörnyek zónánként (docs/rpg/09 6. bestiárium; a harci szám a 09 2-5. képleteiből és a combat.js QUEST_MOB szorzójából jön). sprite: a kliens figurája (ha nincs, archetípus szerinti alak).",
+  "zones": [
+    { "key": "kodos_hatar", "from": 1, "to": 6, "mobs": [
+      { "key": "kobor_kutya", "arch": "kozel", "element": "fiz", "traits": ["falka"], "sprite": "kutya" },
+      { "key": "szalmabab", "arch": "kozel", "element": "fiz", "weak": ["tuz"], "strong": ["mereg"], "traits": ["szerkezet"], "sprite": "szalmabab" },
+      { "key": "lapi_feny", "arch": "varazslo", "element": "hold", "weak": ["vihar"], "strong": ["hold"], "traits": ["testetlen"], "sprite": "lapi_feny" },
+      { "key": "kodben_bolyongo", "arch": "orvtamado", "element": "fiz", "weak": ["hold"], "traits": ["holt"], "sprite": "kodmano" }
+    ] },
+    { "key": "suttogo_erdo", "from": 6, "to": 12, "mobs": [
+      { "key": "mohas_vadkan", "arch": "kozel", "element": "fiz", "weak": ["tuz"], "sprite": "vadkan" },
+      { "key": "farkas", "arch": "raj", "element": "fiz", "traits": ["falka"], "sprite": "kutya" },
+      { "key": "agbanya", "arch": "tamogato", "element": "mereg", "weak": ["tuz"], "strong": ["mereg"], "sprite": "banya" },
+      { "key": "manocsapda", "arch": "helyhez", "element": "fiz", "weak": ["tuz"], "traits": ["szerkezet"], "sprite": "kodmano" }
+    ] },
+    { "key": "elatkozott_szantok", "from": 12, "to": 18, "mobs": [
+      { "key": "kaszas_holt", "arch": "kozel", "element": "fiz", "weak": ["hold"], "strong": ["mereg"], "traits": ["holt"], "sprite": "csontos" },
+      { "key": "varjuraj", "arch": "raj", "element": "fiz", "weak": ["vihar"], "sprite": "varju" },
+      { "key": "kalaszbaba", "arch": "varazslo", "element": "tuz", "weak": ["fagy"], "strong": ["tuz"], "traits": ["testetlen"], "sprite": "szalmabab" },
+      { "key": "ordogszeker", "arch": "robbano", "element": "fiz", "weak": ["tuz"], "sprite": "szalmabab" }
+    ] },
+    { "key": "sohajto_mocsar", "from": 18, "to": 24, "mobs": [
+      { "key": "liderc", "arch": "robbano", "element": "tuz", "weak": ["fagy"], "strong": ["tuz"], "traits": ["testetlen"], "sprite": "lapi_feny" },
+      { "key": "vizibanya", "arch": "kozel", "element": "fagy", "weak": ["vihar"], "strong": ["fagy"], "sprite": "banya" },
+      { "key": "piocakigyo", "arch": "orvtamado", "element": "fiz", "weak": ["tuz"], "strong": ["mereg"], "sprite": "sarkigyo" },
+      { "key": "bekakiraly", "arch": "varazslo", "element": "mereg", "weak": ["vihar"], "strong": ["mereg"], "sprite": "sarkigyo" }
+    ] },
+    { "key": "kiserto_banya", "from": 24, "to": 30, "mobs": [
+      { "key": "banyarem", "arch": "kozel", "element": "fiz", "weak": ["hold"], "traits": ["holt", "testetlen"], "sprite": "csontos" },
+      { "key": "kobe_zart_torpe", "arch": "pancelos", "element": "fiz", "weak": ["vihar"], "strong": ["fagy"], "traits": ["szerkezet", "pajzsos"], "sprite": "csontos" },
+      { "key": "ezustpok", "arch": "raj", "element": "mereg", "weak": ["tuz"], "strong": ["mereg"], "sprite": "pok" },
+      { "key": "tarnagaz", "arch": "robbano", "element": "tuz", "strong": ["tuz"], "traits": ["testetlen"], "sprite": "lapi_feny" }
+    ] },
+    { "key": "hollokovara", "from": 30, "to": 38, "mobs": [
+      { "key": "pancelos_varor", "arch": "pancelos", "element": "fiz", "weak": ["vihar"], "traits": ["pajzsos"], "sprite": "csontos" },
+      { "key": "hollo_asszony", "arch": "tavolsagi", "element": "vihar", "weak": ["tuz"], "strong": ["vihar"], "sprite": "varju" },
+      { "key": "verszivo_lovag", "arch": "kozel", "element": "fiz", "weak": ["hold"], "traits": ["holt"], "sprite": "csontos" },
+      { "key": "elo_pancel", "arch": "pancelos", "element": "fiz", "weak": ["vihar"], "traits": ["szerkezet"], "sprite": "csontos" }
+    ] },
+    { "key": "fagyos_hegyvidek", "from": 38, "to": 46, "mobs": [
+      { "key": "jegmedve", "arch": "orias", "element": "fiz", "weak": ["tuz"], "strong": ["fagy"], "sprite": "vadkan" },
+      { "key": "derbaranyka", "arch": "raj", "element": "fagy", "weak": ["tuz"], "strong": ["fagy"], "sprite": "kutya" },
+      { "key": "hoszellem", "arch": "varazslo", "element": "fagy", "weak": ["tuz"], "strong": ["fagy"], "traits": ["testetlen"], "sprite": "lapi_feny" },
+      { "key": "koorias", "arch": "orias", "element": "fiz", "weak": ["vihar"], "strong": ["fagy"], "traits": ["szerkezet"], "sprite": "csontos" }
+    ] },
+    { "key": "tuzmadar_pusztaja", "from": 46, "to": 54, "mobs": [
+      { "key": "parazsbika", "arch": "orias", "element": "tuz", "weak": ["fagy"], "strong": ["tuz"], "sprite": "vadkan" },
+      { "key": "delibab", "arch": "tamogato", "element": "hold", "weak": ["vihar"], "strong": ["hold"], "traits": ["testetlen"], "sprite": "lapi_feny" },
+      { "key": "pusztai_rablolovas", "arch": "tavolsagi", "element": "fiz", "weak": ["fagy"], "sprite": "kodmano" },
+      { "key": "zsaratnokkutya", "arch": "raj", "element": "tuz", "weak": ["fagy"], "strong": ["tuz"], "traits": ["falka"], "sprite": "kutya" }
+    ] },
+    { "key": "holdkapu", "from": 54, "to": 60, "mobs": [
+      { "key": "holdfattyu", "arch": "kozel", "element": "hold", "weak": ["vihar"], "strong": ["hold"], "sprite": "kodmano" },
+      { "key": "ezustangyal", "arch": "varazslo", "element": "hold", "weak": ["mereg"], "strong": ["hold"], "sprite": "banya" },
+      { "key": "forditott_arny", "arch": "orvtamado", "element": "fiz", "weak": ["hold"], "traits": ["testetlen"], "sprite": "kodmano" },
+      { "key": "holdko_or", "arch": "pancelos", "element": "hold", "weak": ["vihar"], "strong": ["hold"], "traits": ["szerkezet", "pajzsos"], "sprite": "csontos" }
+    ] }
+  ]
+}

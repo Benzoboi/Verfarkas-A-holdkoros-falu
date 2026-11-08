@@ -22,6 +22,12 @@ const CLASS_TUNE = {
 };
 /** Küldetés-szörny erőssége a 09-es alapgörbékhez képest (szimulációval hangolva, lásd fent). */
 const QUEST_MOB = { hp: 3.0, dmg: 1.1 };
+/** Kezdő könnyítés: az első szinteken a hősnek még nincs teljes felszerelése, ezért a szörny gyengébb;
+ *  a 6. szinttől teljes erejű (szimulációval: csak kezdőfelszereléssel is a küldetések többsége nyerhető). */
+function questMob(L) {
+  const k = Math.min(1, 0.5 + 0.1 * (L - 1));
+  return { hp: QUEST_MOB.hp * k, dmg: QUEST_MOB.dmg * k };
+}
 
 /** A hős harci értékei a karakterből (rpg/character.js derive kimenete). */
 function fromHero(name, char, d) {
@@ -143,4 +149,4 @@ function duel(A, B, seed) {
   return { win, rounds: round, log, hpA: Math.max(0, S[0].hp), hpB: Math.max(0, S[1].hp), maxA: A.hpMax, maxB: B.hpMax };
 }
 
-module.exports = { duel, fromHero, fromMob, CLASS_SKILL, CLASS_TUNE, QUEST_MOB, ROUND_S, MAX_ROUNDS };
+module.exports = { duel, fromHero, fromMob, CLASS_SKILL, CLASS_TUNE, QUEST_MOB, questMob, ROUND_S, MAX_ROUNDS };

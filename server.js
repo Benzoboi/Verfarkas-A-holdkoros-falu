@@ -479,6 +479,9 @@ function serveStatic(pathname, res, req) {
 
 /* ------------------------------------------------------------------ szerver */
 
+/* Holdkóros Vidék: kapcsoló mögött (RPG=1); nélküle a tábor és a minijátékok változatlanok. */
+const RPG = process.env.RPG === '1' ? require('./rpg/index.js').create({ db: ACC.db }) : null;
+
 const server = http.createServer((req, res) => {
   // A Host fejlécet a kliens küldi; egy hibás érték se dönthesse le a szervert.
   let url;
@@ -507,6 +510,19 @@ const server = http.createServer((req, res) => {
     }
     const p = ACC.profileByName(url.searchParams.get('name') || user.name);
     return p ? sendJson(res, 200, { profile: p }) : sendJson(res, 404, { error: 'Nincs ilyen játékos.' });
+  }
+
+  // Holdkóros Vidék (tábor-RPG, docs/rpg/10): csak RPG=1 mellett él.
+  if (url.pathname === '/api/rpg') return sendJson(res, 200, { enabled: !!RPG });
+  if (RPG && req.method === 'POST' && url.pathname.startsWith('/api/rpg/')) {
+    if (foreignOrigin(req)) return sendJson(res, 403, { error: 'foreign' });
+    const user = userOf(req);
+    if (!user) return sendJson(res, 401, { error: 'login' });
+    if (limited('r' + user.id)) return sendJson(res, 429, { error: 'slow' });
+    return readBody(req, body => {
+      try { const r = RPG.handle(url.pathname.slice('/api/rpg/'.length), body, user); sendJson(res, r.code, r.body); }
+      catch (e) { console.error('[rpg] ' + url.pathname + ': ' + (e && e.stack || e)); sendJson(res, 500, { error: 'server' }); }
+    });
   }
 
   if (url.pathname === '/api/modes') {
@@ -544,7 +560,7 @@ require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
 });
 
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
-module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB };
+module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB, RPG };
 
 if (require.main !== module) return;
 
