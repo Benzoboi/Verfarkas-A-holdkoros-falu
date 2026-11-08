@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "rarity": [
+    null,
+    { "id": 1, "key": "kopott",       "B": 0.80, "q": null, "mods": 0, "cap": 3,  "minT": 1,  "color": "#9a9a9a" },
+    { "id": 2, "key": "kozonseges",   "B": 1.00, "q": 0.80, "mods": 1, "cap": 5,  "minT": 1,  "color": "#e8e8e8" },
+    { "id": 3, "key": "kivalo",       "B": 1.04, "q": 0.90, "mods": 2, "cap": 7,  "minT": 1,  "color": "#5ccf5c" },
+    { "id": 4, "key": "remek",        "B": 1.08, "q": 1.00, "mods": 3, "cap": 9,  "minT": 6,  "color": "#4f8fff" },
+    { "id": 5, "key": "meses",        "B": 1.12, "q": 1.08, "mods": 4, "cap": 10, "minT": 12, "color": "#b25cff" },
+    { "id": 6, "key": "legendas",     "B": 1.16, "q": 1.15, "mods": 4, "cap": 12, "minT": 30, "color": "#f2b830" },
+    { "id": 7, "key": "holdkeltette", "B": 1.22, "q": 1.25, "mods": 5, "cap": 12, "minT": 60, "color": "#9fd8ff" }
+  ],
+  "dropTables": {
+    "normal": [
+      { "to": 11, "w": [30, 50, 17, 3, 0, 0, 0] },
+      { "to": 29, "w": [22, 44, 24, 8.5, 1.5, 0, 0] },
+      { "to": 45, "w": [15, 40, 28, 13, 3.6, 0.4, 0] },
+      { "to": 60, "w": [10, 36, 31, 17, 5.2, 0.8, 0] }
+    ],
+    "elit": [
+      { "to": 11, "w": [0, 35, 45, 20, 0, 0, 0] },
+      { "to": 29, "w": [0, 20, 42, 30, 8, 0, 0] },
+      { "to": 45, "w": [0, 12, 36, 37, 13, 2, 0] },
+      { "to": 60, "w": [0, 8, 32, 40, 17, 3, 0] }
+    ],
+    "boss": [
+      { "to": 29, "w": [0, 0, 0, 75, 25, 0, 0] },
+      { "to": 60, "w": [0, 0, 0, 52, 40, 8, 0] }
+    ]
+  },
+  "dropChance": { "normal": 0.07, "elit": 0.35, "terepi": 1.0, "boss": 1.0 },
+  "classBias": 0.65,
+  "slotWeights": { "fo_kez": 14, "mellek": 8, "fej": 9, "mell": 9, "kesztyu": 9, "ov": 8, "nadrag": 9, "csizma": 9, "kopeny": 7, "nyakek": 6, "gyuru": 12 },
+  "armorSlots": ["fej", "mell", "kesztyu", "ov", "nadrag", "csizma"],
+  "slotMul": { "mell": 1.0, "pajzs": 0.9, "nadrag": 0.75, "fej": 0.55, "csizma": 0.45, "kesztyu": 0.40, "ov": 0.30, "kopeny": 0.25 },
+  "families": {
+    "vertezet": { "C": 1.00, "classes": ["vasgyam"] },
+    "borvert":  { "C": 0.65, "classes": ["hajnalvadasz", "arnyjaro", "holdkoros", "vasgyam"] },
+    "szottes":  { "C": 0.40, "classes": ["garaboncias", "taltos", "hajnalvadasz", "arnyjaro", "holdkoros", "vasgyam"] }
+  },
+  "ownFamily": { "vasgyam": "vertezet", "hajnalvadasz": "borvert", "arnyjaro": "borvert", "holdkoros": "borvert", "garaboncias": "szottes", "taltos": "szottes" },
+  "mainStat": { "vasgyam": "ero", "holdkoros": "ero", "hajnalvadasz": "ugy", "arnyjaro": "ugy", "garaboncias": "ert", "taltos": "ert" },
+  "worn": {
+    "fem":    { "hu": ["csorba", "rozsdás", "repedt"], "en": ["Chipped", "Rusty", "Cracked"] },
+    "bor":    { "hu": ["foltos", "molyrágta", "szakadt"], "en": ["Patched", "Moth-eaten", "Torn"] },
+    "ekszer": { "hu": ["fakó", "homályos"], "en": ["Faded", "Cloudy"] },
+    "fa":     { "hu": ["korhadt", "vetemedett"], "en": ["Rotten", "Warped"] }
+  },
+  "bases": {
+    "w_kard":       { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 1.00, "s": 0.15, "classes": ["vasgyam"], "mat": "fem", "w": 10, "hu": { "n": "kard", "p": "kardja" }, "en": "Sword" },
+    "w_buzogany":   { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 1.25, "s": 0.25, "classes": ["vasgyam"], "mat": "fem", "w": 10, "hu": { "n": "buzogány", "p": "buzogánya" }, "en": "Mace" },
+    "w_ij":         { "slot": "fo_kez", "kind": "fegyver", "hands": 2, "H": 1.35, "speed": 1.10, "s": 0.15, "classes": ["hajnalvadasz"], "mat": "fa", "w": 10, "hu": { "n": "íj", "p": "íja" }, "en": "Bow" },
+    "w_szamszerij": { "slot": "fo_kez", "kind": "fegyver", "hands": 2, "H": 1.35, "speed": 1.60, "s": 0.20, "classes": ["hajnalvadasz"], "mat": "fa", "w": 10, "hu": { "n": "számszeríj", "p": "számszeríja" }, "en": "Crossbow" },
+    "w_bot":        { "slot": "fo_kez", "kind": "fegyver", "hands": 2, "H": 1.35, "speed": 1.40, "s": 0.20, "classes": ["garaboncias", "taltos"], "mat": "fa", "w": 10, "hu": { "n": "bot", "p": "botja" }, "en": "Staff" },
+    "w_konyv":      { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 1.00, "s": 0.10, "classes": ["garaboncias"], "mat": "bor", "w": 10, "hu": { "n": "varázskönyv", "p": "varázskönyve" }, "en": "Grimoire" },
+    "w_dob":        { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 1.00, "s": 0.12, "classes": ["taltos"], "mat": "fa", "w": 10, "hu": { "n": "dob", "p": "dobja" }, "en": "Drum" },
+    "w_tor":        { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 0.70, "s": 0.10, "classes": ["arnyjaro"], "mat": "fem", "w": 10, "offhand": true, "hu": { "n": "tőr", "p": "tőre" }, "en": "Dagger" },
+    "w_kurtakard":  { "slot": "fo_kez", "kind": "fegyver", "hands": 1, "H": 1.0,  "speed": 0.90, "s": 0.14, "classes": ["arnyjaro"], "mat": "fem", "w": 10, "offhand": true, "hu": { "n": "kurta kard", "p": "kurta kardja" }, "en": "Shortsword" },
+    "w_karmok":     { "slot": "fo_kez", "kind": "fegyver", "hands": 2, "H": 1.35, "speed": 0.60, "s": 0.18, "classes": ["holdkoros"], "mat": "fem", "w": 10, "hu": { "n": "karmok", "p": "karmai" }, "en": "Claws" },
+
+    "o_pajzs":      { "slot": "mellek", "kind": "pajzs", "classes": ["vasgyam"], "mat": "fem", "w": 10, "hu": { "n": "pajzs", "p": "pajzsa" }, "en": "Shield" },
+    "o_tegez":      { "slot": "mellek", "kind": "fokusz", "classes": ["hajnalvadasz"], "mat": "bor", "w": 10, "hu": { "n": "tegez", "p": "tegeze" }, "en": "Quiver" },
+    "o_mecses":     { "slot": "mellek", "kind": "fokusz", "classes": ["garaboncias"], "mat": "fem", "w": 10, "hu": { "n": "mécses", "p": "mécsese" }, "en": "Lantern" },
+    "o_totem":      { "slot": "mellek", "kind": "fokusz", "classes": ["taltos"], "mat": "fa", "w": 10, "hu": { "n": "totem", "p": "toteme" }, "en": "Totem" },
+
+    "a_v_fej":     { "slot": "fej",     "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "sisak", "p": "sisakja" }, "en": "Helm" },
+    "a_v_mell":    { "slot": "mell",    "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "mellvért", "p": "mellvértje" }, "en": "Breastplate" },
+    "a_v_kesztyu": { "slot": "kesztyu", "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "vaskesztyű", "p": "vaskesztyűje" }, "en": "Gauntlets" },
+    "a_v_ov":      { "slot": "ov",      "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "vasöv", "p": "vasöve" }, "en": "Girdle" },
+    "a_v_nadrag":  { "slot": "nadrag",  "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "lábvért", "p": "lábvértje" }, "en": "Greaves" },
+    "a_v_csizma":  { "slot": "csizma",  "kind": "pancel", "family": "vertezet", "mat": "fem", "w": 10, "hu": { "n": "vascsizma", "p": "vascsizmája" }, "en": "Sabatons" },
+
+    "a_b_fej":     { "slot": "fej",     "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőrsapka", "p": "bőrsapkája" }, "en": "Leather Cap" },
+    "a_b_mell":    { "slot": "mell",    "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőrvért", "p": "bőrvértje" }, "en": "Leather Jerkin" },
+    "a_b_kesztyu": { "slot": "kesztyu", "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőrkesztyű", "p": "bőrkesztyűje" }, "en": "Leather Gloves" },
+    "a_b_ov":      { "slot": "ov",      "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőröv", "p": "bőröve" }, "en": "Leather Belt" },
+    "a_b_nadrag":  { "slot": "nadrag",  "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőrnadrág", "p": "bőrnadrágja" }, "en": "Leather Breeches" },
+    "a_b_csizma":  { "slot": "csizma",  "kind": "pancel", "family": "borvert", "mat": "bor", "w": 10, "hu": { "n": "bőrcsizma", "p": "bőrcsizmája" }, "en": "Leather Boots" },
+
+    "a_s_fej":     { "slot": "fej",     "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "csuklya", "p": "csuklyája" }, "en": "Hood" },
+    "a_s_mell":    { "slot": "mell",    "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "köntös", "p": "köntöse" }, "en": "Robe" },
+    "a_s_kesztyu": { "slot": "kesztyu", "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "kesztyű", "p": "kesztyűje" }, "en": "Gloves" },
+    "a_s_ov":      { "slot": "ov",      "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "szövetöv", "p": "szövetöve" }, "en": "Sash" },
+    "a_s_nadrag":  { "slot": "nadrag",  "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "vászonnadrág", "p": "vászonnadrágja" }, "en": "Trousers" },
+    "a_s_csizma":  { "slot": "csizma",  "kind": "pancel", "family": "szottes", "mat": "bor", "w": 10, "hu": { "n": "saru", "p": "saruja" }, "en": "Sandals" },
+
+    "a_kopeny":    { "slot": "kopeny",  "kind": "kopeny", "mat": "bor", "w": 10, "hu": { "n": "köpeny", "p": "köpenye" }, "en": "Cloak" },
+    "j_nyakek":    { "slot": "nyakek",  "kind": "ekszer", "mat": "ekszer", "w": 10, "hu": { "n": "nyakék", "p": "nyakéke" }, "en": "Amulet" },
+    "j_gyuru":     { "slot": "gyuru",   "kind": "ekszer", "mat": "ekszer", "w": 10, "hu": { "n": "gyűrű", "p": "gyűrűje" }, "en": "Ring" }
+  },
+  "mods": {
+    "u_ero":    { "side": "u", "group": "stat", "stat": "ero",    "kind": "flat", "w": 1.0, "weight": 100, "slots": "*", "minT": 1, "hu": ["Borz", "Bölény", "Sárkánykígyó"], "en": ["Badger", "Bison", "Wyrm"] },
+    "u_ugy":    { "side": "u", "group": "stat", "stat": "ugy",    "kind": "flat", "w": 1.0, "weight": 100, "slots": "*", "minT": 1, "hu": ["Menyét", "Hiúz", "Szélanya"], "en": ["Weasel", "Lynx", "Wind Mother"] },
+    "u_ert":    { "side": "u", "group": "stat", "stat": "ert",    "kind": "flat", "w": 1.0, "weight": 100, "slots": "*", "minT": 1, "hu": ["Bagoly", "Remete", "Révült"], "en": ["Owl", "Hermit", "Seer"] },
+    "u_kit":    { "side": "u", "group": "stat", "stat": "kit",    "kind": "flat", "w": 1.0, "weight": 100, "slots": "*", "minT": 1, "hu": ["Tölgy", "Bivaly", "Hegyóriás"], "en": ["Oak", "Buffalo", "Mountain Giant"] },
+    "u_akarat": { "side": "u", "group": "stat", "stat": "akarat", "kind": "flat", "w": 1.0, "weight": 60,  "slots": "*", "minT": 1, "hu": ["Zarándok", "Vezeklő", "Hitvalló"], "en": ["Pilgrim", "Penitent", "Confessor"] },
+    "u_szer":   { "side": "u", "group": "stat", "stat": "szer",   "kind": "flat", "w": 1.0, "weight": 60,  "slots": "*", "minT": 1, "hu": ["Szarka", "Patkós", "Tündérfi"], "en": ["Magpie", "Farrier", "Fairy Child"] },
+    "u_elet":   { "side": "u", "stat": "hp",       "kind": "flat", "w": 6.0, "weight": 70, "slots": ["armor", "jewel", "mellek"], "minT": 1, "hu": ["Vadkan", "Medve", "Ősmedve"], "en": ["Boar", "Bear", "Elder Bear"] },
+    "u_lopas":  { "side": "u", "stat": "lopas",    "kind": "pct", "a": 0.3, "b": 2.0, "weight": 30, "slots": ["weapon", "gyuru"], "minT": 1, "hu": ["Lidérc"], "en": ["Wisp"] },
+    "u_gyogy":  { "side": "u", "stat": "gyogy",    "kind": "pct", "a": 2, "b": 12, "weight": 40, "slots": ["w_bot", "w_dob", "o_totem", "szottes", "jewel"], "minT": 1, "hu": ["Javasasszony"], "en": ["Wise Woman"] },
+    "u_forras": { "side": "u", "stat": "forras",   "kind": "pct", "a": 2, "b": 10, "weight": 50, "slots": ["weapon", "mellek", "fej", "nyakek"], "minT": 1, "hu": ["Kútanyó"], "en": ["Well Mother"] },
+    "u_lehul":  { "side": "u", "stat": "lehul",    "kind": "pct", "a": 1, "b": 6, "weight": 40, "slots": ["fej", "kesztyu", "nyakek", "mellek"], "minT": 1, "hu": ["Harangozó"], "en": ["Bell-Ringer"] },
+    "u_mozog":  { "side": "u", "stat": "mozog",    "kind": "pct", "a": 2, "b": 8, "weight": 35, "slots": ["csizma"], "minT": 1, "hu": ["Szélkergető"], "en": ["Wind Chaser"] },
+
+    "e_krit":     { "side": "e", "stat": "krit",    "kind": "pct", "a": 1.0, "b": 5.0, "weight": 60, "slots": ["weapon", "kesztyu", "gyuru", "nyakek"], "minT": 1, "hu": "éles", "en": "Keen" },
+    "e_kritseb":  { "side": "e", "stat": "kritseb", "kind": "pct", "a": 4, "b": 20, "weight": 50, "slots": ["weapon", "kesztyu", "nyakek"], "minT": 8, "hu": "kegyetlen", "en": "Cruel" },
+    "e_gyors":    { "side": "e", "stat": "gyors",   "kind": "pct", "a": 1, "b": 6, "weight": 50, "slots": ["weapon", "kesztyu", "gyuru"], "minT": 1, "hu": "szapora", "en": "Swift" },
+    "e_tuz":      { "side": "e", "group": "elem", "stat": "el_tuz",   "kind": "elem", "w": 0.5, "weight": 40, "slots": ["weapon"], "minT": 1,  "hu": "parázsló", "en": "Smoldering" },
+    "e_fagy":     { "side": "e", "group": "elem", "stat": "el_fagy",  "kind": "elem", "w": 0.5, "weight": 40, "slots": ["weapon"], "minT": 1,  "hu": "dérlepte", "en": "Frosted" },
+    "e_vihar":    { "side": "e", "group": "elem", "stat": "el_vihar", "kind": "elem", "w": 0.5, "weight": 40, "slots": ["weapon"], "minT": 6,  "hu": "zengő", "en": "Thundering" },
+    "e_mereg":    { "side": "e", "group": "elem", "stat": "el_mereg", "kind": "elem", "w": 0.5, "weight": 40, "slots": ["weapon"], "minT": 12, "hu": "fullánkos", "en": "Stinging" },
+    "e_hold":     { "side": "e", "group": "elem", "stat": "el_hold",  "kind": "elem", "w": 0.5, "weight": 30, "slots": ["weapon"], "minT": 18, "hu": "holdsápadt", "en": "Moonpale" },
+    "e_pancel":   { "side": "e", "stat": "pancel", "kind": "flat", "w": 2.5, "weight": 80, "slots": ["armor", "mellek", "kopeny"], "minT": 1, "hu": "edzett", "en": "Tempered" },
+    "e_tuzell":   { "side": "e", "group": "ell", "stat": "r_tuz",   "kind": "pct", "a": 3, "b": 15, "weight": 40, "slots": ["armor", "jewel"], "minT": 1,  "hu": "kormos", "en": "Sooty" },
+    "e_fagyell":  { "side": "e", "group": "ell", "stat": "r_fagy",  "kind": "pct", "a": 3, "b": 15, "weight": 40, "slots": ["armor", "jewel"], "minT": 1,  "hu": "bundás", "en": "Furred" },
+    "e_viharell": { "side": "e", "group": "ell", "stat": "r_vihar", "kind": "pct", "a": 3, "b": 15, "weight": 40, "slots": ["armor", "jewel"], "minT": 6,  "hu": "gyantás", "en": "Resined" },
+    "e_meregell": { "side": "e", "group": "ell", "stat": "r_mereg", "kind": "pct", "a": 3, "b": 15, "weight": 40, "slots": ["armor", "jewel"], "minT": 12, "hu": "ürmös", "en": "Wormwood" },
+    "e_holdell":  { "side": "e", "group": "ell", "stat": "r_hold",  "kind": "pct", "a": 3, "b": 15, "weight": 30, "slots": ["armor", "jewel"], "minT": 18, "hu": "ráolvasott", "en": "Charmed" },
+    "e_mindell":  { "side": "e", "group": "ell", "groupCost": 2, "stat": "r_mind", "kind": "pct", "a": 1.5, "b": 7, "weight": 20, "slots": ["armor", "kopeny", "jewel"], "minT": 24, "hu": "szentelt", "en": "Hallowed" },
+    "e_blokk":    { "side": "e", "stat": "blokk", "kind": "pct", "a": 2, "b": 8, "weight": 50, "slots": ["o_pajzs"], "minT": 1, "hu": "pántos", "en": "Banded" }
+  }
+}

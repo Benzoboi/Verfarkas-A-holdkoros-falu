@@ -612,7 +612,7 @@ A kliens a saját mozgását azonnal mutatja (jóslás), a szerver `fix`-szel ja
 
 ### 4.4 AI és ellenfél-szimuláció a szerveren
 
-- Minden ellenfél egy **állapotgép**: `pihen → őrjárat → észlel → üldöz → támad → visszatér`. A `visszatér` állapotban teljesen gyógyul, ha a kiindulóponttól 18 mezőnél messzebb vitték (a kiráncigálás ellen).
+- Minden ellenfél egy **állapotgép**: `pihen → őrjárat → észlel → üldöz → támad → visszatér`. A `visszatér` állapotban teljesen gyógyul, ha a kiindulóponttól 30 mezőnél messzebb vitték (a kiráncigálás ellen, A rész 4.8).
 - **Észlelés**: látótáv és látóvonal (a meglévő `throughWall` ütközés-ellenőrzés újrahasznosítva). Zajra (képesség-hang) nagyobb távolságból is felfigyel, ahogy a `game-falu.js` `noise()` függvénye ma a játékosoknál.
 - **Útkeresés**: A* a csemperácson, de **zónánként gyorsítótárazott** távolságmezővel a gyakori célpontokhoz (kiindulópont, portál). Egy tick alatt legfeljebb 20 útkeresés fut, a többi a következő tickre vár.
 - **Viselkedés-adatból**: az ellenfél képességeit és fázisait JSON írja le (4.8): `{ "ha": "ee<60", "akkor": "fazis2" }`, `{ "jel": "kor", "sugar": 3, "kesleltetes": 1500, "hatas": "seb:40" }`. Új boss így nagyrészt adat, nem kód.

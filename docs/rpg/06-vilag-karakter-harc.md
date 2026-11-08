@@ -134,7 +134,7 @@ Ez 0 pontnál ×1, 100 pontnál ×1,5, 300 pontnál ×2, 600 pontnál ×2,33. A 
 Példa: egy 30. szintű Táltos 110 Kitartással: (90 + 420 + 990) × 1,00 = **1500 ÉE**.
 
 ### 3.3 Közös képességrendszer
-- **Gombkiosztás:** bal egérgomb = alaptámadás (nincs költsége), jobb egérgomb = 1. képesség, Q, E, R, F = 2-5. képesség, V = végső képesség, Szóköz = gurulás. Kontrolleren ugyanez a bal és a jobb oldali gombokra.
+- **Gombkiosztás:** bal egérgomb = alaptámadás (nincs költsége; sebzése 100% fegyver + 0,8 × szint), jobb egérgomb = 1. képesség, Q, E, R, F = 2-5. képesség, V = végső képesség, Szóköz = gurulás, **G = használat** (kapu, NPC, kazamata, társ felélesztése; az E képesség, ezért a használat külön gombra került). Kontrolleren ugyanez a bal és a jobb oldali gombokra.
 - **Nyitási szintek:** 1. képesség: 1. szint, Q: 3., E: 7., R: 12., F: 18., V (végső): 26. szint. A specializáció-ágak a 10. szinten nyílnak.
 - **Skálázás:** a képességek sebzése "X% fegyver + c × szint" alakú. A fegyver-rész a felszereléssel, a lapos rész a szinttel nő. Így a szint akkor is számít, ha a felszerelés elmarad. Képességrangok nincsenek, a fejlődést az ágak adják.
 - **Telegráf:** minden ellenfél-képességnek és minden 0,3 s-nál hosszabb játékos-felhúzásnak látható jelzése van (földre rajzolt alak, felvillanó fegyver).

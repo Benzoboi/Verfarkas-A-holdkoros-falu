@@ -23,14 +23,46 @@ Valós idejű harc; részletes 2D pixel-art; kis zónák; minijátékok külön;
 | # | Név | Állapot |
 |---|---|---|
 | 0 | Terv | KÉSZ (2026-11-08, commit 79509a2) |
-| 1 | Függőleges szelet: kapu a hubból, Ködös Határ, Vasgyám 4 képességgel, 3 szörny, tárgyesés (Kopott–Remek), Határkő-üreg + Ködanya, mentés | FOLYAMATBAN |
+| 1 | Függőleges szelet: kapu a hubból, Ködös Határ, Vasgyám 4 képességgel, 3 szörny, tárgyesés (Kopott–Remek), Határkő-üreg + Ködanya, mentés | KÓD KÉSZ, tesztelve gépen; emberi játékteszt hátravan (a "kész" feltétele: 3 tesztelő 20 perc alatt eljut a Ködanyáig, és a harcot legalább "rendben"-re értékeli) |
 | 2–14 | lásd 08-as dokumentum | – |
 
 ## Napló
 - 2026-11-08: terv elkészült és ellenőrizve (a 07 6–8. fejezetét és a 09-et a második fiók írta, miután az első fiók ügynökei limitbe futottak). Az `rpg` ág létrehozva. Az 1. mérföldkő elkezdve.
+- 2026-11-08: M1 kódja elkészült (rpg/, public/rpg/, tests/rpg-sim.js). Fej nélküli böngészővel végigpróbálva: karakterkészítés, harc, táska, jellemzők, kazamata, Ködanya; konzolhiba nincs. A terv két apró ellentmondása javítva (póráz 30 mező a C-ben és a D-ben).
 
 ## Következő lépés
-Az 1. mérföldkő megvalósítása. Részletes állapot az alábbi szakaszban, munka közben frissítve.
+1. A felhasználó kipróbálja az M1-et helyben (lásd "Futtatás"), visszajelzés alapján hangolás (harc érzete, nehézség, grafika).
+2. Utána M2: karakter- és tárgyrendszer véglegesítése (08 5. fejezet). Előtte nem kell új döntés a felhasználótól.
 
-## M1 részletes állapot
-- [ ] meglévő kód áttekintése (server.js, hub.js, ws-lite.js, accounts.js, public/falu)
+## Futtatás (helyben)
+```
+cd ~/Asztal/Verfarkas-A-holdkoros-falu
+RPG=1 node server.js            # élesben is így kapcsolható be
+RPG=1 RPG_DEV=1 node server.js  # fejlesztői mód: kazamata szintkorlát nélkül, window.RPG_DEV.send({t:'dev',op:'level',v:6}) / op:'tp'
+```
+Bejelentkezés a /falu/ oldalon, a Fogadóban a keleti ösvényen a "Határkapu", vagy közvetlenül /rpg/.
+Tesztek: `npm test` (benne `tests/rpg-sim.js`, 56 ellenőrzés). A régi falu-sim ritkán, időzítéstől függően hibát jelez; ez az RPG előtti kódon is előjön.
+
+## M1 – mi készült el (2026-11-08)
+**Szerver (`rpg/`):**
+- `index.js` – világ: /rpg WebSocket (süti alapú fiók), karakterlista/létrehozás/törlés (3/fiók), példányok (zóna + kazamata-futások), jutalom (XP, ezüst, személyes zsákmány), halál/ájulás/újraéledés/felélesztés, Lidércmécses, tábori kovács (javítás, eladás), statpont-elosztás, csevegés, 30 mp-es mentés, fejlesztői parancsok (RPG_DEV=1).
+- `sim.js` – 20 Hz-es szimuláció: mozgás és ütközés, gurulás sérthetetlenséggel, Pajzsfal, alaptámadás, Pajzsdöfés/Hívó kiáltás/Vasbilincs, sebzés-képlet (06 4.4), páncél/ellenállás, krit, kontroll-kopás, fenyegetés és célpontváltás, szörny-AI (észlelés, póráz 30 mező, távolságtartás, telegrafált képességek: melee, nova, ugrás, roham, lövedék, hátba ugrás), Ködanya 3 fázisa (köd + 3 másolat árnyék nélkül, szűkülő kör).
+- `items.js` + `rng.js` – determinisztikus tárgygenerátor (07 2.): SHA-256 mag + SplitMix64 al-folyamok, ritkaság-táblák, alaptípus osztály-súllyal, alapértékek, módosítók csoportkorláttal, foglalatok, magyar névnyelvtan (névelő, birtokos) és angol nevek, érték.
+- `character.js` – statok, szintlépés, felszerelés, származtatott értékek (06 3.1–3.2).
+- `db.js` – rpg_chars, rpg_items, rpg_ledger, rpg_item_log, rpg_meta (generálási titok); optimista zár (version), tranzakciós eladás.
+- `maps.js` – Ködös Határ (90×64, szántók, láp, romok, ösvény, ködfoltok, 4 Lidércmécses, 19 szörnycsoport mélység szerinti szinttel) és Határkő-üreg (procedurális: bejárat → 3 harci terem → boss-terem).
+- `content/items.json`, `content/mobs.json` – tartalom adatként.
+- `server.js`: RPG=1 kapcsoló, /api/rpg, /rpg WebSocket; kikapcsolva /rpg/ 404. `accounts.js`: az adatbázis-kapcsolat kiadása (`db`).
+
+**Kliens (`public/rpg/`):** index.html, rpg.css, game.js (Phaser jelenet, saját mozgás előrejelzése, telegráfok, sebzésszámok, minitérkép, boss-sáv, táska/felszerelés, jellemzők, kovács, halál-képernyő, csevegés), art.js (32 px-es kódból rajzolt grafika), lang.js (magyar + angol), formulas.js (közös képletek szerverrel). A Fogadóban (public/falu/fogado.js) "Határkapu" pont, csak ha RPG=1.
+
+## M1 – megvalósítási döntések (a tervet kiegészítik)
+- **Használat gomb: G** (az E a Hívó kiáltás). Beírva: 06 3.3.
+- **Alaptámadás:** 100% fegyver + 0,8 × szint (a képességek lapos részével azonos). Enélkül az 1. szinten 11 mp volt egy kutya, a cél 4–6 mp (09 1.); most 5,0 mp.
+- **Kezdő felszerelés:** Közönséges kard, Kopott pajzs, Közönséges mellvért (T1).
+- **Felvehetőség:** tárgyszint ≤ karakterszint + 3.
+- **Százalékos ellenállás-módosítók** (07 2.4, pl. +5% tűzellenállás) közvetlenül hozzáadódnak az A rész 4.5 képletéből jövő csökkentéshez, a 70%-os plafonig.
+- **Pajzs passzív blokkesélye** (07 1.5 blokk%): Pajzsfal nélkül, elölről érkező találatnál ekkora eséllyel −30%.
+- **Tanulósáv:** a kapu körül 1–2 kutyás csoportok, 2. szint alatt nincs elit.
+- **Nincs még:** falka-bónusz (+8%/társ), Égés/Vérzés/Méreg státuszok, Eskütétel (F) és végső képesség (V), specializáció-ágak, Mesés egyedi hatások, ékkövek/rúnák/fejlesztés NPC, csapat-rendszer (a kazamatába a bejáratnál 1 percen belül belépők kerülnek egy futásba), Holdszintek. Ezek a későbbi mérföldkövekben jönnek (08 5.).
+- **Ismert korlátok:** a grafika kódból rajzolt (cserélhető), mobilos irányítás nincs (M8), a karakter kinézete még nem mutatja a felvett páncélt (csak a fegyvert és a pajzsot).

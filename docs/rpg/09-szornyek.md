@@ -411,7 +411,7 @@ Az osztályok eltérnek a modelltől: a Vasgyám ÉE-je ×1,30, a Garabonciásé
 | Terepi boss újraéledés | 15 perc, a boss helyén előtte 30 mp-es jel (kavargó köd, hollók stb.) |
 | Dinamikus gyorsítás | az újraéledési idő × max(0,5; 1 − 0,02 × (játékosok a zónában − 10)) |
 | Védett zóna | a Lidércmécsesek (A rész 4.10) 8 mezős körében nem kel ellenfél |
-| Kiráncigálás ellen | 18 mezőnél messzebb húzva az ellenfél visszatér és teljesen gyógyul (C rész 4.4) |
+| Kiráncigálás ellen | 30 mezőnél messzebb húzva az ellenfél visszatér, teljesen gyógyul és törli a fenyegetési listáját (A rész 4.8) |
 | Alvó csoport | 24 mezőn belül nincs játékos → nincs AI-tick (C rész 4.4) |
 
 **Zsákmányjog** (A rész 4.9): aki az ÉE legalább 20%-át lesebezte, saját zsákmányt kap. Terepi bossnál ez 10%, hogy több játékos is részesülhessen.

@@ -1,0 +1,64 @@
+{
+  "_doc": "docs/rpg/09 6.2. A számok a 2-5. fejezet képleteiből jönnek (public/rpg/formulas.js mobStats); itt csak a szerep és a képességek. seb: az alapütés (DPS x ütésidő) szorzója.",
+  "kobor_kutya": {
+    "arch": "kozel", "rank": "normal", "element": "fiz", "weak": [], "strong": [], "traits": ["falka"],
+    "radius": 0.38, "sight": 6, "sprite": "kutya",
+    "abilities": [
+      { "id": "harapas", "kind": "melee", "range": 1.2, "arc": 90, "wind": 350, "seb": 1.0, "cd": 0 },
+      { "id": "ugras", "kind": "pounce", "min": 2.0, "range": 4.5, "wind": 500, "seb": 1.0, "cd": 6000 }
+    ]
+  },
+  "szalmabab": {
+    "arch": "kozel", "rank": "normal", "element": "fiz", "weak": ["tuz"], "strong": ["mereg"], "traits": ["szerkezet"],
+    "radius": 0.4, "sight": 4, "dormant": true, "sprite": "szalmabab",
+    "abilities": [
+      { "id": "csapas", "kind": "melee", "range": 1.4, "arc": 110, "wind": 600, "seb": 1.0, "cd": 0 },
+      { "id": "szalmaforgo", "kind": "nova", "range": 1.9, "wind": 900, "seb": 1.4, "cd": 9000 }
+    ]
+  },
+  "lapi_feny": {
+    "arch": "varazslo", "rank": "normal", "element": "hold", "weak": ["vihar"], "strong": ["hold"], "traits": ["testetlen"],
+    "radius": 0.3, "sight": 7, "keep": 5, "float": true, "sprite": "lapi_feny",
+    "abilities": [
+      { "id": "fenygolyo", "kind": "projectile", "range": 8, "speed": 3.2, "r": 0.35, "wind": 700, "seb": 1.0, "cd": 0 }
+    ]
+  },
+  "kodmano": {
+    "arch": "orvtamado", "rank": "normal", "element": "fiz", "weak": ["vihar"], "strong": [], "traits": ["rejtozik"],
+    "radius": 0.33, "sight": 6, "sprite": "kodmano",
+    "abilities": [
+      { "id": "szuras", "kind": "melee", "range": 1.1, "arc": 80, "wind": 300, "seb": 1.0, "cd": 0 },
+      { "id": "hatbaszuras", "kind": "blink", "range": 5, "wind": 400, "seb": 1.35, "cd": 7000 }
+    ]
+  },
+  "sarkigyo": {
+    "arch": "tavolsagi", "rank": "normal", "element": "mereg", "weak": ["tuz"], "strong": ["mereg"], "traits": [],
+    "radius": 0.38, "sight": 7, "keep": 6, "sprite": "sarkigyo",
+    "abilities": [
+      { "id": "sarkopes", "kind": "projectile", "range": 8, "speed": 6, "r": 0.3, "wind": 600, "seb": 1.0, "cd": 0, "slow": { "pct": 0.3, "ms": 2000 } }
+    ]
+  },
+  "csontos_hataror": {
+    "arch": "pancelos", "rank": "normal", "element": "fiz", "weak": ["hold"], "strong": [], "traits": ["holt", "pajzsos"],
+    "radius": 0.42, "sight": 6, "sprite": "csontos",
+    "abilities": [
+      { "id": "kardcsapas", "kind": "melee", "range": 1.4, "arc": 100, "wind": 500, "seb": 1.0, "cd": 0 },
+      { "id": "pajzsroham", "kind": "charge", "range": 5, "wind": 1000, "seb": 1.5, "cd": 8000, "stun": 600 }
+    ]
+  },
+  "kodanya": {
+    "arch": "kozel", "rank": "boss", "element": "fagy", "weak": ["tuz"], "strong": ["fagy"], "traits": ["testetlen"],
+    "radius": 0.8, "sight": 12, "boss": "kodanya", "sprite": "kodanya", "swing": 2.0,
+    "abilities": [
+      { "id": "legyintes", "kind": "melee", "range": 2.2, "arc": 160, "wind": 1000, "seb": 1.0, "cd": 0 },
+      { "id": "kodcsapas", "kind": "nova", "range": 3.0, "wind": 1500, "pct": 0.30, "cd": 9000 }
+    ]
+  },
+  "kodmasolat": {
+    "arch": "kozel", "rank": "normal", "element": "fagy", "weak": ["tuz"], "strong": ["fagy"], "traits": ["testetlen", "masolat"],
+    "radius": 0.8, "sight": 12, "sprite": "kodanya", "hpMul": 1.5, "dmgMul": 0.5,
+    "abilities": [
+      { "id": "legyintes", "kind": "melee", "range": 2.2, "arc": 160, "wind": 1000, "seb": 1.0, "cd": 0 }
+    ]
+  }
+}

@@ -319,6 +319,7 @@ function create(opts) {
   return {
     COOKIE, register, login, logout, fromToken, changePassword, deleteAccount, leaderboard, publicProfile, profileByName, byId, addGold, buy, setLook, recordGame, openEgg, setPetName, petInfo,
     onChange: fn => listeners.add(fn),
+    db,
     close: () => db.close()
   };
 }
