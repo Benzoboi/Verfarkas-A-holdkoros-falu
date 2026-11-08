@@ -28,7 +28,7 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 ## Mérföldkövek (új, 10-es dokumentum 5.)
 | # | Név | Állapot |
 |---|---|---|
-| U1 | Tábor átalakítása, hős-ablak, automatikus harc, kocsma küldetésekkel, tárgyesés, mentés | FOLYAMATBAN |
+| U1 | Tábor átalakítása, hős-ablak, automatikus harc, kocsma küldetésekkel, tárgyesés, mentés | KÓD KÉSZ, játékteszt hátravan |
 
 ### U1 részletes állapot (frissítve munka közben)
 - [x] `rpg/combat.js` – automatikus párbaj (körönként; 1 kör ≈ 3 mp a 09-es DPS-görbékhez mérve), osztályképességek (Vasgyám kábító döfés, Hajnalvadász páncéltörő lövés és kezdés, Garabonciás villám, Táltos gyógyítás, Árnyjáró biztos kritikus nyitás, Holdkóros szörnyalak 50% ÉE alatt), kitérés, blokk, gyorsaság plusz ütés, determinisztikus mag, napló a visszajátszáshoz.
@@ -37,8 +37,13 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 - [x] Szerver: `rpg/index.js` – hős (1/fiók, a fiók neve, kezdőfelszerelés osztályonként), statpont, felszerelés/levétel, kocsma: 3 ajánlat (szint ±1, zóna a szint szerint, 1/3/5 perc + 10 szintenként +1; RPG_DEV=1 mellett másodperc), indítás, lemondás, újrasorsolás, lezárás → harc (combat.js) → XP, ezüst (napló), tárgy esély (20% + 5%/perc, max 60%). `rpg/content/monsters.json`: 9 zóna × 4 szörny a 09-es bestiáriumból. REST: POST `/api/rpg/<state|create|stat|equip|unequip|quest/start|quest/finish|quest/cancel|quest/reroll>` (server.js, RPG=1, sütis fiók, kéréskorlát).
 - [x] Kezdő könnyítés (`combat.questMob`): 1–5. szinten gyengébb szörny, a 6.-tól teljes erő. Csak kezdőfelszereléssel a küldetések 68–88%-a nyerhető.
 - [x] Teszt: tests/rpg-sim.js 34 ellenőrzés (képletek, tárgyak, harc-egyensúly minden osztályra, kocsma végig, napló).
-- [ ] Tábor: keleti RPG-negyed a patakon túl (HW 34 → ~54, hub.js HUB_W is), épületek: kocsma (U1), kovács, aréna, kazamata (U2–U4, "hamarosan").
-- [ ] Kliens: hős-létrehozás (osztályválasztás), karakterlap/táska, kocsma-ablak, harc-visszajátszás.
+- [x] Tábor: keleti RPG-negyed a patakon túl (`public/falu/rpg-camp.js`; fogado.js HW 34 → 54, hub.js HUB_W is). A régi tábor csempéi és fái pontosan ugyanazok (a keleti rész saját véletlennel épül). Épületek: Kocsma (működik), Kovács, Kazamata, Aréna ("Hamarosan" ablak). Interakció a tábor szokásos [E] gombjával.
+- [x] Kliens (`public/falu/hero.js`, `hero.css`, panelek a falu/index.html-ben): hősválasztás (6 osztály), karakterlap (statok + pontelosztás, felszerelés, táska, tárgy-tooltip összehasonlítással), kocsma (3 ajánlat, futó küldetés visszaszámlálással, lemondás, újrasorsolás), harc-visszajátszás vásznon (a saját tábori avatárod oldalnézetből, a szörny figurája, ütések, kritikus, blokk, kitérés, képességnevek, győzelem/vereség, jutalom). "Hős" gomb a tábor menüjében (futó küldetésnél visszaszámlál), C billentyű.
+- [x] Fej nélküli böngészővel végigpróbálva (regisztráció → séta keletre → kocsma → hős → küldetés → harc → karakterlap), konzolhiba nincs.
+- Hangolás: a Vasgyám a harcban ugyanannyi életű, mint a lapon (CLASS_TUNE vasgyam: sebzés ×0,75, élet ×1,0).
+- Hiányzó figurák: vadkan, banya, varju, pok (a szörnyek egy része hasonló figurát kap); a hős felszerelése még nem látszik a tábori avataron.
+
+### U1 állapota: KÓD KÉSZ – a felhasználó játéktesztje hátravan.
 - [ ] Teszt: tests/rpg-sim.js bővítése (harc, küldetés, jutalom).
 - Hangoló szkriptek: a scratchpadben voltak; a szimuláció lényege bekerül a tesztbe.
 | U2–U6 | lásd 10-es dokumentum | – |
@@ -62,10 +67,10 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 ## Futtatás (helyben)
 ```
 cd ~/Asztal/Verfarkas-A-holdkoros-falu
-RPG=1 node server.js            # élesben is így kapcsolható be
-RPG=1 RPG_DEV=1 node server.js  # fejlesztői mód: kazamata szintkorlát nélkül, window.RPG_DEV.send({t:'dev',op:'level',v:6}) / op:'tp'
+RPG=1 node server.js            # tábor-RPG bekapcsolva
+RPG=1 RPG_DEV=1 node server.js  # fejlesztői mód: a küldetések percei másodpercek
 ```
-Bejelentkezés a /falu/ oldalon, a Fogadóban a keleti ösvényen a "Határkapu", vagy közvetlenül /rpg/.
+Bejelentkezés a /falu/ oldalon, a táborban keletre a hídon át: Kocsma ([E]), Hős gomb / C. RPG=1 nélkül az épületek látszanak, de "nincs bekapcsolva" üzenetet adnak.
 Tesztek: `npm test` (benne `tests/rpg-sim.js`, 56 ellenőrzés). A régi falu-sim ritkán, időzítéstől függően hibát jelez; ez az RPG előtti kódon is előjön.
 
 ## M1 – mi készült el (2026-11-08)

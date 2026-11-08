@@ -17,7 +17,7 @@ const MAX_ROUNDS = 30;
  * a törékeny sebzők több sebzést kapnak. Szimulációval beállítva (tests/rpg-sim.js, egyensúly-blokk).
  */
 const CLASS_TUNE = {
-  vasgyam: { dmg: 0.9, hp: 0.85 }, hajnalvadasz: { dmg: 1.2, hp: 1.0 }, garaboncias: { dmg: 1.35, hp: 1.0 },
+  vasgyam: { dmg: 0.75, hp: 1.0 }, hajnalvadasz: { dmg: 1.2, hp: 1.0 }, garaboncias: { dmg: 1.35, hp: 1.0 },
   taltos: { dmg: 1.2, hp: 1.0 }, arnyjaro: { dmg: 1.2, hp: 1.0 }, holdkoros: { dmg: 1.05, hp: 1.0 }
 };
 /** Küldetés-szörny erőssége a 09-es alapgörbékhez képest (szimulációval hangolva, lásd fent). */

@@ -129,6 +129,50 @@
       chat_ph: 'Message…', lang: 'Magyar', kib: 'Staggered!', right_click: 'right-click', dodged: 'dodged'
     }
   };
+  // ---- Tábor-RPG (docs/rpg/10): kocsma, küldetések, harc, helyek ----
+  Object.assign(L.hu, {
+    hero: 'Hős', hero_create: 'Válassz hőst', hero_create_sub: 'Fiókonként egy hősöd lehet; a neve a fiókod neve. A felszerelése rajtad lesz a táborban.', choose: 'Ezt választom',
+    place: { tavern: 'Kocsma', forge: 'Kovács', dungeon: 'Kazamata', arena: 'Aréna' },
+    soon_title: 'Hamarosan', soon_text: 'Ez a hely még épül. A kocsmában már vállalhatsz küldetést.', rpg_off: 'A Holdkóros Vidék még nincs bekapcsolva ezen a szerveren.',
+    tavern_sub: 'A kocsmáros három munkát ajánl. Amíg dolgozol, nyugodtan sétálgass a táborban.',
+    quest_go: 'Indulás', quest_min: '{0} perc', quest_sec: '{0} mp', quest_reward: '{0} XP · {1} ezüst · {2}% tárgy', quest_reroll: 'Új ajánlatok', quest_cancel: 'Feladom',
+    quest_running: 'Úton vagy: {0}', quest_left: 'Még {0}', quest_done: 'Visszaértél. Harcra fel!', quest_fight: 'Harc', quest_busy: 'Már úton vagy egy küldetésen.',
+    quest_tpl: ['{mob} garázdálkodik: {zone}', 'Vadászat: {mob}', '{zone}: valaki eltűnt, a nyoma {mob} felé vezet', 'Kocsmai fogadás: {mob} fülét kérik'],
+    duel_win: 'Győzelem!', duel_loss: 'Vereség', duel_skip: 'Átugrás', duel_close: 'Rendben', duel_round: '{0}. kör',
+    duel_miss: 'kitért', duel_block: 'blokk', duel_crit: 'kritikus', duel_stun: 'kábult', duel_heal: '+{0}', duel_level: 'Szintlépés: {0}. szint!', duel_item: 'Zsákmány:', duel_bag_full: 'Tele a táskád, a zsákmány elveszett.', duel_nothing: 'A vereségért nem jár jutalom. Próbáld újra, vagy erősödj meg előbb!',
+    skills: { pajzsdofes: 'Pajzsdöfés', ezusthegy: 'Ezüsthegy', villamcsapas: 'Villámcsapás', gyogyito_dob: 'Gyógyító dob', hatbaszuras: 'Hátbaszúrás', szornyalak: 'Szörnyalak' },
+    sheet: 'Hős', sheet_btn: 'Hős (C)', close: 'Bezár',
+    no_points: 'Nincs szabad pontod.', bag_full: 'Tele a táskád.', has_hero: 'Már van hősöd.', no_hero: 'Előbb válassz hőst.', busy: 'Próbáld újra.', slow: 'Lassabban!', server: 'Szerverhiba, próbáld újra.'
+  });
+  Object.assign(L.hu.zones, { suttogo_erdo: 'Suttogó Erdő', elatkozott_szantok: 'Elátkozott Szántók', sohajto_mocsar: 'Sóhajtó Mocsár', kiserto_banya: 'Kísértő Bánya', hollokovara: 'Hollókő Vára',
+    fagyos_hegyvidek: 'Fagyos Hegyvidék', tuzmadar_pusztaja: 'Tűzmadár Pusztája', holdkapu: 'Holdkapu' });
+  Object.assign(L.hu.mobs, { kodben_bolyongo: 'Ködben bolyongó', mohas_vadkan: 'Mohás vadkan', farkas: 'Farkasfalka', agbanya: 'Ágbanya', manocsapda: 'Manócsapda',
+    kaszas_holt: 'Kaszás holt', varjuraj: 'Varjúraj', kalaszbaba: 'Kalászbába', ordogszeker: 'Ördögszekér', liderc: 'Lidérc', vizibanya: 'Vízibanya', piocakigyo: 'Piócakígyó', bekakiraly: 'Békakirály',
+    banyarem: 'Bányarém', kobe_zart_torpe: 'Kőbe zárt törpe', ezustpok: 'Ezüstpók', tarnagaz: 'Tárnagáz', pancelos_varor: 'Páncélos várőr', hollo_asszony: 'Hollóasszony', verszivo_lovag: 'Vérszívó lovag',
+    elo_pancel: 'Élő páncél', jegmedve: 'Jégmedve', derbaranyka: 'Dérbárányka', hoszellem: 'Hószellem', koorias: 'Kőóriás', parazsbika: 'Parázsbika', delibab: 'Délibáb', pusztai_rablolovas: 'Pusztai rablólovas',
+    zsaratnokkutya: 'Zsarátnokkutya', holdfattyu: 'Holdfattyú', ezustangyal: 'Ezüstangyal', forditott_arny: 'Fordított árny', holdko_or: 'Holdkő-őr' });
+  Object.assign(L.en, {
+    hero: 'Hero', hero_create: 'Choose your hero', hero_create_sub: 'One hero per account, named after your account. Their gear shows on you in the camp.', choose: 'Choose',
+    place: { tavern: 'Tavern', forge: 'Smithy', dungeon: 'Dungeon', arena: 'Arena' },
+    soon_title: 'Coming soon', soon_text: 'This place is still being built. You can already take jobs at the tavern.', rpg_off: 'Moonsick Vale is not enabled on this server yet.',
+    tavern_sub: 'The innkeeper offers three jobs. Feel free to walk around the camp while you work.',
+    quest_go: 'Go', quest_min: '{0} min', quest_sec: '{0} s', quest_reward: '{0} XP · {1} silver · {2}% item', quest_reroll: 'New offers', quest_cancel: 'Give up',
+    quest_running: 'On the road: {0}', quest_left: '{0} left', quest_done: 'You are back. To battle!', quest_fight: 'Fight', quest_busy: 'You are already on a job.',
+    quest_tpl: ['{mob} is causing trouble: {zone}', 'Hunt: {mob}', '{zone}: someone went missing, the trail leads to {mob}', 'Tavern wager: bring back proof of {mob}'],
+    duel_win: 'Victory!', duel_loss: 'Defeat', duel_skip: 'Skip', duel_close: 'OK', duel_round: 'Round {0}',
+    duel_miss: 'dodged', duel_block: 'block', duel_crit: 'critical', duel_stun: 'stunned', duel_heal: '+{0}', duel_level: 'Level up: level {0}!', duel_item: 'Loot:', duel_bag_full: 'Your bag is full, the loot was lost.', duel_nothing: 'No reward for a defeat. Try again, or get stronger first!',
+    skills: { pajzsdofes: 'Shield Bash', ezusthegy: 'Silver Point', villamcsapas: 'Lightning Strike', gyogyito_dob: 'Healing Drum', hatbaszuras: 'Backstab', szornyalak: 'Beast Form' },
+    sheet: 'Hero', sheet_btn: 'Hero (C)', close: 'Close',
+    no_points: 'No free points.', bag_full: 'Your bag is full.', has_hero: 'You already have a hero.', no_hero: 'Choose a hero first.', busy: 'Try again.', slow: 'Slow down!', server: 'Server error, try again.'
+  });
+  Object.assign(L.en.zones, { suttogo_erdo: 'Whispering Wood', elatkozott_szantok: 'Cursed Fields', sohajto_mocsar: 'Sighing Marsh', kiserto_banya: 'Haunted Mine', hollokovara: 'Ravenstone Keep',
+    fagyos_hegyvidek: 'Frozen Highlands', tuzmadar_pusztaja: 'Firebird Steppe', holdkapu: 'Moongate' });
+  Object.assign(L.en.mobs, { kodben_bolyongo: 'Mist Wanderer', mohas_vadkan: 'Mossy Boar', farkas: 'Wolf Pack', agbanya: 'Branch Hag', manocsapda: 'Goblin Snare',
+    kaszas_holt: 'Scythe Corpse', varjuraj: 'Crow Swarm', kalaszbaba: 'Wheat Wraith', ordogszeker: 'Tumble Devil', liderc: 'Will-o\'-wisp', vizibanya: 'Water Hag', piocakigyo: 'Leech Serpent', bekakiraly: 'Frog King',
+    banyarem: 'Mine Haunt', kobe_zart_torpe: 'Stonebound Dwarf', ezustpok: 'Silver Spider', tarnagaz: 'Shaft Gas', pancelos_varor: 'Armored Warden', hollo_asszony: 'Raven Lady', verszivo_lovag: 'Blood Knight',
+    elo_pancel: 'Living Armor', jegmedve: 'Ice Bear', derbaranyka: 'Frost Lamb', hoszellem: 'Snow Spirit', koorias: 'Stone Giant', parazsbika: 'Ember Bull', delibab: 'Mirage', pusztai_rablolovas: 'Steppe Raider',
+    zsaratnokkutya: 'Cinder Hound', holdfattyu: 'Moonspawn', ezustangyal: 'Silver Angel', forditott_arny: 'Inverted Shadow', holdko_or: 'Moonstone Guard' });
+
   let cur = 'hu';
   try { cur = localStorage.getItem('rpg_lang') === 'en' ? 'en' : 'hu'; } catch (e) { /* privát mód */ }
   function get(path) {
