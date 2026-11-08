@@ -464,8 +464,13 @@
     for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
     const cam = this.cameras.main;
     // A tábor kitölti a képernyőt (nincs hegyes háttér): a kamera a tábor szélein belül marad, és követ.
-    cam.setBounds(0, 0, HW * T, HH * T);
-    const fit = () => cam.setZoom(Math.max(innerWidth / (HW * T), innerHeight / (HH * T)) * 1.04);
+    // Telefonon a karakter mindig a képernyő közepén áll (nincs határ), álló kijelzőn ~16 mezőnyi szélességgel.
+    const coarse = matchMedia('(pointer: coarse)').matches || /[?&]touch=1/.test(location.search);
+    if (!coarse) cam.setBounds(0, 0, HW * T, HH * T);
+    const fit = () => {
+      const cover = Math.max(innerWidth / (HW * T), innerHeight / (HH * T)) * 1.04;
+      cam.setZoom(coarse && innerHeight > innerWidth ? Math.min(cover, innerWidth / (16 * T)) : cover);
+    };
     fit(); this.scale.on('resize', fit);
     this.input.keyboard.on('keydown', e => {
       if (typing()) return;

@@ -786,7 +786,7 @@
       phaserGame = new Phaser.Game({
         type: Phaser.AUTO,
         parent: 'game',
-        backgroundColor: '#000000',
+        backgroundColor: '#070d09',
         pixelArt: true,
         roundPixels: true,
         scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
@@ -869,6 +869,7 @@
     }
     // Templomtorony és díszek a házakon (kémény, virágláda / koszorú / pókháló — térképenként)
     const theme = F.MAP.theme || {};
+    this.cameras.main.setBackgroundColor(theme.indoor ? '#050406' : theme.roofSnow ? '#101b26' : '#0b1d10');   // a pálya széle mögött ne fekete sáv legyen
     this.textures.addCanvas('tower', ART.towerTexture(theme));
     const deco = ART.decorTextures();
     for (const k of Object.keys(deco)) this.textures.addCanvas(k, deco[k]);
@@ -1680,8 +1681,8 @@
       cam.setBounds(0, 0, F.MAIN_W * T, F.H * T);
       cam.centerOn(vp.x, vp.y);
     } else if (area === 0) {
-      cam.setBounds(0, 0, F.MAIN_W * T, F.H * T);
-      if (self && self.sprite) cam.startFollow(self.sprite, true, 0.15, 0.15);
+      cam.removeBounds();   // a karakter mindig a képernyő közepén áll, a pálya szélén is
+      if (self && self.sprite) cam.startFollow(self.sprite, true, 0.2, 0.2);
       cam.centerOn(me.x, me.y);
     } else if (area > 0) {
       const r = F.HOMES[area - 1].room;

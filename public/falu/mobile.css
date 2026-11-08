@@ -1,0 +1,165 @@
+/* Telefonos / tabletes felület: tiszta, kevés felirat, a karakter mindig a képernyő közepén.
+   Csak a body.touch osztályra hat (game.js teszi rá), a falu.css érintős szabályai fölé ül. */
+
+/* ---------- felső sáv: csak a szobakód és egy menü gomb; minden más a menüben */
+body.touch .bar {
+  top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  padding: 4px 6px 4px 12px; max-width: none; border-radius: 22px;
+  background: rgba(10, 9, 18, .72);
+}
+body.touch .bar .room { font-size: .8rem; white-space: nowrap; }
+body.touch .bar .room b { font-size: .95rem; }
+body.touch .bar > :not(.room):not(#mbMenu) { display: none !important; }
+#mbMenu { display: none; }
+body.touch #mbMenu {
+  display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.25rem; line-height: 1;
+  background: rgba(216, 178, 107, .16); border: 1px solid rgba(216, 178, 107, .5); color: var(--gold);
+}
+body.touch .bar.open {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch;
+  width: min(320px, calc(100vw - 16px)); padding: 8px; border-radius: 18px;
+  max-height: calc(100vh - 16px); overflow-y: auto;
+}
+body.touch .bar.open .room { grid-column: 1; align-self: center; padding-left: 4px; }
+body.touch .bar.open #mbMenu { grid-column: 2; justify-self: end; }
+body.touch .bar.open > button:not([hidden]):not(#mbMenu) {
+  display: flex !important; align-items: center; justify-content: center; gap: 8px;
+  min-height: 46px; padding: .4em .6em; font-size: .92rem; border-radius: 12px;
+}
+body.touch .bar.open #inviteBtn::before, body.touch .bar.open #leaveBtn::before { display: none; }
+body.touch .bar.open #mbExtra { display: flex; }
+#mbExtra { display: none; grid-column: 1 / -1; gap: 8px; }
+#mbExtra button { flex: 1; min-height: 46px; border-radius: 12px; font-size: 1rem; }
+
+/* ---------- jobb oldali gombok: kisebbek, halványabbak, csak a hasznosak */
+body.touch #tZoomIn, body.touch #tZoomOut, body.touch #tJournal { display: none; }
+body.touch .tside { right: max(8px, env(safe-area-inset-right)); gap: 8px; }
+body.touch .tside .tb, body.touch #pingMenu .tb { width: 40px; height: 40px; font-size: 1rem; opacity: .82; }
+body.touch .tside .tb img.ic { width: 20px; height: 20px; }
+
+/* ---------- vezérlők: nagyobb célpontok, a képernyő széléhez igazítva */
+body.touch #joy { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); background: rgba(10, 9, 18, .28); border-color: rgba(216, 178, 107, .35); }
+body.touch .tbtns { right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
+body.touch .tb { opacity: .9; }
+
+/* ---------- álló telefon */
+@media (orientation: portrait) {
+  body.touch .tside { top: 100px; right: 8px; flex-direction: column; }
+  body.touch #pingMenu { top: 0; right: 48px; }
+  body.touch .role-chip { top: 56px; right: 8px; left: auto; font-size: .78rem; padding: .25em .6em; }
+  body.touch #clock { top: 56px; left: 8px; transform: none; max-width: calc(100vw - 130px); font-size: .76rem; padding: 4px 10px; }
+  body.touch #huntHud, body.touch #svTop, body.touch #rgTop { top: 92px; left: 8px; transform: none; font-size: .8rem; }
+  body.touch #joy { width: 124px; height: 124px; }
+  body.touch #svHud { bottom: 156px; }
+  body.touch #svInv { bottom: 214px; }
+  body.touch #svMap { top: 146px; bottom: auto; left: 8px; transform: scale(.6); transform-origin: top left; }
+  body.touch #rgHud { bottom: 156px; }
+  body.touch #knob { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
+  body.touch #log { bottom: 170px; left: 8px; width: min(300px, 62vw); font-size: .78rem; }
+  body.touch #toast { top: 22%; max-width: 86vw; }
+  body.touch .banner { top: 130px; max-width: 90vw; font-size: .85rem; }
+  body.touch #hints { right: 8px; bottom: 156px; }
+}
+
+/* ---------- előszoba: felül ülő lap, hogy a karakter (középen) és a joystick szabad maradjon */
+body.touch #lobbyPanel { padding: 10px 12px 0; border-radius: 16px; overflow-y: auto; overscroll-behavior: contain; }
+body.touch #lobbyPanel header { position: sticky; top: -10px; z-index: 3; margin: -10px -12px 6px; padding: 10px 12px 6px; background: var(--panel); }
+body.touch #lobbyPanel h3 { margin: 12px 0 6px; font-size: .85rem; letter-spacing: .06em; }
+body.touch #lpClose { display: inline-flex; }
+#lpClose { display: none; margin-left: auto; width: 36px; height: 36px; padding: 0; align-items: center; justify-content: center; border-radius: 50%; }
+body.touch #lobbyPanel header { display: flex; align-items: center; gap: 8px; }
+body.touch #lobbyPanel .lp-presets { grid-template-columns: 1fr 1fr; gap: 6px; }
+body.touch #lobbyPanel .lp-preset { padding: 8px 10px; min-height: 44px; }
+body.touch #lobbyPanel .lp-preset small { display: none; }
+body.touch #lobbyPanel .lp-preset.on small { display: block; grid-column: 1 / -1; }
+body.touch #lobbyPanel .lp-map small { display: none; }
+body.touch #lobbyPanel .hunt-only > p { display: none; }
+body.touch #lobbyPanel #lpPlayers { max-height: 22vh; overflow-y: auto; }
+body.touch #lobbyPanel button, body.touch #lobbyPanel summary { min-height: 44px; }
+body.touch #startBtn { position: sticky; bottom: 0; z-index: 3; min-height: 52px; font-size: 1.05rem; margin-top: 10px; box-shadow: 0 -10px 14px -6px rgba(14, 12, 26, .98); }
+body.touch #startWait { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 10px 0; background: rgba(14, 12, 26, .97); }
+body.touch:has(#lobbyPanel:not([hidden])) #lobbyToggle { display: none; }
+body.touch #lobbyToggle { top: calc(max(8px, env(safe-area-inset-top)) + 54px); right: 8px; left: auto; }
+
+@media (orientation: portrait) {
+  body.touch #lobbyPanel {
+    top: calc(max(8px, env(safe-area-inset-top)) + 54px); bottom: auto; left: 8px; right: 8px; width: auto;
+    max-height: 40vh; transform: none;
+  }
+}
+
+/* ---------- fektetett telefon */
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch .bar.open { width: min(300px, 46vw); }
+  body.touch #lobbyPanel {
+    top: 8px; bottom: 8px; right: max(8px, env(safe-area-inset-right)); left: auto;
+    width: min(38vw, 340px); max-height: none;
+  }
+  body.touch #lobbyToggle { top: 8px; right: calc(max(8px, env(safe-area-inset-right)) + 96px); }
+  body.touch .tside { top: 8px; right: max(8px, env(safe-area-inset-right)); flex-direction: row; }
+  body.touch #huntHud, body.touch #svTop, body.touch #rgTop { top: 64px; left: max(8px, env(safe-area-inset-left)); transform: none; }
+  body.touch .banner.trial { top: 64px; }
+  body.touch #svMap { top: 118px; left: 8px; transform: scale(.55); transform-origin: top left; }
+}
+
+/* ---------- ablakok és panelek: sose lógjanak ki */
+body.touch .modal-box, body.touch .side { max-width: calc(100vw - 16px); overscroll-behavior: contain; }
+body.touch .modal-box button, body.touch .side button { min-height: 40px; }
+
+/* ---------- a menü gombjai szöveget is kapnak */
+body.touch .bar.open [data-mb]::after, body.touch #hbSheet.open [data-mb]::after { content: attr(data-mb); font-size: .92rem; }
+body.touch .bar.open { z-index: 20; }
+body.touch #huntInv .hh-cap { display: none; }
+body.touch #lobbyPanel #lpPlayers { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+body.touch #lobbyPanel #lpPlayers > * { margin: 0; min-width: 0; }
+
+/* ================================================================= fogadó */
+body.touch .hh-btns { position: static !important; transform: none !important; display: contents; }
+body.touch #btnPlay { position: absolute; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
+  width: auto; height: auto; padding: .7em 1.6em; font-size: 1.1rem; border-radius: 26px; }
+#hbMenu, #hbSheet { display: none; }
+body.touch #hbMenu {
+  display: flex; align-items: center; justify-content: center; position: absolute; z-index: 9;
+  top: calc(max(8px, env(safe-area-inset-top)) + 54px); right: max(8px, env(safe-area-inset-right));
+  width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.3rem; line-height: 1;
+  background: rgba(10, 9, 18, .72); border: 1px solid rgba(216, 178, 107, .5); color: var(--gold);
+}
+body.touch #hbSheet.open {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: absolute; z-index: 8;
+  top: calc(max(8px, env(safe-area-inset-top)) + 106px); right: max(8px, env(safe-area-inset-right));
+  width: min(320px, calc(100vw - 16px)); padding: 8px; border-radius: 18px;
+  background: rgba(14, 12, 26, .96); border: 1px solid var(--line); max-height: calc(100dvh - 130px); overflow-y: auto;
+}
+body.touch #hbSheet.open button { display: flex !important; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: .4em .5em; font-size: .92rem; border-radius: 12px; position: static; }
+body.touch #hbSheet.open button .ic { width: 20px; height: 20px; }
+body.touch #hbSheet.open button i:empty { display: none; }
+body.touch #hubHint { bottom: calc(96px + max(14px, env(safe-area-inset-bottom))); }
+@media (orientation: landscape) and (max-height: 560px) {
+  body.touch #btnPlay { bottom: max(14px, env(safe-area-inset-bottom)); padding: .55em 1.4em; }
+  body.touch #hbMenu { top: calc(max(8px, env(safe-area-inset-top)) + 46px); width: 40px; height: 40px; }
+  body.touch #hbSheet.open { top: 98px; right: 8px; width: min(420px, 60vw); max-height: calc(100dvh - 106px); grid-template-columns: repeat(3, 1fr); }
+  body.touch #hubHint { bottom: 70px; }
+}
+
+/* ---------- fogadói panelek (bolt, kisállatok, profil…): ne lógjanak ki oldalra */
+@media (max-width: 760px) {
+  .fp { overflow-x: hidden; }
+  .fp .shop-body, .fp .shop-main, .fp .shop-preview, .fp .egg-body { min-width: 0; max-width: 100%; }
+  .fp #shopGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fp .shop-preview { flex-direction: row; align-items: center; justify-content: center; gap: 12px; }
+  .fp .shop-preview p { flex-basis: auto; flex: 1; min-width: 0; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .fp { max-height: 100dvh; overflow-y: auto; }
+  body.touch #hubHud .fp { top: 0; left: 0; width: 100vw; transform: none; border-radius: 0; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .fp .shop-body { grid-template-columns: 130px 1fr; gap: 10px; }
+  .fp .shop-preview { padding: 6px; }
+  .fp .shop-preview canvas { width: 96px; height: 120px; }
+  .fp #shopTabs, .fp #fameTabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .fp #shopTabs button, .fp #fameTabs button { flex: 0 0 auto; }
+  .fp #shopGrid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+}
