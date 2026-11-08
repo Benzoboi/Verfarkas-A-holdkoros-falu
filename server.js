@@ -559,6 +559,17 @@ require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
   HUB.connect(ws, req, user);
 });
 
+/* Az RPG-falu közös tere (ki hol áll, mi van nála, csevegés). Csak RPG=1 mellett; a tábortól (hub) független. */
+const TOWN = RPG ? require('./rpg/town.js').create({ RPG }) : null;
+if (TOWN) {
+  require('./ws-lite.js').attach(server, '/rpgw', (ws, url, req) => {
+    if (foreignOrigin(req)) { ws.close(4003); return; }
+    const user = userOf(req);
+    if (!user) { ws.close(4001); return; }
+    TOWN.connect(ws, user);
+  });
+}
+
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
 module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB, RPG };
 

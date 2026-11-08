@@ -26,8 +26,10 @@
   function fail(e) { toast(T(e.key || 'server', ...(e.args || []))); }
   function toast(text) { if (root.FALU_BANNER && FALU_BANNER.toast) FALU_BANNER.toast(text); else { const t = el('div', 'rpg-toast', esc(text)); document.body.appendChild(t); setTimeout(() => t.remove(), 3000); } }
 
+  const listeners = [];
   function setHero(h) {
     hero = h;
+    for (const fn of listeners) { try { fn(h); } catch (e) { /* a felület hibája ne állítsa meg a többit */ } }
     if (h && h.quests) clockSkew = h.quests.now - Date.now();
     renderAll();
   }
@@ -51,10 +53,13 @@
     if (!hero) { pending = kind; openCreate(); return; }
     if (kind === 'tavern') openTavern();
     else if (kind === 'sheet') openSheet();
+    else if (kind === 'forge') openForge();
+    else if (kind === 'shop') openShop();
+    else if (kind === 'herbs') openHerbs();
     else showSoon(T('soon_text'), T('place.' + kind));
   }
 
-  function closeAll() { for (const id of ['rpgCreate', 'rpgSheet', 'rpgTavern', 'rpgSoon']) if ($(id)) $(id).hidden = true; hideTip(); }
+  function closeAll() { for (const id of ['rpgCreate', 'rpgSheet', 'rpgTavern', 'rpgSoon', 'rpgForge', 'rpgShop', 'rpgHerbs']) if ($(id)) $(id).hidden = true; hideTip(); }
   function showSoon(text, title) { $('rpgSoonTitle').textContent = title || T('soon_title'); $('rpgSoonText').textContent = text; $('rpgSoon').hidden = false; }
 
   /* ------------------------------------------------------------ hősválasztás */
@@ -215,7 +220,110 @@
   }
   function hideTip() { if ($('rpgTip')) $('rpgTip').hidden = true; }
 
-  function renderAll() { renderSheet(); renderTavern(); renderHudQuest(); }
+  function renderAll() { renderSheet(); renderTavern(); renderHudQuest(); renderForge(); renderShop(); renderHerbs(); }
+
+  /* ------------------------------------------------------------------ kovács */
+
+  const matName = k => { const m = /^([a-z]+?)(\d)$/.exec(k); return m ? T('mats.' + m[1]) + ' ' + T('tier')[+m[2]] : T('mats.' + k); };
+  const matsText = o => Object.entries(o).map(([k, v]) => v + ' ' + matName(k)).join(', ');
+  let forgeSel = null;
+  function openForge() { $('rpgForgeTitle').textContent = T('place.forge'); $('rpgForgeSub').textContent = T('forge_sub'); $('rpgMatsTitle').textContent = T('mats_title'); $('rpgForge').hidden = false; renderForge(); }
+  function renderForge() {
+    if (!hero || $('rpgForge').hidden) return;
+    const all = [...Object.values(hero.gear), ...hero.bag];
+    const box = $('rpgForgeItems'); box.innerHTML = '';
+    for (const it of all) {
+      const d = slotEl(it, it.upg ? '+' + it.upg : null, (forgeSel === it.id ? ' sel' : '') + (Object.values(hero.gear).includes(it) ? ' worn' : ''));
+      d.onclick = () => { forgeSel = it.id; renderForge(); };
+      d.onmouseenter = ev => showTip(ev, itemTip(it)); d.onmouseleave = hideTip;
+      box.appendChild(d);
+    }
+    $('rpgMats').innerHTML = Object.keys(hero.mats).length ? Object.entries(hero.mats).map(([k, v]) => '<span>' + esc(matName(k)) + ': <b>' + v + '</b></span>').join('') : '<span class="muted">–</span>';
+    const det = $('rpgForgeDetail'); det.innerHTML = '';
+    const repairCost = Object.values(hero.gear).reduce((x, it) => x + (hero.forge[it.id] ? hero.forge[it.id].repair : 0), 0);
+    const rep = el('button', 'mini', esc(T('repair_btn', repairCost))); rep.disabled = !repairCost;
+    rep.onclick = async () => { try { const j = await api('forge/repair'); toast(T('repaired', j.repaired)); } catch (e) { fail(e); } };
+    const it = all.find(x => x.id === forgeSel);
+    if (!it) { det.appendChild(el('p', 'muted', esc(T('forge_pick')))); det.appendChild(rep); return; }
+    const f = hero.forge[it.id], up = f.up;
+    det.appendChild(el('div', null, itemTip(it)));
+    if (up.max) det.appendChild(el('p', 'muted', esc(T('upg_max'))));
+    else {
+      det.appendChild(el('div', 'rpg-upg', '<b>' + esc(T('upg_to', up.n, up.n + 1)) + '</b> · ' + esc(T('upg_chance', Math.round(up.chance * 100))) + ' · ' + esc(T('upg_cap', up.cap)) +
+        '<div>' + esc(T('upg_cost', up.silver)) + ' · ' + esc(matsText(up.mats)) + '</div>'));
+      const enough = hero.silver >= up.silver && Object.entries(up.mats).every(([k, v]) => (hero.mats[k] || 0) >= v);
+      const b = el('button', 'gold', esc(T('upg'))); b.disabled = !enough;
+      b.onclick = async () => {
+        try {
+          const j = await api('forge/upgrade', { id: it.id }), u = j.upgrade;
+          toast(u.result === 'ok' ? T('upg_ok', u.to) : u.result === 'drop' ? T('upg_drop', u.to) : T('upg_fail'));
+        } catch (e) { fail(e); }
+      };
+      det.appendChild(b);
+      det.appendChild(el('p', 'muted small', esc(T('upg_rule'))));
+    }
+    if (f.salv) {
+      det.appendChild(el('div', 'muted', esc(T('salvage_yield', matsText(f.salv)))));
+      const sb = el('button', 'ghost mini', esc(T('salvage')));
+      sb.onclick = async () => { try { const j = await api('forge/salvage', { id: it.id }); forgeSel = null; toast(T('salvaged', matsText(j.salvaged))); } catch (e) { fail(e); } };
+      det.appendChild(sb);
+    }
+    det.appendChild(rep);
+  }
+
+  /* ------------------------------------------------------------------ boltos */
+
+  let shopData = null;
+  async function openShop() {
+    $('rpgShopTitle').textContent = T('place2.shop'); $('rpgShopSub').textContent = T('shop_sub'); $('rpgSellTitle').textContent = T('sell_title');
+    $('rpgShop').hidden = false;
+    try { shopData = (await api('shop/state')).shop; } catch (e) { fail(e); }
+    renderShop();
+  }
+  function renderShop() {
+    if (!hero || $('rpgShop').hidden || !shopData) return;
+    const box = $('rpgShopItems'); box.innerHTML = '';
+    for (const o of shopData.items) {
+      const card = el('div', 'rpg-offer');
+      const sl = slotEl(o, null, o.ilvl > hero.level + 3 ? ' cant' : '');
+      sl.onmouseenter = ev => showTip(ev, itemTip(o, hero.gear[o.slot === 'gyuru' ? 'gyuru1' : o.slot])); sl.onmouseleave = hideTip;
+      card.appendChild(sl);
+      card.appendChild(el('div', 'n r' + o.rarity, esc(o.name[RPG_L.lang] || o.name.hu)));
+      const b = el('button', 'mini', esc(o.sold ? T('sold_out') : T('buy', o.price))); b.disabled = o.sold || hero.silver < o.price;
+      b.onclick = async () => { try { shopData = (await api('shop/buy', { i: o.i })).shop; renderShop(); } catch (e) { fail(e); } };
+      card.appendChild(b);
+      box.appendChild(card);
+    }
+    const sell = $('rpgSellItems'); sell.innerHTML = '';
+    for (const it of hero.bag) {
+      const d = slotEl(it);
+      const price = hero.forge[it.id] ? hero.forge[it.id].sell : 0;
+      d.onclick = async () => { hideTip(); try { const j = await api('shop/sell', { id: it.id }); shopData = j.shop; toast(T('sold_msg', j.sold)); renderShop(); } catch (e) { fail(e); } };
+      d.onmouseenter = ev => showTip(ev, itemTip(it) + '<div class="gold">' + esc(T('sell_btn', price)) + '</div>'); d.onmouseleave = hideTip;
+      sell.appendChild(d);
+    }
+  }
+
+  /* ------------------------------------------------------------- javasasszony */
+
+  let potionData = null;
+  async function openHerbs() {
+    $('rpgHerbsTitle').textContent = T('place2.herbs'); $('rpgHerbsSub').textContent = T('herbs_sub'); $('rpgHerbs').hidden = false;
+    try { potionData = (await api('herbs/state')).potions; } catch (e) { fail(e); }
+    renderHerbs();
+  }
+  function renderHerbs() {
+    if (!hero || $('rpgHerbs').hidden || !potionData) return;
+    const box = $('rpgPotions'); box.innerHTML = '';
+    for (const [k, p] of Object.entries(potionData)) {
+      const [n, d] = T('potions.' + k);
+      const left = hero.buffs[k];
+      const card = el('div', 'rpg-quest', '<b>' + esc(n) + '</b><div>' + esc(d) + '</div>' + (left ? '<div class="gold">' + esc(T('potion_active', left)) + '</div>' : ''));
+      const b = el('button', 'mini', esc(T('potion_buy', p.price))); b.disabled = hero.silver < p.price;
+      b.onclick = async () => { try { await api('herbs/buy', { k }); } catch (e) { fail(e); } };
+      card.appendChild(b); box.appendChild(card);
+    }
+  }
 
   /* ------------------------------------------------------------- harc-visszajátszás */
 
@@ -293,8 +401,9 @@
         html += '<div>+' + r.xp + ' XP · +' + r.silver + ' ' + esc(T('silver')) + '</div>';
         if (r.levelUp) html += '<div class="gold">' + esc(T('duel_level', hero.level)) + '</div>';
         if (r.item) html += '<div class="rpg-loot">' + esc(T('duel_item')) + ' <span class="r' + r.item.rarity + '">' + esc(r.item.name[RPG_L.lang] || r.item.name.hu) + '</span></div>';
+        if (r.mats && Object.keys(r.mats).length) html += '<div class="muted">' + esc(matsText(r.mats)) + '</div>';
         if (r.bagFull) html += '<div class="bad">' + esc(T('duel_bag_full')) + '</div>';
-      } else html += '<div class="muted">' + esc(T('duel_nothing')) + '</div>';
+      } else { html += '<div class="muted">' + esc(T('duel_nothing')) + '</div>'; if (r.wear) html += '<div class="bad">' + esc(T('wear_msg', r.wear)) + '</div>'; }
       out.innerHTML = html;
       const okb = el('button', 'gold', esc(T('duel_close')));
       okb.onclick = () => { $('rpgDuel').hidden = true; openTavern(); };
@@ -334,5 +443,6 @@
 
   fetch('/api/rpg').then(r => r.json()).then(j => { enabled = !!j.enabled; if (enabled) addHudButton(); }).catch(() => { enabled = false; });
 
-  root.RPG_HUB = { open, close: closeAll, refresh: () => api('state').catch(() => {}) };
+  root.RPG_HUB = { open, close: closeAll, refresh: () => api('state').then(j => { dev = j.dev; }).catch(() => {}), hero: () => hero,
+    onChange: fn => listeners.push(fn), silverIcon: () => SPR.i_silver.toDataURL() };
 })(window);

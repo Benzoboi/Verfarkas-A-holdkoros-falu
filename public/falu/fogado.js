@@ -11,7 +11,6 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   let me = null;          // a fiókod (név, arany, kinézet, ruhatár)
-  window.FOGADO_LOOK = () => (me && me.look) || {};   // a tábor-RPG harc-visszajátszásához (hero.js)
   let ws = null, scene = null, myUid = null;
   let party = null, partiesOpen = [], roster = [];
   const ents = new Map();
@@ -107,8 +106,7 @@
    * Szilárd szabósátra, vadászsátrak, kőkör a Dicsőségfal körül, tó stéggel, és délen a fáklyás
    * ösvény, amin át játszani indulsz. (34×22 csempe — a szerver hub.js-e is ennyivel számol.)
    */
-  // A tábor 34 csempe széles volt; keletre, a patakon túl jön az RPG-negyed (rpg-camp.js), összesen 54.
-  const OLD_W = 34, HW = window.RPG_CAMP ? 54 : OLD_W, HH = 22;
+  const HW = 34, HH = 22;
   const GRID = Array.from({ length: HH }, () => Array(HW).fill('.'));
   const tileAt = (x, y) => (x < 0 || y < 0 || x >= HW || y >= HH ? 'T' : GRID[y][x]);
   const HOMES = [];
@@ -124,7 +122,6 @@
     { key: 'barrels', x: 3.4 * T, y: 7 * T, block: [2.8 * T, 6.4 * T, 4 * T, 7 * T - 1] },
     { key: 'rack', x: 10 * T, y: 16.8 * T, block: [9.4 * T, 16.2 * T, 10.6 * T, 16.8 * T - 1] }
   ];
-  if (window.RPG_CAMP) CAMP.push(...RPG_CAMP.camp(T));
   // farönkpadok a tűz körül (képpontban: közép, alsó él)
   const LOGS = [[13.6, 10.7, 0], [18.4, 10.7, 0], [13.6, 12.6, 0], [18.4, 12.6, 0], [16, 9.2, 1], [16, 14.1, 1]].map(([x, y, h]) => [x * T, y * T, h]);
   // Fáklyák az indulás ösvényén és a tűz körül, fényfüzér-oszlopok a tér sarkain.
@@ -137,9 +134,8 @@
     let seed = 11;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     // sűrű erdő körben
-    // (a régi tábor pontosan ugyanúgy épül, mint eddig: a keleti negyed a végén, saját véletlennel jön)
-    for (let x = 0; x < OLD_W; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, HH - 1, 'T'); if (rnd() < 0.7) set(x, 2, 'T'); if (rnd() < 0.5) set(x, HH - 2, 'T'); }
-    for (let y = 0; y < HH; y++) { set(0, y, 'T'); set(1, y, 'T'); set(OLD_W - 1, y, 'T'); if (rnd() < 0.6) set(OLD_W - 2, y, 'T'); if (rnd() < 0.55) set(2, y, 'T'); }
+    for (let x = 0; x < HW; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, HH - 1, 'T'); if (rnd() < 0.7) set(x, 2, 'T'); if (rnd() < 0.5) set(x, HH - 2, 'T'); }
+    for (let y = 0; y < HH; y++) { set(0, y, 'T'); set(1, y, 'T'); set(HW - 1, y, 'T'); if (rnd() < 0.6) set(HW - 2, y, 'T'); if (rnd() < 0.55) set(2, y, 'T'); }
     // patak fentről a tóig, a tó a délkeleti sarokban, stéggel
     for (let y = 2; y <= 13; y++) { set(30, y, '~'); if (y > 6) set(31, y, '~'); }
     for (let y = 13; y <= 19; y++) for (let x = 25; x <= 32; x++) { const nx = (x - 28.8) / 3.4, ny = (y - 16.3) / 2.6; if (nx * nx + ny * ny <= 1) set(x, y, '~'); }
@@ -165,14 +161,13 @@
     // szórt fenyők, bokrok, virágok, páfrány — az utaktól, építményektől távol
     const inCamp = (x, y) => CAMP.some(c => x * T + 8 > c.block[0] - 10 && x * T + 8 < c.block[2] + 10 && y * T + 8 > c.block[1] - 12 && y * T + 8 < c.block[3] + 8);
     const free = (x, y) => { if (inCamp(x, y)) return false; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = tileAt(x + dx, y + dy); if (c !== '.' && c !== 'T' && c !== ',') return false; } return true; };
-    for (let y = 3; y < HH - 2; y++) for (let x = 3; x < OLD_W - 3; x++) {
+    for (let y = 3; y < HH - 2; y++) for (let x = 3; x < HW - 3; x++) {
       if (GRID[y][x] !== '.') continue;
       const r = rnd();
       if (free(x, y) && r < 0.08) set(x, y, 'T');
       else if (free(x, y) && r < 0.12) set(x, y, 'B');
       else if (r < 0.22 && !inCamp(x, y)) set(x, y, ',');
     }
-    if (window.RPG_CAMP) RPG_CAMP.buildEast({ set, GRID, OLD_W, HW, HH });
   })();
   const WALK = new Set(['.', ',', ':', '=', '#', 'y']);
   const MONUMENT = { x: 10 * T + 8, y: 13 * T + 10 };
@@ -274,8 +269,7 @@
     const torch = mk(6, 18, (r) => { r(2, 6, 2, 12, '#5a3a1e'); r(1, 5, 4, 2, '#3a2a1e'); r(1, 4, 4, 1, '#8a5a2a'); });
     const pole = mk(4, 22, (r) => { r(1, 0, 2, 22, '#5a3a1e'); r(0, 0, 4, 1, '#3a2414'); });
     const stone = mk(8, 13, (r) => { r(1, 2, 6, 10, '#7a7684'); r(2, 1, 4, 1, '#7a7684'); r(1, 2, 2, 9, '#9a96a4'); r(5, 3, 2, 8, '#5e5a68'); r(1, 9, 3, 2, '#4a7a3a'); r(0, 12, 8, 1, 'rgba(0,0,0,0.3)'); });
-    return Object.assign({ logH, logV, wagon, petcart, tailor, tentA: tent('#4a6a3a', '#3a5430'), tentB: tent('#6a5a3a', '#544630'), crates, barrels, rack, torch, pole, stone },
-      window.RPG_CAMP ? RPG_CAMP.textures() : {});
+    return { logH, logV, wagon, petcart, tailor, tentA: tent('#4a6a3a', '#3a5430'), tentB: tent('#6a5a3a', '#544630'), crates, barrels, rack, torch, pole, stone };
   }
 
   /** A Dicsőségfal: kőoszlop aranyozott babérral, a tetején izzó serleg. */
@@ -317,8 +311,6 @@
     { id: 'fame', x: 10 * T + 8, y: 14 * T + 10, label: 'Dicsőségfal — a legjobbak', icon: 'trophy', open: () => openFame(), tag: 'Dicsőségfal' },
     { id: 'gate', x: 16 * T + 16, y: 20 * T + 8, label: 'Indulás — játék', icon: 'swords', open: openPlay, tag: 'Indulás' }
   ];
-  // Az RPG-negyed helyei (rpg-camp.js): odamész, [E], és megnyílik a hely ablaka (hero.js).
-  if (window.RPG_CAMP) for (const b of RPG_CAMP.BUILDINGS) SPOTS.push({ id: 'rpg_' + b.key, x: b.spot.x * T, y: b.spot.y * T, label: b.label, icon: b.icon, tag: b.label, rpgLabel: [b.cx * T, b.block[1] * T - 2], open: () => window.RPG_HUB && RPG_HUB.open(b.rpg) });
 
   function enterHub(first) {
     $('auth').hidden = true; $('hub').hidden = false; $('hubHud').hidden = false;
@@ -469,7 +461,7 @@
     this.textures.addCanvas('monument', monumentTexture());
     this.add.image(MONUMENT.x, MONUMENT.y + 4, 'monument').setOrigin(0.5, 1).setDepth(MONUMENT.y);
     this.lights.push({ img: this.add.image(MONUMENT.x, MONUMENT.y - 28, 'hglow').setTint(0xffd060).setBlendMode('ADD').setDepth(5000).setScale(0.6), base: 0.7 });
-    for (const s of SPOTS) if (s.tag) { if (s.rpgLabel) label(s.rpgLabel[0], s.rpgLabel[1], s.tag, s.icon); else label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon); }
+    for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
     const cam = this.cameras.main;
     // A tábor kitölti a képernyőt (nincs hegyes háttér): a kamera a tábor szélein belül marad, és követ.
     // Telefonon a karakter mindig a képernyő közepén áll (nincs határ), álló kijelzőn ~16 mezőnyi szélességgel.

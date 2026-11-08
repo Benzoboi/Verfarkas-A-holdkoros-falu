@@ -24,7 +24,6 @@
 <link rel="stylesheet" href="falu.css">
 <link rel="stylesheet" href="fogado.css">
 <link rel="stylesheet" href="mobile.css">
-<link rel="stylesheet" href="hero.css">
 </head>
 <body class="fogado">
 
@@ -169,38 +168,6 @@
   <div><button id="inviteYes" class="primary">Elfogadom</button><button id="inviteNo" class="ghost">Most nem</button></div>
 </div>
 
-
-<!-- Holdkóros Vidék (tábor-RPG): hősválasztás, karakterlap, kocsma, harc -->
-<section id="rpgCreate" class="fp" hidden>
-  <header><h2 id="rpgCreateTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
-  <p id="rpgCreateSub" class="muted"></p>
-  <div id="rpgClasses" class="rpg-classes"></div>
-</section>
-<section id="rpgSheet" class="fp" hidden>
-  <header><h2 id="rpgSheetTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
-  <div id="rpgSheetHead" class="rpg-head"></div>
-  <div class="rpg-sheet">
-    <div id="rpgStats" class="rpg-stats"></div>
-    <div id="rpgEquip" class="rpg-equip"></div>
-    <div id="rpgBag" class="rpg-bag"></div>
-  </div>
-</section>
-<section id="rpgTavern" class="fp" hidden>
-  <header><h2 id="rpgTavernTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
-  <p id="rpgTavernSub" class="muted"></p>
-  <div id="rpgQuests" class="rpg-quests"></div>
-</section>
-<section id="rpgDuel" class="fp rpg-duel" hidden>
-  <canvas id="rpgDuelCanvas" width="640" height="300"></canvas>
-  <div id="rpgDuelResult" hidden></div>
-  <div class="rpg-row"><button id="rpgDuelSkip" class="ghost mini"></button></div>
-</section>
-<section id="rpgSoon" class="fp small" hidden>
-  <header><h2 id="rpgSoonTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
-  <p id="rpgSoonText"></p>
-</section>
-<div id="rpgTip" hidden></div>
-
 <script src="icons.js"></script>
 <script src="vendor/phaser.min.js"></script>
 <script src="world.js"></script>
@@ -210,12 +177,7 @@
 <script src="banner.js"></script>
 <script src="emotes.js"></script>
 <script src="fx.js"></script>
-<script src="../rpg/lang.js"></script>
-<script src="../rpg/formulas.js"></script>
-<script src="../rpg/art.js"></script>
-<script src="rpg-camp.js"></script>
 <script src="fogado.js"></script>
-<script src="hero.js"></script>
 <script src="mobile.js"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
 const { now, rid } = require('./util.js');
 const SHOP = require('./public/falu/shop.js');
 
-const HUB_W = 54 * 16, HUB_H = 22 * 16;     // a fogadó mérete képpontban (a régi 34 csempe + a keleti RPG-negyed) — a kliens fogado.js-ével egyezik
+const HUB_W = 34 * 16, HUB_H = 22 * 16;     // a fogadó (hegyi falu) mérete képpontban — a kliens fogado.js-ével egyezik
 const PARTY_MAX = 12;
 const MATCH_MIN = 3, MATCH_TARGET = 6, MATCH_WAIT_MS = 20000;
 // Vadászatra: ha 30 mp után sincs meg a 3 ember, botokkal indul (legalább 4 fő legyen).

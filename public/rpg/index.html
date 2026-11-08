@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Holdkóros Vidék — Vérfarkas</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="../falu/falu.css">
+<link rel="stylesheet" href="../falu/fogado.css">
+<link rel="stylesheet" href="hero.css">
+<link rel="stylesheet" href="town.css">
+</head>
+<body class="fogado">
+
+<div id="town"></div>
+
+<!-- Belépés (ugyanaz a fiók, mint a minijátékoknál) -->
+<section id="townAuth" class="town-auth" hidden>
+  <h1 id="tTitle"></h1>
+  <p id="tSub" class="muted"></p>
+  <form id="tLogin">
+    <input id="tName" autocomplete="username" maxlength="16">
+    <input id="tPass" type="password" autocomplete="current-password" maxlength="64">
+    <div class="rpg-row"><button type="button" id="tReg" class="ghost"></button><button type="submit" id="tLog" class="gold"></button></div>
+  </form>
+  <p id="tMsg" class="bad"></p>
+</section>
+
+<!-- A falu felülete -->
+<div id="townHud" hidden>
+  <div id="tMe"></div>
+  <div id="tHint" hidden></div>
+  <div id="tChatLog"></div>
+  <input id="tChat" maxlength="160" hidden>
+  <div id="tButtons">
+    <button id="rpgHudBtn"></button>
+    <button id="tToMini" class="ghost"></button>
+    <button id="tLang" class="ghost mini"></button>
+  </div>
+</div>
+
+<!-- Az RPG ablakai (hero.js) -->
+<section id="rpgCreate" class="fp" hidden>
+  <header><h2 id="rpgCreateTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgCreateSub" class="muted"></p>
+  <div id="rpgClasses" class="rpg-classes"></div>
+</section>
+<section id="rpgSheet" class="fp" hidden>
+  <header><h2 id="rpgSheetTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <div id="rpgSheetHead" class="rpg-head"></div>
+  <div class="rpg-sheet">
+    <div id="rpgStats" class="rpg-stats"></div>
+    <div id="rpgEquip" class="rpg-equip"></div>
+    <div id="rpgBag" class="rpg-bag"></div>
+  </div>
+</section>
+<section id="rpgTavern" class="fp" hidden>
+  <header><h2 id="rpgTavernTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgTavernSub" class="muted"></p>
+  <div id="rpgQuests" class="rpg-quests"></div>
+</section>
+<section id="rpgDuel" class="fp rpg-duel" hidden>
+  <canvas id="rpgDuelCanvas" width="640" height="300"></canvas>
+  <div id="rpgDuelResult" hidden></div>
+  <div class="rpg-row"><button id="rpgDuelSkip" class="ghost mini"></button></div>
+</section>
+<section id="rpgForge" class="fp" hidden>
+  <header><h2 id="rpgForgeTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgForgeSub" class="muted"></p>
+  <div class="rpg-forge">
+    <div><div id="rpgForgeItems" class="rpg-bag"></div><h3 id="rpgMatsTitle"></h3><div id="rpgMats" class="rpg-mats"></div></div>
+    <div id="rpgForgeDetail" class="rpg-detail"></div>
+  </div>
+</section>
+<section id="rpgShop" class="fp" hidden>
+  <header><h2 id="rpgShopTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgShopSub" class="muted"></p>
+  <div id="rpgShopItems" class="rpg-shop"></div>
+  <h3 id="rpgSellTitle"></h3>
+  <div id="rpgSellItems" class="rpg-bag"></div>
+</section>
+<section id="rpgHerbs" class="fp small" hidden>
+  <header><h2 id="rpgHerbsTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgHerbsSub" class="muted"></p>
+  <div id="rpgPotions" class="rpg-quests"></div>
+</section>
+<section id="rpgSoon" class="fp small" hidden>
+  <header><h2 id="rpgSoonTitle"></h2><button class="ghost x" data-rpg-close>✕</button></header>
+  <p id="rpgSoonText"></p>
+</section>
+<div id="rpgTip" hidden></div>
+
+<script src="../falu/vendor/phaser.min.js"></script>
+<script src="../falu/icons.js"></script>
+<script src="../falu/world.js"></script>
+<script src="../falu/shop.js"></script>
+<script src="../falu/art.js"></script>
+<script src="lang.js"></script>
+<script src="formulas.js"></script>
+<script src="art.js"></script>
+<script src="rpg-camp.js"></script>
+<script src="hero.js"></script>
+<script src="town.js"></script>
+</body>
+</html>

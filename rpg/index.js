@@ -422,7 +422,23 @@ function create(opts) {
     return fn(user, body || {});
   }
 
-  return { handle, db, heroOf, view, _: { makeOffers, addXp, mobDef } };
+  /** A táborban látszó felszerelés (fegyver, mellékkéz): [alaptípus, ritkaság, fejlesztés]. */
+  function gearLook(uid) {
+    const c = db.chars(uid)[0];
+    if (!c) return null;
+    const g = {};
+    for (const it of db.items(c.id)) if (it.loc === 'equip' && (it.eslot === 'fo_kez' || it.eslot === 'mellek')) g[it.eslot === 'fo_kez' ? 'w' : 'o'] = [it.base, it.rarity, it.upg || 0];
+    return Object.keys(g).length ? g : null;
+  }
+  let gearListener = null;
+  const GEAR_ACTIONS = new Set(['create', 'equip', 'unequip', 'forge_upgrade']);
+  function handleAndNotify(name, body, user) {
+    const r = handle(name, body, user);
+    if (r.code === 200 && gearListener && GEAR_ACTIONS.has(name.replace(/\//g, '_'))) { try { gearListener(user.id); } catch (e) { /* a tábor értesítése nem kritikus */ } }
+    return r;
+  }
+
+  return { handle: handleAndNotify, db, heroOf, view, gearLook, onGear: fn => { gearListener = fn; }, _: { makeOffers, addXp, mobDef } };
 }
 
 module.exports = { create };

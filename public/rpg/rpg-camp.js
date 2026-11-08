@@ -1,45 +1,47 @@
-/* Holdkóros Vidék – a tábor keleti negyede a patakon túl (docs/rpg/10 4.): kocsma, kovács, kazamata-bejárat, aréna.
-   A Fogadó (fogado.js) ebből építi a térkép keleti részét és az épületek képeit. Minden kódból rajzolva. */
+/* Holdkóros Vidék – az RPG saját faluja (docs/rpg/10, a minijátékos tábortól teljesen külön):
+   kocsma, kovács, boltos, javasasszony, kazamata, aréna. A town.js ebből építi a térképet és az épületek képeit.
+   Minden kódból rajzolva; a csempéket a tábor grafikája (falu/art.js buildTileset) rajzolja. */
 (function (root) {
   'use strict';
 
-  /** Az épületek helye csempében (közép-x, alsó él y) és a foglalt téglalap (csempében). */
+  const W = 28, H = 22;
+  /** Az épületek helye csempében (közép-x, alsó él y), a foglalt téglalap (csempében), és ahol az [E] működik. */
   const BUILDINGS = [
-    { key: 'tavern', cx: 39.5, by: 9,  block: [36.3, 5.6, 42.7, 8.9], spot: { x: 39.5, y: 9.6 }, label: 'Kocsma', icon: 'crystal', rpg: 'tavern' },
-    { key: 'forge',  cx: 47.5, by: 9,  block: [45.2, 7, 49.8, 8.9],  spot: { x: 47.5, y: 9.6 }, label: 'Kovács', icon: 'shield', rpg: 'forge' },
-    { key: 'cave',   cx: 39.5, by: 17.2, block: [37, 14.4, 42, 16.9], spot: { x: 39.5, y: 17.9 }, label: 'Kazamata', icon: 'skull', rpg: 'dungeon' },
-    { key: 'arena',  cx: 47.5, by: 19.6, block: [43.6, 15.4, 51.4, 19.4], spot: { x: 47.5, y: 14.6 }, label: 'Aréna', icon: 'trophy', rpg: 'arena' }
+    { key: 'tavern', cx: 11.5, by: 9,    block: [8.3, 5.6, 14.7, 8.9],   spot: { x: 11.5, y: 9.6 },  label: 'Kocsma', icon: 'crystal', rpg: 'tavern' },
+    { key: 'forge',  cx: 19.5, by: 9,    block: [17.2, 7, 21.8, 8.9],    spot: { x: 19.5, y: 9.6 },  label: 'Kovács', icon: 'shield', rpg: 'forge' },
+    { key: 'cave',   cx: 11.5, by: 17.2, block: [9, 14.4, 14, 16.9],     spot: { x: 11.5, y: 17.9 }, label: 'Kazamata', icon: 'skull', rpg: 'dungeon' },
+    { key: 'arena',  cx: 19.5, by: 19.6, block: [15.6, 15.4, 23.4, 19.4], spot: { x: 19.5, y: 14.6 }, label: 'Aréna', icon: 'trophy', rpg: 'arena' },
+    { key: 'stall',  cx: 6,    by: 14.4, block: [4.9, 12.9, 7.1, 14.2],  spot: { x: 6, y: 15.1 },    label: 'Boltos', icon: 'coin', rpg: 'shop' },
+    { key: 'herbs',  cx: 6,    by: 9,    block: [4.7, 6.6, 7.3, 8.8],    spot: { x: 6, y: 9.7 },     label: 'Javasasszony', icon: 'potion', rpg: 'herbs' }
   ];
+  /** A falu nyugati kapuja: innen vissza a minijátékos táborba. */
+  const EXIT = { x: 2.5, y: 11.5, label: 'Minijátékok', icon: 'swords' };
+  const SPAWN = { x: 4, y: 11.6 };
 
-  /** A keleti negyed csempéi: erdőszegély, ösvények, szórt fák és bokrok – saját véletlennel, a régi tábor érintetlen. */
-  function buildEast(o) {
-    const { set, GRID, OLD_W, HW, HH } = o;
+  /** A falu csempéi: erdőszegély, ösvények, szórt fák és bokrok (rögzített véletlennel, mindenkinek ugyanaz). */
+  function buildTown() {
+    const GRID = Array.from({ length: H }, () => Array(W).fill('.'));
+    const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) GRID[y][x] = c; };
     let seed = 1906;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    // A régi keleti erdősáv megnyílik (a patak a természetes határ), és a negyed kitöltése fűvel
-    for (let y = 2; y < HH - 2; y++) for (let x = OLD_W - 2; x < HW; x++) set(x, y, '.');
-    for (let x = OLD_W - 2; x < HW; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, HH - 1, 'T'); if (rnd() < 0.7) set(x, 2, 'T'); if (rnd() < 0.5) set(x, HH - 2, 'T'); }
-    for (let y = 0; y < HH; y++) { set(HW - 1, y, 'T'); if (rnd() < 0.6) set(HW - 2, y, 'T'); }
-    // ösvény a hídtól keletre, ágak az épületekhez
-    for (let x = OLD_W - 2; x <= HW - 4; x++) set(x, 11, ':');
-    for (let y = 9; y <= 11; y++) { set(39, y, ':'); set(47, y, ':'); }
-    // a kazamata szája délre néz: az ösvény nyugatról kerüli meg, és alulról ér a bejárathoz
-    for (let y = 12; y <= 18; y++) set(36, y, ':');
-    for (let x = 36; x <= 41; x++) set(x, 18, ':');
-    for (let y = 12; y <= 14; y++) set(47, y, ':');
-    // a negyed szélén fák és bokrok, az utaktól és az épületektől távol
+    for (let x = 0; x < W; x++) { set(x, 0, 'T'); set(x, 1, 'T'); set(x, H - 1, 'T'); if (rnd() < 0.7) set(x, 2, 'T'); if (rnd() < 0.5) set(x, H - 2, 'T'); }
+    for (let y = 0; y < H; y++) { set(0, y, 'T'); set(W - 1, y, 'T'); if (rnd() < 0.6) set(W - 2, y, 'T'); if (rnd() < 0.55 && Math.abs(y - 11) > 1) set(1, y, 'T'); }
+    // főút nyugat–kelet, ágak az épületekhez
+    for (let x = 1; x <= W - 4; x++) set(x, 11, ':');
+    for (let y = 9; y <= 11; y++) { set(11, y, ':'); set(19, y, ':'); set(6, y, ':'); }
+    for (let y = 12; y <= 15; y++) set(6, y, ':');
+    // a kazamata szája délre néz: az ösvény nyugatról kerüli meg
+    for (let y = 12; y <= 18; y++) set(8, y, ':');
+    for (let x = 8; x <= 13; x++) set(x, 18, ':');
+    for (let y = 12; y <= 14; y++) set(19, y, ':');
     const inB = (x, y) => BUILDINGS.some(b => x >= b.block[0] - 1 && x <= b.block[2] + 1 && y >= b.block[1] - 2 && y <= b.block[3] + 1);
-    const near = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = (GRID[y + dy] || [])[x + dx]; if (c === ':') return true; } return false; };
-    for (let y = 3; y < HH - 2; y++) for (let x = OLD_W; x < HW - 2; x++) {
-      if (GRID[y][x] !== '.' || inB(x, y) || near(x, y)) continue;
+    const nearPath = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((GRID[y + dy] || [])[x + dx] === ':') return true; return false; };
+    for (let y = 3; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+      if (GRID[y][x] !== '.' || inB(x, y) || nearPath(x, y)) continue;
       const r = rnd();
       if (r < 0.10) set(x, y, 'T'); else if (r < 0.14) set(x, y, 'B'); else if (r < 0.26) set(x, y, ',');
     }
-  }
-
-  /** A tábor CAMP-listájához: hol áll a kép, és mekkora helyet foglal (képpontban). */
-  function camp(T) {
-    return BUILDINGS.map(b => ({ key: b.key, x: b.cx * T, y: b.by * T, block: [b.block[0] * T, b.block[1] * T, b.block[2] * T, b.block[3] * T] }));
+    return GRID;
   }
 
   /* ---------------------------------------------------------------- képek */
@@ -120,8 +122,28 @@
       r(56, 44, 16, 2, '#9a7a4a'); r(63, 40, 2, 10, '#9a7a4a');   // kard-jel a homokban
     });
 
-    return { tavern, forge, cave, arena };
+    // Boltos standja: ponyvás pult fegyverekkel és páncélokkal
+    const stall = mk(40, 40, (r) => {
+      shadow(r, 40, 40);
+      for (const x of [3, 35]) r(x, 10, 2, 28, '#5a3d24');
+      for (let x = 1; x < 39; x++) { const top = 4 + Math.round(Math.abs(x - 19) / 6); r(x, top, 1, 8, Math.floor(x / 5) % 2 ? '#3a5a8a' : '#d8cfb8'); r(x, top, 1, 1, '#2a1a10'); }
+      r(1, 26, 38, 10, '#7a4a24'); r(1, 26, 38, 2, '#9a6a3a');
+      r(6, 18, 2, 10, '#c3c8d0'); r(5, 25, 4, 2, '#d9b24a');                 // kard
+      r(12, 19, 8, 8, '#7a3530'); r(15, 20, 2, 6, '#d9b24a');               // pajzs
+      r(23, 19, 7, 7, '#8a8f99'); r(24, 18, 5, 2, '#b9bec8');               // sisak
+      r(32, 19, 2, 9, '#7a5333');                                          // íj
+    });
+    // Javasasszony kunyhója: mohás tető, száradó füvek, üst
+    const herbs = mk(44, 40, (r) => {
+      shadow(r, 44, 40);
+      r(6, 18, 32, 20, '#7a6a52'); r(6, 18, 32, 2, '#5a4a38');
+      for (let y = 0; y < 16; y++) { const w = 10 + y * 2.2, x0 = 22 - w / 2; r(x0, y + 3, w, 1, y % 2 ? '#4a6a3a' : '#5a7a44'); }
+      r(18, 26, 8, 12, '#3a2414'); r(19, 27, 6, 11, '#5a3a1e');
+      for (const x of [9, 13, 30, 34]) { r(x, 19, 1, 5, '#8a9a5a'); r(x - 1, 23, 3, 2, '#a8b86a'); }
+      r(34, 32, 8, 6, '#2a2a30'); r(35, 31, 6, 2, '#5ab84a');               // üst
+    });
+    return { tavern, forge, cave, arena, stall, herbs };
   }
 
-  root.RPG_CAMP = { BUILDINGS, buildEast, camp, textures };
+  root.RPG_CAMP = { W, H, BUILDINGS, EXIT, SPAWN, buildTown, textures };
 })(window);

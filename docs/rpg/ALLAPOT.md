@@ -44,6 +44,24 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 - Hiányzó figurák: vadkan, banya, varju, pok (a szörnyek egy része hasonló figurát kap); a hős felszerelése még nem látszik a tábori avataron.
 
 ### U1 állapota: KÓD KÉSZ – a felhasználó játéktesztje hátravan.
+
+## SZÉTVÁLASZTÁS (2026-11-08, felhasználói döntés) – ez az érvényes szerkezet
+- **A minijátékos rész (`/falu/`, fogado.js, hub.js, falu/index.html) pontosan az RPG előtti állapotban van** (git: azonos a 2a06319-cel). Semmilyen RPG-elem, gomb vagy választó nincs benne. Így is kell maradnia, amíg a felhasználó mást nem kér.
+- **Az RPG saját oldalon él: `/rpg/`** (public/rpg/index.html, town.js, town.css, hero.js, hero.css, rpg-camp.js). Saját bejelentkezés ugyanazzal a fiókkal; saját falu (28×22): Kocsma, Kovács, Boltos, Javasasszony, Kazamata, Aréna, nyugaton útjelző vissza a minijátékokhoz.
+- **Szerver:** egy folyamat, közös fiók-adatbázis. RPG=1 mellett: REST `/api/rpg/*` (rpg/index.js) és a falu jelenléte `/rpgw` WebSocket (rpg/town.js: pozíció, csevegés, névsor a kézben lévő fegyverrel/mellékkézzel). Pénz, felszerelés, karakter teljesen külön a minijátékok aranyától és kozmetikumaitól.
+- A korábbi "keleti negyed a táborban" megoldás kikerült (a 14640cc commitban látható).
+
+## U2 állapota: KÓD KÉSZ (2026-11-08)
+- Kovács: fejlesztés +12-ig (07 3.3: plafon min(ritkaság, ⌈T/5⌉), sikeresélyek, kudarc: +5–8 marad és fél ezüst vissza, +9–12 visszaesik de +8 alá nem, kitartás-bónusz +5 pp, determinisztikus dobás), javítás (07 3.4), bontás (07 4.2). Nyersanyagok: fém/szál/fa I–V és esszenciák (rpg_materials tábla); győztes küldetés 1–2 nyersanyagot ad, 15%-kal Pernyét.
+- Boltos: napi kínálat (8 tárgy, Közönséges–Remek, szint ±2, ár = Érték × 2,5), vétel, eladás (Érték × 20%, bolti tárgy 10%).
+- Javasasszony: 3 főzet (+12% ÉE, +10% sebzés, +6% krit), a következő 3 harcra.
+- Vereség: −5 tartósság minden felszerelt tárgyon.
+- A faluban a többi játékos kezében látszik a fegyvere és a mellékkeze.
+- Holdkő még nincs (az Ezüstkapocs és a Holdkeltette későbbi lépés).
+- Teszt: tests/rpg-sim.js ~51 ellenőrzés (egy feltételes ellenőrzés a véletlen táskától függ).
+
+## Következő lépés
+U3: kazamaták boss-létrával (10-es dokumentum 5.). Előtte a felhasználó játéktesztje a /rpg/ oldalon.
 - [ ] Teszt: tests/rpg-sim.js bővítése (harc, küldetés, jutalom).
 - Hangoló szkriptek: a scratchpadben voltak; a szimuláció lényege bekerül a tesztbe.
 | U2–U6 | lásd 10-es dokumentum | – |

@@ -279,7 +279,9 @@
   }
 
   /** Egy tárgy ikonja a táskában: alaptípus szerinti kis rajz + ritkasági keret (data URL a DOM-nak). */
-  const iconCache = {};
+  const iconCache = {}, canvasCache = {};
+  /** Ugyanaz az ikon vászonként (a táborban az avatár kezébe). */
+  function itemCanvas(base, rarity) { itemIcon(base, rarity); return canvasCache[base + ':' + rarity]; }
   function itemIcon(base, rarity) {
     const key = base + ':' + rarity;
     if (iconCache[key]) return iconCache[key];
@@ -313,11 +315,13 @@
       j_gyuru: () => { p.disc(12, 13, 6, C.gold); p.disc(12, 13, 3, 'rgba(0,0,0,0)'); x.clearRect(10, 11, 5, 5); p.disc(12, 7, 2, '#e04050'); }
     };
     (draw[base] || draw[kind] || (() => p.disc(12, 12, 6, '#888')))();
+    // a kéz-kép keret nélkül kell: előbb azt mentjük el
+    const bare = document.createElement('canvas'); bare.width = 24; bare.height = 24; bare.getContext('2d').drawImage(c, 0, 0); canvasCache[key] = bare;
     x.strokeStyle = col; x.lineWidth = 1; x.strokeRect(0.5, 0.5, 23, 23);
     return (iconCache[key] = c.toDataURL());
   }
 
   function build(scene) { tileset(scene); sprites(scene); weaponSprites(scene); mobs(scene); icons(scene); }
 
-  root.RPG_ART = { build, itemIcon, S, hash };
+  root.RPG_ART = { build, itemIcon, itemCanvas, S, hash };
 })(window);
