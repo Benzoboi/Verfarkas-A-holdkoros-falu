@@ -62,6 +62,12 @@ function create(db) {
       item_id INTEGER, uid TEXT, ev TEXT, from_c INTEGER, to_c INTEGER, data TEXT, at INTEGER
     );
     CREATE TABLE IF NOT EXISTS rpg_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS rpg_materials (
+      owner INTEGER NOT NULL REFERENCES rpg_chars(id) ON DELETE CASCADE,
+      mat   TEXT NOT NULL,
+      qty   INTEGER NOT NULL CHECK (qty >= 0),
+      PRIMARY KEY (owner, mat)
+    );
   `);
 
   // A generálás titka: egyszer jön létre, és az adatbázisban marad (a kliens sosem látja).
@@ -87,7 +93,12 @@ function create(db) {
     moveItem: db.prepare('UPDATE rpg_items SET loc = ?, slot = ?, pos = ?, version = version + 1 WHERE id = ? AND owner = ? AND version = ?'),
     setDura: db.prepare('UPDATE rpg_items SET dura = ?, version = version + 1 WHERE id = ? AND owner = ?'),
     deleteItem: db.prepare('DELETE FROM rpg_items WHERE id = ? AND owner = ? AND version = ?'),
-    itemLog: db.prepare('INSERT INTO rpg_item_log (item_id, uid, ev, from_c, to_c, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    itemLog: db.prepare('INSERT INTO rpg_item_log (item_id, uid, ev, from_c, to_c, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    setData: db.prepare('UPDATE rpg_items SET data = ?, version = version + 1 WHERE id = ? AND owner = ? AND version = ?'),
+    mats: db.prepare('SELECT mat, qty FROM rpg_materials WHERE owner = ? AND qty > 0'),
+    matAdd: db.prepare('INSERT INTO rpg_materials (owner, mat, qty) VALUES (?, ?, ?) ON CONFLICT(owner, mat) DO UPDATE SET qty = qty + excluded.qty'),
+    matTake: db.prepare('UPDATE rpg_materials SET qty = qty - ? WHERE owner = ? AND mat = ? AND qty >= ?'),
+    deleteRaw: db.prepare('DELETE FROM rpg_items WHERE id = ? AND owner = ? AND version = ?')
   };
 
   const now = () => Date.now();
@@ -106,8 +117,55 @@ function create(db) {
       dura: r.dura, bind: r.bind, version: r.version, flags: r.flags });
   }
 
+  const dataOf = it => JSON.stringify({ base: it.base, slot: it.slot, rarity: it.rarity, ilvl: it.ilvl, hands: it.hands, stats: it.stats,
+    mods: it.mods, sockets: it.sockets, upg: it.upg, upgBonus: it.upgBonus || 0, upgTries: it.upgTries || 0, name: it.name, value: it.value, seed: it.seed, gen_ver: it.gen_ver });
+
   return {
     MAX_CHARS, BAG_SIZE, secret: secret.v, tx,
+    /** Nyersanyagok: { mat: qty } */
+    materials: charId => Object.fromEntries(q.mats.all(charId).map(r => [r.mat, r.qty])),
+    addMat(charId, mat, n) { if (n > 0) q.matAdd.run(charId, mat, n); },
+    /** Több anyag levonása egyszerre; hamis, ha bármelyikből nincs elég (ilyenkor semmi nem változik). */
+    takeMats(charId, need) {
+      try {
+        return tx(() => {
+          for (const [mat, n] of Object.entries(need)) if (n > 0 && !q.matTake.run(n, charId, mat, n).changes) throw Object.assign(new Error('mat'), { soft: true });
+          return true;
+        });
+      } catch (e) { if (e.soft) return false; throw e; }
+    },
+    /**
+     * Fizetés + tárgymódosítás egyetlen tranzakcióban (07 3.3: "levonás, dobás, eredmény" egy lépés).
+     * cost: ezüst (pozitív = levonás), refund: visszajáró ezüst, mats: { anyag: db }, item: a módosított tárgy (version a régi).
+     * Visszaad: 'ok' | 'silver' | 'mat' | 'busy'
+     */
+    payAndSave(charId, cost, refund, mats, item, reason) {
+      try {
+        return tx(() => {
+          if (cost > 0 && !q.silver.run(-cost, charId, -cost).changes) throw Object.assign(new Error('silver'), { soft: 'silver' });
+          if (cost > 0) q.ledger.run(charId, 'silver', -cost, reason, now());
+          for (const [mat, n] of Object.entries(mats || {})) if (n > 0 && !q.matTake.run(n, charId, mat, n).changes) throw Object.assign(new Error('mat'), { soft: 'mat' });
+          if (refund > 0) { q.silver.run(refund, charId, refund); q.ledger.run(charId, 'silver', refund, reason + ':vissza', now()); }
+          if (item && !q.setData.run(dataOf(item), item.id, charId, item.version).changes) throw Object.assign(new Error('busy'), { soft: 'busy' });
+          return 'ok';
+        });
+      } catch (e) { if (e.soft) return e.soft; throw e; }
+    },
+    /** Vásárlás: ezüst levonása és az új tárgy a táskába, egy tranzakcióban. */
+    buyItem(charId, price, it, origin) {
+      try {
+        return tx(() => {
+          if (!q.silver.run(-price, charId, -price).changes) throw Object.assign(new Error('silver'), { soft: 'silver' });
+          q.ledger.run(charId, 'silver', -price, 'shop:' + it.base, now());
+          const uid = crypto.randomBytes(8).toString('hex');
+          const r = q.insertItem.run(uid, charId, 'bag', null, null, it.base, it.rarity, it.ilvl, it.seed, it.gen_ver, dataOf(it), 100, it.bind || 0, it.flags || 0, origin, now());
+          q.itemLog.run(Number(r.lastInsertRowid), uid, 'buy', null, charId, String(price), now());
+          return 'ok';
+        });
+      } catch (e) { if (e.soft) return e.soft; throw e; }
+    },
+    /** Tárgy adatainak (fejlesztés, érték) mentése optimista zárral. */
+    saveItemData: (charId, it) => q.setData.run(dataOf(it), it.id, charId, it.version).changes > 0,
     chars: uid => q.charsOf.all(uid).map(parseChar),
     char: id => parseChar(q.charById.get(id)),
     nameTaken: name => !!q.nameTaken.get(name),
@@ -133,8 +191,7 @@ function create(db) {
     /** Új tárgy mentése (a generátor kimenete). */
     addItem(charId, it, loc, slot, pos, origin) {
       const uid = crypto.randomBytes(8).toString('hex');
-      const data = JSON.stringify({ base: it.base, slot: it.slot, rarity: it.rarity, ilvl: it.ilvl, hands: it.hands, stats: it.stats,
-        mods: it.mods, sockets: it.sockets, upg: it.upg, name: it.name, value: it.value, seed: it.seed, gen_ver: it.gen_ver });
+      const data = dataOf(it);
       return tx(() => {
         const r = q.insertItem.run(uid, charId, loc, slot || null, pos == null ? null : pos, it.base, it.rarity, it.ilvl, it.seed, it.gen_ver, data,
           it.dura == null ? 100 : it.dura, it.bind || 0, it.flags || 0, origin, now());
@@ -146,6 +203,15 @@ function create(db) {
     moveItem: (charId, id, version, loc, slot, pos) => q.moveItem.run(loc, slot || null, pos == null ? null : pos, id, charId, version).changes > 0,
     setDura: (charId, id, dura) => q.setDura.run(dura, id, charId),
     /** NPC-nek eladás: a tárgy törlődik, az ezüst jóváíródik, egy tranzakcióban. */
+    /** Bontás: a tárgy törlődik, az anyagok jóváíródnak, egy tranzakcióban. */
+    salvageItem(charId, item, mats) {
+      return tx(() => {
+        if (!q.deleteRaw.run(item.id, charId, item.version).changes) return false;
+        for (const [m, n] of Object.entries(mats)) if (n > 0) q.matAdd.run(charId, m, n);
+        q.itemLog.run(item.id, item.uid, 'salvage', charId, null, JSON.stringify(mats), now());
+        return true;
+      });
+    },
     sellItem(charId, item, price) {
       return tx(() => {
         if (!q.deleteItem.run(item.id, charId, item.version).changes) return false;

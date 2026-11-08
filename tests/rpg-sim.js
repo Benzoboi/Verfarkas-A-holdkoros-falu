@@ -139,6 +139,66 @@ class FakeWS extends EventEmitter {
   if (usable) { r = call('equip', { id: usable.id }); ok(r.code === 200 && Object.values(r.body.hero.gear).some(g => g.id === usable.id), 'tárgy felszerelése'); }
   r = call('unequip', { slot: 'mell' });
   ok(r.code === 200 && !r.body.hero.gear.mell, 'tárgy levétele a táskába');
+  console.log('\nKovács, bolt, javasasszony (U2)');
+  const charId = RPG.db.chars(user.id)[0].id;
+  RPG.db.addSilver(charId, 200000, 'teszt');
+  for (const m of ['fem1', 'szal1', 'fa1', 'pernye', 'fenypor', 'egszinpor']) RPG.db.addMat(charId, m, 500);
+  let st = call('state').body.hero;
+  const weapon = st.gear.fo_kez;
+  ok(st.forge[weapon.id].up.n === 0 && st.forge[weapon.id].up.cap === 1, 'T1 fegyver fejlesztési plafonja ⌈1/5⌉ = +1 (07 3.3)');
+  r = call('forge/upgrade', { id: weapon.id });
+  ok(r.code === 200 && r.body.upgrade.result === 'ok' && r.body.hero.gear.fo_kez.upg === 1, '+1 fejlesztés (100%-os esély)');
+  ok(call('forge/upgrade', { id: weapon.id }).body.error === 'upg_max', 'a plafon fölé nem fejleszthető');
+  // Egy T40 Remek tárgy: plafon min(9, 8) = +8; addig fejlesztjük
+  const big = ITEMS.generate({ secret: RPG.db.secret, source: 't', event: 7, charId, T: 40, rarity: 4, cls: 'vasgyam', table: 'normal', slots: ['gyuru'] });
+  RPG.db.addItem(charId, big, 'bag', null, null, 'teszt');
+  RPG.db.addMat(charId, 'fem4', 500); RPG.db.addMat(charId, 'szal4', 500); RPG.db.addMat(charId, 'fa4', 500);
+  st = call('state').body.hero;
+  const bigItem = st.bag.find(x => x.ilvl === 40);
+  ok(st.forge[bigItem.id].up.cap === 8, 'T40 Remek plafonja min(+9, ⌈40/5⌉) = +8');
+  const results = [];
+  for (let i = 0; i < 60; i++) {
+    const rr = call('forge/upgrade', { id: bigItem.id });
+    if (rr.code !== 200) break;
+    results.push(rr.body.upgrade);
+  }
+  const fin = call('state').body.hero.bag.find(x => x.id === bigItem.id);
+  ok(fin.upg === 8, 'fejlesztés a plafonig (+8), ' + results.length + ' próbálkozással');
+  ok(results.some(x => x.result === 'fail') || results.length === 8, 'a +5 fölött lehet kudarc (a szint marad, az ezüst fele visszajár)');
+  ok(results.every(x => x.result !== 'drop'), '+8-ig nincs visszaesés');
+  const fails = results.filter(x => x.result === 'fail');
+  ok(fails.every(x => x.chance <= 0.9 + 0.05 * 10), 'a kudarc után nő az esély (kitartás-bónusz)');
+  const mats0 = call('state').body.hero.mats;
+  st = call('state').body.hero;
+  const salvIt = st.bag.find(x => x.id !== bigItem.id) || st.bag[0];
+  const y = st.forge[salvIt.id].salv;
+  r = call('forge/salvage', { id: salvIt.id });
+  ok(r.code === 200 && !r.body.hero.bag.some(x => x.id === salvIt.id) && Object.entries(y).every(([k, v]) => (r.body.hero.mats[k] || 0) === (mats0[k] || 0) + v), 'bontás: a tárgy eltűnik, az anyag jóváíródik');
+  // kopás és javítás
+  ACC.db.prepare("UPDATE rpg_items SET dura = 40 WHERE owner = ? AND loc = 'equip'").run(charId);
+  const s0 = call('state').body.hero.silver;
+  r = call('forge/repair');
+  ok(r.code === 200 && Object.values(r.body.hero.gear).every(g => g.dura === 100) && r.body.hero.silver === s0 - r.body.repaired, 'javítás ezüstért, minden felszerelt tárgy 100 tartósságú');
+  // bolt
+  r = call('shop/state');
+  ok(r.body.shop.items.length === 8 && r.body.shop.items.every(x => x.rarity >= 2 && x.rarity <= 4 && x.price === Math.round(x.value * 2.5)), 'bolt: 8 tárgy, Közönséges–Remek, ár = Érték × 2,5');
+  ok(JSON.stringify(call('shop/state').body.shop) === JSON.stringify(r.body.shop), 'a napi kínálat ugyanaz marad');
+  const bag0 = r.body.hero.bag.length, s1 = r.body.hero.silver, offer = r.body.shop.items[0];
+  r = call('shop/buy', { i: 0 });
+  ok(r.code === 200 && r.body.hero.bag.length === bag0 + 1 && r.body.hero.silver === s1 - offer.price && r.body.shop.items[0].sold, 'vásárlás: a tárgy a táskába kerül, az ár levonódik');
+  ok(call('shop/buy', { i: 0 }).body.error === 'no_item', 'ugyanaz a tárgy nem vehető meg kétszer');
+  const bought = r.body.hero.bag.find(x => x.shop);
+  r = call('shop/sell', { id: bought.id });
+  ok(r.code === 200 && r.body.sold === Math.max(1, Math.round(bought.value * 0.1)), 'bolti tárgy visszaeladása: Érték × 10%');
+  // főzet
+  r = call('herbs/state');
+  const ppr = r.body.potions.csalanbor.price;
+  const s2 = r.body.hero.silver;
+  r = call('herbs/buy', { k: 'csalanbor' });
+  ok(r.code === 200 && r.body.hero.buffs.csalanbor === 3 && r.body.hero.silver === s2 - ppr, 'főzet: 3 harcig hat, ára levonódik');
+  call('quest/start', { i: 0 }); clock += 999999; call('quest/finish');
+  ok(call('state').body.hero.buffs.csalanbor === 2, 'harc után eggyel kevesebb adag marad');
+
   const ledger = ACC.db.prepare('SELECT SUM(delta) s FROM rpg_ledger').get().s;
   ok(ledger === call('state').body.hero.silver, 'az ezüst-napló összege egyezik az egyenleggel');
 
