@@ -311,15 +311,6 @@
     { id: 'fame', x: 10 * T + 8, y: 14 * T + 10, label: 'Dicsőségfal — a legjobbak', icon: 'trophy', open: () => openFame(), tag: 'Dicsőségfal' },
     { id: 'gate', x: 16 * T + 16, y: 20 * T + 8, label: 'Indulás — játék', icon: 'swords', open: openPlay, tag: 'Indulás' }
   ];
-  // A Holdkóros Vidék (RPG) kapuja a keleti ösvényen, a híd előtt – csak ha a szerveren be van kapcsolva (RPG=1).
-  const RPG_SPOT = { id: 'rpg', x: 28 * T + 8, y: 11 * T + 8, label: 'Határkapu — Holdkóros Vidék', icon: 'moon', open: () => { location.href = '/rpg/'; }, tag: 'Határkapu' };
-  let rpgOn = false;
-  fetch('/api/rpg').then(r => r.json()).then(j => {
-    if (!j.enabled || rpgOn) return;
-    rpgOn = true;
-    SPOTS.push(RPG_SPOT);
-    if (scene && scene.addRpgLabel) scene.addRpgLabel();
-  }).catch(() => {});
 
   function enterHub(first) {
     $('auth').hidden = true; $('hub').hidden = false; $('hubHud').hidden = false;
@@ -470,9 +461,7 @@
     this.textures.addCanvas('monument', monumentTexture());
     this.add.image(MONUMENT.x, MONUMENT.y + 4, 'monument').setOrigin(0.5, 1).setDepth(MONUMENT.y);
     this.lights.push({ img: this.add.image(MONUMENT.x, MONUMENT.y - 28, 'hglow').setTint(0xffd060).setBlendMode('ADD').setDepth(5000).setScale(0.6), base: 0.7 });
-    for (const s of SPOTS) if (s.tag && s.id !== 'rpg') label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
-    this.addRpgLabel = () => label(RPG_SPOT.x, RPG_SPOT.y - 14, RPG_SPOT.tag, RPG_SPOT.icon);
-    if (rpgOn) this.addRpgLabel();
+    for (const s of SPOTS) if (s.tag) label(s.id === 'gate' ? s.x : s.id === 'fame' ? s.x + 2 : s.x + 8, s.id === 'gate' ? 21 * T - 2 : s.id === 'fame' ? MONUMENT.y - 32 : s.y - 18, s.tag, s.icon);
     const cam = this.cameras.main;
     // A tábor kitölti a képernyőt (nincs hegyes háttér): a kamera a tábor szélein belül marad, és követ.
     // Telefonon a karakter mindig a képernyő közepén áll (nincs határ), álló kijelzőn ~16 mezőnyi szélességgel.

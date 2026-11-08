@@ -19,7 +19,19 @@ Ezt a fájlt minden munkamenet végén frissíteni kell. Ha egy másik Claude (v
 ## Felhasználói döntések (2026-11-08)
 Valós idejű harc; részletes 2D pixel-art; kis zónák; minijátékok külön; magyar + angol; van kereskedés; 3 karakter/fiók; nem gyerekek játszanak; egyelőre nincs fizetős rész (később esetleg vásárolható pénznem, javaslat: külön, csak kozmetikai); a mostani arany külön marad, az RPG nulláról indul.
 
-## Mérföldkövek (08-as dokumentum, 5. fejezet)
+## IRÁNYVÁLTÁS (2026-11-08) – ez az érvényes
+Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt váltott: **tábor-RPG automatikus harccal**, fiókonként 1 hőssel, a mostani lobby bővítésével. Részletek: `docs/rpg/10-uj-irany.md` (felülírja a régi terv ellentmondó részeit). A régi M1 kódja kikerült, de a git-történetben megvan (commit 44af098).
+
+**Ami megmaradt a régi M1-ből:** rpg/items.js, rpg/rng.js, rpg/content/items.json (tárgygenerátor), rpg/db.js (adatbázis, 1 hősre szűkítendő), rpg/character.js (statok, felszerelés), public/rpg/formulas.js, public/rpg/lang.js, public/rpg/art.js (tárgyikonok, figurák), tests/rpg-sim.js (képletek és tárgyak, 13 ellenőrzés).
+**Kikerült:** rpg/sim.js, rpg/maps.js, rpg/index.js, rpg/content/mobs.json, public/rpg/game.js/index.html/rpg.css, a "Határkapu" a Fogadóban, az RPG-bekötés a server.js-ben (az accounts.js `db` exportja maradt).
+
+## Mérföldkövek (új, 10-es dokumentum 5.)
+| # | Név | Állapot |
+|---|---|---|
+| U1 | Tábor átalakítása, hős-ablak, automatikus harc, kocsma küldetésekkel, tárgyesés, mentés | KÖVETKEZIK |
+| U2–U6 | lásd 10-es dokumentum | – |
+
+## Régi (érvénytelen) mérföldkövek, csak a történet kedvéért
 | # | Név | Állapot |
 |---|---|---|
 | 0 | Terv | KÉSZ (2026-11-08, commit 79509a2) |
@@ -28,9 +40,10 @@ Valós idejű harc; részletes 2D pixel-art; kis zónák; minijátékok külön;
 
 ## Napló
 - 2026-11-08: terv elkészült és ellenőrizve (a 07 6–8. fejezetét és a 09-et a második fiók írta, miután az első fiók ügynökei limitbe futottak). Az `rpg` ág létrehozva. Az 1. mérföldkő elkezdve.
+- 2026-11-08: irányváltás (10-es dokumentum); a valós idejű kód kikerült.
 - 2026-11-08: M1 kódja elkészült (rpg/, public/rpg/, tests/rpg-sim.js). Fej nélküli böngészővel végigpróbálva: karakterkészítés, harc, táska, jellemzők, kazamata, Ködanya; konzolhiba nincs. A terv két apró ellentmondása javítva (póráz 30 mező a C-ben és a D-ben).
 
-## Következő lépés
+## Következő lépés (RÉGI, érvénytelen – az új: U1, lásd fent)
 1. A felhasználó kipróbálja az M1-et helyben (lásd "Futtatás"), visszajelzés alapján hangolás (harc érzete, nehézség, grafika).
 2. Utána M2: karakter- és tárgyrendszer véglegesítése (08 5. fejezet). Előtte nem kell új döntés a felhasználótól.
 

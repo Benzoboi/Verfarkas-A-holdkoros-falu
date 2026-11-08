@@ -66,3 +66,8 @@ Gótikus-folklór, magyar mondavilág (lidérc, garabonciás, táltos, boszorká
 - **Üzleti modell (1–2.):** egyelőre nincs fizetős rész. Később esetleg pénznemet lehet majd venni valódi pénzért (nyitott: melyiket és mire lehet költeni, lásd lent).
 - **A mostani arany és kozmetikumok (3.):** külön maradnak a minijátékoknál; az RPG nulláról indul, saját pénznemekkel (Ezüst, Holdkő).
 - **Nyitott:** ha később lesz vásárolható pénznem, az ne az Ezüst vagy a Holdkő legyen (a kereskedés miatt az erővé válna), hanem egy külön, csak kozmetikumra költhető pénznem. Erről a fizetős rész bevezetése előtt kell dönteni.
+
+## IRÁNYVÁLTÁS (2026-11-08, második döntés) – lásd `10-uj-irany.md`
+- A valós idejű, akciós harc kikerült. **Automatikus harc** (S&F-szerkezet, saját szabályokkal), a világ a **mostani tábor-lobby, kibővítve**: minden helyen lehet csinálni valamit (kocsma, kovács, boltok, aréna, kazamata, céhház).
+- **Fiókonként 1 hős** (a lobby-avatár maga a hős). Ez felülírja a fenti "3 karakter/fiók" döntést.
+- A minijátékok indítása ugyanabban a táborban marad, a pénzük és a játékmenetük külön.

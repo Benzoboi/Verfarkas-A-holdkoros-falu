@@ -509,10 +509,6 @@ const server = http.createServer((req, res) => {
     return p ? sendJson(res, 200, { profile: p }) : sendJson(res, 404, { error: 'Nincs ilyen játékos.' });
   }
 
-  if (url.pathname === '/api/rpg') return sendJson(res, 200, { enabled: RPG_ON });
-  // Kikapcsolt RPG mellett az oldala sem érhető el.
-  if (!RPG_ON && /^\/rpg(\/|$)/.test(url.pathname)) { res.writeHead(404).end(); return; }
-
   if (url.pathname === '/api/modes') {
     return sendJson(res, 200, { modes: Object.keys(MODES).map(k => MODES[k].meta) });
   }
@@ -547,20 +543,8 @@ require('./ws-lite.js').attach(server, '/hub', (ws, url, req) => {
   HUB.connect(ws, req, user);
 });
 
-/* Holdkóros Vidék (RPG mód, docs/rpg). Kapcsoló mögött: RPG=1 nélkül sem a végpont, sem a kapu nem létezik. */
-const RPG_ON = process.env.RPG === '1';
-const RPG = RPG_ON ? require('./rpg/index.js').create({ ACC, db: ACC.db }) : null;
-if (RPG) {
-  require('./ws-lite.js').attach(server, '/rpg', (ws, url, req) => {
-    if (foreignOrigin(req)) { ws.close(4003); return; }
-    const user = userOf(req);
-    if (!user) { ws.close(4001); return; }
-    RPG.connect(ws, req, user);
-  });
-}
-
 // Tesztelhetőség: a szabálylogika közvetlenül is behúzható.
-module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB, RPG };
+module.exports = { lobbies, MODES, makeLobby: newLobby, addPlayer, handleApi, ACC, HUB };
 
 if (require.main !== module) return;
 
@@ -583,7 +567,6 @@ setInterval(persist.save, 5000).unref();
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     persist.save();
-    if (RPG) RPG.shutdown();
     console.log('\n  💾 Szobák elmentve. Viszlát!\n');
     process.exit(0);
   });
