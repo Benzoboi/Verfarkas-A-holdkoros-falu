@@ -28,7 +28,17 @@ Az M1 (valós idejű akciós RPG) kipróbálása után a felhasználó irányt v
 ## Mérföldkövek (új, 10-es dokumentum 5.)
 | # | Név | Állapot |
 |---|---|---|
-| U1 | Tábor átalakítása, hős-ablak, automatikus harc, kocsma küldetésekkel, tárgyesés, mentés | KÖVETKEZIK |
+| U1 | Tábor átalakítása, hős-ablak, automatikus harc, kocsma küldetésekkel, tárgyesés, mentés | FOLYAMATBAN |
+
+### U1 részletes állapot (frissítve munka közben)
+- [x] `rpg/combat.js` – automatikus párbaj (körönként; 1 kör ≈ 3 mp a 09-es DPS-görbékhez mérve), osztályképességek (Vasgyám kábító döfés, Hajnalvadász páncéltörő lövés és kezdés, Garabonciás villám, Táltos gyógyítás, Árnyjáró biztos kritikus nyitás, Holdkóros szörnyalak 50% ÉE alatt), kitérés, blokk, gyorsaság plusz ütés, determinisztikus mag, napló a visszajátszáshoz.
+- [x] Hangolás szimulációval (átlagos Kiváló/Remek felszerelés, 3–60. szint, 5 szörnytípus): `CLASS_TUNE` és `QUEST_MOB` = { hp ×3,0, sebzés ×1,1 }. Eredmény: azonos szintű küldetés-szörny ellen 86–96% győzelem, +2 szint ellen 64–76%, a harc 4–10 kör.
+- [x] Tárgygenerátor-javítás: szűrt slotnál (pl. mellékkéz) visszaesés illő osztályra (a Holdkórosnak nincs mellékkeze; korábban összeomlott).
+- [ ] Szerver: hős (1/fiók, a fiók neve), küldetések (`rpg/quests.js`: 3 ajánlat, időzítő, harc, jutalom), REST végpontok `/api/rpg/*` (RPG=1 mögött).
+- [ ] Tábor: keleti RPG-negyed a patakon túl (HW 34 → ~54, hub.js HUB_W is), épületek: kocsma (U1), kovács, aréna, kazamata (U2–U4, "hamarosan").
+- [ ] Kliens: hős-létrehozás (osztályválasztás), karakterlap/táska, kocsma-ablak, harc-visszajátszás.
+- [ ] Teszt: tests/rpg-sim.js bővítése (harc, küldetés, jutalom).
+- Hangoló szkriptek: a scratchpadben voltak; a szimuláció lényege bekerül a tesztbe.
 | U2–U6 | lásd 10-es dokumentum | – |
 
 ## Régi (érvénytelen) mérföldkövek, csak a történet kedvéért

@@ -44,10 +44,14 @@ function rarityRoll(r, table, T) {
 }
 
 function pickBase(r, cls, slotFilter) {
-  const ownClass = r.next() < C.classBias ? cls : r.pick(CLASSES);
+  let ownClass = r.next() < C.classBias ? cls : r.pick(CLASSES);
   const slots = Object.keys(C.slotWeights).filter(s => !slotFilter || slotFilter.includes(s));
-  // Csak olyan slotot választunk, amelyhez van illő alaptípus ennek az osztálynak.
-  const ok = slots.filter(s => BASES.some(b => b.slot === s && usable(b, ownClass)));
+  const okFor = c => slots.filter(s => BASES.some(b => b.slot === s && usable(b, c)));
+  // Csak olyan slotot választunk, amelyhez van illő alaptípus ennek az osztálynak. Ha nincs (pl. a Holdkórosnak
+  // nincs mellékkeze, és a slot szűrve van), a hős osztályára, végül az első illő osztályra esünk vissza.
+  let ok = okFor(ownClass);
+  if (!ok.length) { ownClass = cls; ok = okFor(cls); }
+  if (!ok.length) { ownClass = CLASSES.find(c => okFor(c).length) || cls; ok = okFor(ownClass); }
   const slot = r.weighted(ok, s => C.slotWeights[s]);
   const pool = BASES.filter(b => b.slot === slot && usable(b, ownClass));
   // Páncélnál a saját család az elsődleges (a könnyebbet viselheti, de arra nem kap bónuszt).
