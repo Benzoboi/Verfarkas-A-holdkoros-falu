@@ -27,3 +27,21 @@ Felhasználói döntések (2026-11-24): árulós mód, a gyilkos a Gonosz Télap
   a puska ajándékból jön. A `werewolf` helyett `santa` szerep (`isWolf` mindkettőre igaz).
 - Pálya: `public/falu/world.js` – `MAPS.haz` (`only: 'xmas'`), `HUNT_LAYOUTS.haz`.
 - Kliens: Télapó-alak (`ART.santaSheet`, a farkaslap kereteivel), ajándék-sprite, HUD (kibontott / cél).
+
+## 3D prototípus (2026-11-24)
+A felhasználó Metin2-szerű, felülről-hátulról nézett 3D-s változatot kért. Első lépésként egy prototípus
+készült, ami ugyanazt a szervert és szobát használja (a szerverhez nem kellett nyúlni):
+- Oldal: `public/falu/3d.html?k=KÓD` (a 2D-s játékban Csendes éj módban a „🧊 3D” gomb visz ide).
+- Kód: `public/falu/3d/main.js` (kapcsolat, előszoba, irányítás, kamera, HUD, effektek),
+  `public/falu/3d/world3d.js` (a ház a world.js rácsából, a figurák, a Télapó, az ajándékok), `3d/3d.css`.
+- Three.js r170 a `vendor/` mappában (nulla npm-függőség marad).
+- Irányítás: WASD a kamerához képest, jobb egérgomb nyomva: forgatás, görgő: közelítés, E / R / Q mint a 2D-ben,
+  kattintás: lövés / hógolyó az egér alatti pontra. A kamera és a játékos közötti falak lesüllyednek.
+- Ütközés: a kliens a 2D-s `F.move`-val számol, a szerver ugyanúgy ellenőriz.
+- Fejlesztéshez: `?debug=1` mellett `window.X3D` (állapot, kamera, jelenet; `X3D.look = [x, z]` máshova néz).
+
+Hátravan: igazi 3D modellek és animációk (most kockafigurák), ölés- és átváltozás-jelenet, telefonos irányítás,
+hangok, a láthatóság (most a szerver szűr, a kliens nem sötétít), finomabb fények.
+
+Megjegyzés: a `tests/falu-sim.js` túlélőverseny-része néha elbukik („a földön heverő holmit fel lehet venni”):
+a kieső játékos holmija véletlenül egy láda mellé eshet, és akkor az [E] a ládát nyitja. A teszt saját véletlene.

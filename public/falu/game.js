@@ -426,6 +426,8 @@
       case 'lobby':
         S.phase = m.phase; S.host = m.host; S.settings = m.settings;
         buildScene(m.settings.map || F.DEFAULT_MAP, m.settings.houses, (m.settings.variant || 'village') !== 'village');
+        $('to3d').hidden = m.settings.variant !== 'xmas';   // a Csendes éj 3D-ben is játszható (prototípus)
+        $('to3d').onclick = () => { location.href = '3d.html?k=' + S.code; };
         UI.onLobby(m);
         break;
       case 'role':

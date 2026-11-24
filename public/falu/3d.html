@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Csendes éj 3D (prototípus) – Vérfarkas: A holdkóros falu</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="3d/3d.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels"></div>
+
+<header id="top">
+  <span class="chip">Szoba <b id="roomCode">—</b></span>
+  <span class="chip" id="clock">Előszoba</span>
+  <span class="chip" id="gifts" hidden></span>
+  <span class="chip" id="roleChip" hidden></span>
+  <a class="chip link" id="to2d" href="jatek.html">2D nézet</a>
+</header>
+
+<section id="lobby" class="panel" hidden>
+  <h2>Csendes éj <small>3D prototípus</small></h2>
+  <p class="muted">Karácsony a nagy családi házban. Bontsátok ki az ajándékokat — de az egyik vendég a Gonosz Télapó.</p>
+  <ul id="players"></ul>
+  <div class="row" id="hostTools">
+    <button id="addBot">+ Bot</button>
+    <button id="delBot" class="ghost">− Bot</button>
+    <button id="start" class="primary">▶ Indítás</button>
+  </div>
+  <p class="muted small" id="lobbyNote"></p>
+</section>
+
+<section id="roleCard" class="panel center" hidden>
+  <div id="rcEmoji" class="big"></div>
+  <h2 id="rcName"></h2>
+  <p id="rcShort"></p>
+  <p class="muted small" id="rcHow"></p>
+  <button id="rcClose" class="primary">Értem</button>
+</section>
+
+<section id="over" class="panel center" hidden>
+  <h2 id="ovHead"></h2>
+  <p id="ovExplain"></p>
+  <ul id="ovList"></ul>
+  <button id="again" class="primary">Új kör</button>
+</section>
+
+<div id="hints">
+  <div class="hint" id="hintE" hidden><kbd>E</kbd><span></span></div>
+  <div class="hint" id="hintR" hidden><kbd>R</kbd><span></span></div>
+</div>
+<div id="hold" hidden><span id="holdLabel"></span><i><b id="holdFill"></b></i></div>
+<div id="inv"></div>
+<div id="toasts"></div>
+<div id="help">WASD: mozgás · jobb egérgomb nyomva: kamera forgatása · görgő: közelítés · E / R: akció · Q: fegyver · kattintás: lövés</div>
+<div id="status" hidden></div>
+
+<script src="world.js"></script>
+<script src="roles-falu.js"></script>
+<script src="art.js"></script>
+<script type="module" src="3d/main.js"></script>
+</body>
+</html>
