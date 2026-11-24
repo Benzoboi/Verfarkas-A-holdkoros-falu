@@ -66,7 +66,7 @@
       const L = c.listener, snd = (n, o) => SND.play(n, Object.assign({ dx: m.x - L.x, dy: m.y - L.y, muffled: m.area !== L.area }, o || {}));
       if (mine) {
         const e = c.ents && c.ents.get(m.victim);
-        if (window.FALU_KILLCUT) window.FALU_KILLCUT.play({ look: e && e.look, v: m.v, fur: m.fur });
+        if (window.FALU_KILLCUT) window.FALU_KILLCUT.play({ look: e && e.look, v: m.v, fur: m.fur, santa: m.santa });
         scene.cameras.main.shake(300, 0.01);
         return;
       }
@@ -438,6 +438,32 @@
             SND.play('thud', { dx: m.tx - c.listener.x, dy: m.ty - c.listener.y, vol: 0.6 });
           } });
         return ['whoosh'];
+      },
+      // Csendes éj: hógolyó — fehér gömb ív nélkül, becsapódáskor hópor.
+      snowball(m, mine, c) {
+        const ball = scene.add.circle(m.x, m.y, 2, 0xffffff).setDepth(DARK_DEPTH + 2);
+        const len = Math.hypot(m.tx - m.x, m.ty - m.y);
+        scene.tweens.add({ targets: ball, x: m.tx, y: m.ty, duration: Math.max(80, len * 2.6), ease: 'Linear',
+          onComplete: () => {
+            ball.destroy();
+            spray(10, m.tx, m.ty, { color: [0xffffff, 0xdfeaf6], speed: [6, 16], gravity: 10, life: 600 });
+            SND.play('thud', { dx: m.tx - c.listener.x, dy: m.ty - c.listener.y, vol: 0.5 });
+          } });
+        return ['whoosh'];
+      },
+      // Kibontott ajándék: színes papírfecnik és szikra.
+      gift(m) {
+        spray(14, m.x, m.y - 4, { color: [0xd0303a, 0x2f7a4a, 0xe8c860, 0xffffff], speed: [8, 20], gravity: 10, life: 800 });
+        spray(6, m.x, m.y - 6, { color: [0xfff2a0, 0xffffff], speed: [6, 14], life: 500, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        return ['chestOpen'];
+      },
+      // A Télapó csapdája: az ajándék az arcodba robban.
+      giftBoom(m) {
+        ring(m.x, m.y - 6, 0xffb040, 28, 500, DARK_DEPTH + 3);
+        spray(18, m.x, m.y - 6, { key: 'puff', color: [0x6a6a70, 0x3a3a40], speed: [8, 22], grow: 2, scale: 0.4, life: 900, alpha: 0.8 });
+        spray(14, m.x, m.y - 6, { color: [0xffd25a, 0xff8a2a, 0xd0303a], speed: [12, 30], life: 600, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        scene.cameras.main.shake(200, 0.006);
+        return ['crash', 'crack'];
       },
       // Késszúrás a farkasba: fehér villanás, vér, a farkas felüvölt.
       stab(m) {

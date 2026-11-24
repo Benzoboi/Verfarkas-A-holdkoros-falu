@@ -108,6 +108,25 @@
            'Célozz az egérrel, és kattints (vagy [E]); telefonon koppints oda, ahova lősz. Egylövetű: minden lövés után 2,5 mp az újratöltés. ' +
            'Ha a farkast találod, a falu nyer. De ha ártatlant lősz le, a lelkifurdalás téged is elvisz — és a puska a földre esik. Éjjel [F]: lámpás.'
     },
+    // Csendes éj (karácsonyi minijáték)
+    santa: {
+      name: 'Gonosz Télapó', emoji: '🎅', team: 'wolf', teamText: 'Egyedül vagy mindenki ellen', color: '#e0524b', hunt: true,
+      short: 'Vendégnek álcázva jársz köztük. Éjfélig mindenkivel végezned kell.',
+      how: 'Vendégként nem tudsz ölni: tartsd nyomva az [R]-t 2 mp-ig, és felveszed a Télapó-ruhát (ezt a közelben látják!). ' +
+           'Télapóként gyorsabb vagy, és [E]-vel (vagy kattintással) virgáccsal támadsz, 4 mp-enként. [R]-rel bármikor leveted a ruhát, hogy elvegyülj. ' +
+           'Ha vendégként „kibontasz” egy ajándékot, valójában csapdát rejtesz bele, és máshol teszed le: aki kibontja, beleszalad. ' +
+           'Vigyázz: valamelyik ajándékban Diótörő puskája lapul, a hógolyó megdermeszt, a jégcsap két szúrással végez veled. ' +
+           'Ha a vendégek elég ajándékot kibontanak, vagy éjfélt üt az óra, vesztettél.'
+    },
+    guest: {
+      name: 'Vendég', emoji: '🎁', team: 'village', teamText: 'A vendégek oldalán állsz', color: '#7fbf8e', hunt: true,
+      short: 'Bontsátok ki az ajándékokat — és vigyázz, a Télapó köztetek van!',
+      how: 'A házban ajándékok vannak: állj melléjük, és tartsd nyomva az [E]-t. Lehet bennük szén, szaloncukor (gyorsabb leszel), ' +
+           'hógolyó ([Q]: elő, kattintás: dobás, a Télapót megdermeszti), jégcsap ([E] a Télapó mellett, két szúrás végez vele), ' +
+           'őrangyal (40% eséllyel visszaveri a támadást) — és valamelyikben Diótörő puskája. Ha a Télapót lövöd le, nyertetek; ' +
+           'ha ártatlant, te is meghalsz. Az egyik vendég a Gonosz Télapó: emberként jár köztetek, és ha egyedül maradsz, felveszi a ruháját. ' +
+           'Figyeld a számlálót: ha valaki „kibont” egy csomagot, de a szám nem nő, az gyanús! Ha elég ajándék nyílik ki, vagy éjfélt üt az óra, nyertetek.'
+    },
     // Bújócska (minijáték)
     seeker: {
       name: 'Kereső', emoji: '🔦', team: 'seek', teamText: 'A keresők csapatában vagy', color: '#e3bd6e', hunt: true,

@@ -160,7 +160,7 @@
     }
     if (e.code === 'KeyJ' && !e.repeat) UI.toggleJournal();
     // V: vásár a vadászaton; nyitva az 1–3 vesz
-    if (e.code === 'KeyV' && !e.repeat && S.gear && S.phase === 'play') { toggleGearShop(); return; }
+    if (e.code === 'KeyV' && !e.repeat && S.gear && S.phase === 'play' && !(S.coins && S.coins.gifts)) { toggleGearShop(); return; }
     if (!$('gearShop').hidden && /^Digit[1-3]$/.test(e.code)) { const b = $('gearShop').querySelectorAll('.gs-item')[Number(e.code.slice(5)) - 1]; if (b) b.click(); return; }
     if (!$('gearShop').hidden && e.code === 'Escape') { toggleGearShop(false); return; }
     // B: emote-választó; nyitva a számok emote-ot választanak
@@ -440,7 +440,7 @@
         {
           // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
           const v = S.settings && S.settings.variant;
-          const sub = v === 'sumo' ? '👊 Sumo — ' + F.MAP.name : v === 'spleef' ? '🌊 Spleef — ' + F.MAP.name : v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name
+          const sub = v === 'sumo' ? '👊 Sumo — ' + F.MAP.name : v === 'spleef' ? '🌊 Spleef — ' + F.MAP.name : v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'xmas' ? '🎄 Csendes éj — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name
             : v === 'survive' ? '⚔️ Túlélőverseny — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
           let shown = false;
           const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
@@ -861,11 +861,14 @@
     for (const k of Object.keys(hp)) this.textures.addCanvas('hp-' + k, hp[k]).add(0, 0, 0, 0, ART.CH_W, ART.CH_H);
     this.propSprites = new Map();
     addSheet('wolf', ART.wolfSheet());
+    addSheet('santa', ART.santaSheet());
     this.textures.addCanvas('puff', ART.puffTexture(8));
     // Akasztófa a főtéren (a talppontja a csempe alja)
     if (F.GALLOWS_TILE) this.add.image(F.GALLOWS_TILE[0] * T + 8, (F.GALLOWS_TILE[1] + 1) * T, F.MAP.theme.ship ? 'gallowsShip' : 'gallows').setOrigin(0.5, 1).setDepth((F.GALLOWS_TILE[1] + 1) * T - 2);
-    if (F.MAP.key === 'karacsony') {
-      this.add.image(F.XMAS_TILE[0] * T + 8, (F.XMAS_TILE[1] + 1) * T, 'xmastree').setOrigin(0.5, 1).setDepth((F.XMAS_TILE[1] + 1) * T - 2);
+    if (F.MAP.key === 'karacsony' || F.MAP.key === 'haz') {
+      // A családi ház nappalijában óriási, kétszeres méretű fa áll.
+      this.add.image(F.XMAS_TILE[0] * T + 8, (F.XMAS_TILE[1] + 1) * T, 'xmastree').setOrigin(0.5, 1).setDepth((F.XMAS_TILE[1] + 1) * T - 2)
+        .setScale(F.MAP.key === 'haz' ? 2 : 1);
     }
     // Templomtorony és díszek a házakon (kémény, virágláda / koszorú / pókháló — térképenként)
     const theme = F.MAP.theme || {};
@@ -1085,6 +1088,7 @@
 
   /** A vérfarkas lapja a bundájával (a boltban vehető); az alap szürke a 'wolf'. */
   function wolfTexture(fur) {
+    if (S.settings && S.settings.variant === 'xmas') return 'santa';   // Csendes éj: a Gonosz Télapó
     if (!fur) return 'wolf';
     const key = 'wolf' + fur;
     if (!scene.textures.exists(key)) addSheet(key, ART.wolfSheet(fur));
@@ -1127,10 +1131,16 @@
   function drawCoins() {
     if (!scene) return;
     scene.coinSprites = scene.coinSprites || new Map();
-    const want = new Map(((S.coins && S.coins.list) || []).map(([id, x, y]) => [id, [x, y]]));
+    const want = new Map(((S.coins && S.coins.list) || []).map(([id, x, y, look]) => [id, [x, y, look]]));
     for (const [id, spr] of scene.coinSprites) if (!want.has(id)) { spr.destroy(); scene.coinSprites.delete(id); }
-    for (const [id, [x, y]] of want) {
+    for (const [id, [x, y, look]] of want) {
       if (scene.coinSprites.has(id)) continue;
+      if (S.coins.gifts) {   // Csendes éj: csomag a padlón, ami néha megbillen
+        const spr = scene.add.image(x, y + 2, 'gift' + (look | 0)).setOrigin(0.5, 1).setDepth(y);
+        scene.tweens.add({ targets: spr, angle: { from: -4, to: 4 }, duration: 260, yoyo: true, repeat: -1, repeatDelay: 2600 + (id % 7) * 300, delay: (id % 5) * 500 });
+        scene.coinSprites.set(id, spr);
+        continue;
+      }
       const spr = scene.add.image(x, y, 'coin').setDepth(y - 1);
       scene.tweens.add({ targets: spr, y: y - 2, scaleX: 0.55, duration: 600 + (id % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       scene.coinSprites.set(id, spr);
@@ -1284,15 +1294,20 @@
         if (left < 120) left = 0;
         clearTimeout(renderHuntHud.btimer);
         if (left > 0) renderHuntHud.btimer = setTimeout(renderHuntHud, left + 40);
-        gun = '<button class="inv-slot hh-slot' + (S.gear.bow ? ' on' : '') + (left > 0 ? ' empty' : '') + '" id="bowSlot" title="Íj — Q: elővenni / eltenni">' +
-          '<span class="ic">🏹</span><span class="key">Q</span><span class="cnt">' + G.arrow + '</span></button>' + gun +
-          '<div class="hh-gun">' + (S.gear.bow ? '<b>Íj a kezedben</b> — ' + (touch ? 'húzd a célra, engedd el' : 'célozz, kattints') : '<b>Íj</b> — [Q]: elővenni') + '</div>';
+        const snow = S.coins && S.coins.gifts, wn = snow ? 'Hógolyó' : 'Íj';
+        gun = '<button class="inv-slot hh-slot' + (S.gear.bow ? ' on' : '') + (left > 0 ? ' empty' : '') + '" id="bowSlot" title="' + wn + ' — Q: elővenni / eltenni">' +
+          '<span class="ic">' + (snow ? '❄️' : '🏹') + '</span><span class="key">Q</span><span class="cnt">' + G.arrow + '</span></button>' + gun +
+          '<div class="hh-gun">' + (S.gear.bow ? '<b>' + wn + ' a kezedben</b> — ' + (touch ? 'húzd a célra, engedd el' : 'célozz, kattints') : '<b>' + wn + '</b> — [Q]: elővenni') + '</div>';
       }
-      if (G.knife > 0) gun += '<span class="inv-slot hh-slot on" title="Kis kés — E, ha a farkas melletted van"><span class="ic">🔪</span><span class="key">E</span></span>';
-      if (G.talisman > 0) gun += '<span class="inv-slot hh-slot on lucky" title="Szerencsetalizmán — 40% eséllyel visszaveri a farkast"><span class="ic">🍀</span></span>';
-      gun += '<button class="inv-slot hh-slot shop" id="gearShopBtn" title="Vásár a kör érméiből (V)"><span class="ic">🛒</span><span class="key">V</span></button>';
+      const xm = S.coins && S.coins.gifts;
+      if (G.knife > 0) gun += xm ? '<span class="inv-slot hh-slot on" title="Jégcsap — E, ha a Gonosz Télapó melletted van"><span class="ic">🧊</span><span class="key">E</span></span>'
+        : '<span class="inv-slot hh-slot on" title="Kis kés — E, ha a farkas melletted van"><span class="ic">🔪</span><span class="key">E</span></span>';
+      if (G.talisman > 0) gun += xm ? '<span class="inv-slot hh-slot on lucky" title="Őrangyal — 40% eséllyel visszaveri a Télapót"><span class="ic">👼</span></span>'
+        : '<span class="inv-slot hh-slot on lucky" title="Szerencsetalizmán — 40% eséllyel visszaveri a farkast"><span class="ic">🍀</span></span>';
+      if (!xm) gun += '<button class="inv-slot hh-slot shop" id="gearShopBtn" title="Vásár a kör érméiből (V)"><span class="ic">🛒</span><span class="key">V</span></button>';
     }
-    box.innerHTML = '🪙 ' + S.coins.mine + ' <span class="hh-total">· összesen ' + S.coins.total + '</span>';
+    box.innerHTML = S.coins.gifts ? '🎁 ' + S.coins.opened + ' / ' + S.coins.goal + ' <span class="hh-total">ajándék kibontva</span>'
+      : '🪙 ' + S.coins.mine + ' <span class="hh-total">· összesen ' + S.coins.total + '</span>';
     const bar = $('huntInv');
     bar.hidden = !gun;
     bar.innerHTML = gun.replace(/class="hh-gun"/g, 'class="hh-cap"');
@@ -1526,6 +1541,7 @@
     if (F.MAP.theme.ground === 'deck') return 'step_wood';
     const g = F.MAP.theme.ground;
     if (g === 'castle') return c === ':' ? 'step_grass' : 'step_stone';   // szőnyegen tompa, kövön kopog
+    if (g === 'house') return c === ':' ? 'step_grass' : 'step_wood';
     if (g === 'snow') return 'step_snow';
     if (c === ':') return 'step_dirt';
     return 'step_grass';

@@ -9,7 +9,8 @@
     "test:falu": "node tests/falu-sim.js",
     "test:accounts": "node tests/accounts-sim.js",
     "test:rpg": "node tests/rpg-sim.js",
-    "test": "node tests/falu-sim.js && node tests/accounts-sim.js && node tests/rpg-sim.js"
+    "test:xmas": "node tests/xmas-sim.js",
+    "test": "node tests/falu-sim.js && node tests/accounts-sim.js && node tests/rpg-sim.js && node tests/xmas-sim.js"
   },
   "engines": {
     "node": ">=22.13"

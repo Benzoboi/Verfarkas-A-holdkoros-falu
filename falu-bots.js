@@ -149,11 +149,11 @@ function flee(lobby, a, B, from, ctx) {
   if (best) setGoal(B, best[0], best[1]);
 }
 
-/** A legközelebbi érme, amiért még nem indult másik bot (ne csapatostul rohanjanak ugyanoda). */
+/** A legközelebbi érme (karácsonykor ajándék), amiért még nem indult másik bot (ne csapatostul rohanjanak ugyanoda). */
 function nearestCoin(a, h, all) {
   const taken = new Set(all.filter(b => b !== a && b.bot && b.bot.coin).map(b => b.bot.coin));
   let best = null, bd = 1e9;
-  for (const c of h.coins) {
+  for (const c of h.gifts || h.coins) {
     const d = Math.hypot(c.x - a.x, c.y - a.y) * (taken.has(c.id) ? 3 : 1);
     if (d < bd) { bd = d; best = c; }
   }
@@ -195,8 +195,18 @@ function thinkVillager(lobby, a, B, t, ctx, all) {
     return;
   }
   const c = nearestCoin(a, h, all);
+  if (c && openGift(lobby, a, c, ctx)) return;
   if (c) setGoal(B, c.x, c.y);
   else if (!B.goal) wander(lobby, a, B, ctx);
+}
+
+/** Karácsonykor az ajándékot ki kell bontani (E nyomva tartva); az érmét elég felszedni. Igaz, ha nekiállt. */
+function openGift(lobby, a, c, ctx) {
+  if (!ctx.GAME(lobby).hunt.gifts || a.hold || Math.hypot(c.x - a.x, c.y - a.y) > 14) return false;
+  if (a.moving) ctx.onMove(lobby, a, fakeWs, { x: a.x, y: a.y, d: a.dir, m: 0 });
+  a.bot.goal = null; a.bot.path = null;
+  ctx.onAct(lobby, a, fakeWs, { k: 'E', on: true });
+  return true;
 }
 
 function thinkWolf(lobby, a, B, t, ctx, all) {
@@ -248,6 +258,7 @@ function thinkWolf(lobby, a, B, t, ctx, all) {
     if (near && Math.random() < 0.5) { setGoal(B, near.x + rnd(-30, 30), near.y + rnd(-30, 30)); return; }
   }
   const c = nearestCoin(a, h, all);
+  if (c && openGift(lobby, a, c, ctx)) return;
   if (c && Math.random() < 0.8) setGoal(B, c.x, c.y);
   else if (!B.goal) wander(lobby, a, B, ctx);
 }

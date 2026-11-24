@@ -19,7 +19,8 @@
     if (!cv || running) return;
     if (opts.at != null) { cancelAnimationFrame(running); running = null; }
     const fur = opts.fur | 0;
-    const wolfSheet = wolfSheets[fur] || (wolfSheets[fur] = ART.wolfSheet(fur));
+    const key = opts.santa ? 'santa' : fur;   // a Csendes éjben a Gonosz Télapó támad
+    const wolfSheet = wolfSheets[key] || (wolfSheets[key] = opts.santa ? ART.santaSheet() : ART.wolfSheet(fur));
     const human = ART.characterSheet(opts.look || { skin: 0, hair: 0, style: 0, tunic: 0, hat: 0, extra: 0 });
     cv.width = W; cv.height = H;
     cv.hidden = false;

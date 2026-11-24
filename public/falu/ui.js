@@ -170,6 +170,7 @@
       const hunt = (st.variant || 'village') !== 'village';
       $('lobbyPanel').classList.toggle('hunt', hunt);
       $('lobbyPanel').classList.toggle('hide', st.variant === 'hide');
+      $('lobbyPanel').classList.toggle('xmas', st.variant === 'xmas');
       $('lobbyPanel').classList.toggle('bomb', st.variant === 'bomb');
       $('lobbyPanel').classList.toggle('survive', st.variant === 'survive');
       $('lobbyPanel').classList.toggle('sumo', st.variant === 'sumo');
@@ -678,6 +679,7 @@
       if (c.phase === 'day') return '☀️ ' + S.day + '. nap · ' + mmss + (c.next === 'vote' ? ' múlva szavazás' : ' múlva esteledik') + ev;
       if (c.phase === 'vote') return '🔔 Szavazás a főtéren · ' + mmss + ev;
       if (c.phase === 'trial') return '⚖️ Védőbeszéd · ' + mmss;
+      if (c.phase === 'hunt' && S.settings && S.settings.variant === 'xmas') return '🎄 Csendes éj · ' + mmss + ' múlva éjfél';
       if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
       if (c.phase === 'sumo') return '👊 Sumo · ' + mmss + ' van hátra';
       if (c.phase === 'spleef') return '🌊 Spleef · ' + mmss + ' van hátra';

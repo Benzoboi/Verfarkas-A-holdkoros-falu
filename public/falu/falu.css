@@ -777,6 +777,7 @@ body.hunt-mode .help { display: none !important; }   /* vadászatkor nincs alsó
 
 /* ===================================================== Bújócska */
 #lobbyPanel:not(.hide) .hide-text, #lobbyPanel.hide .hunt-text { display: none; }
+#lobbyPanel:not(.xmas) .xmas-text, #lobbyPanel.xmas .hunt-text, #lobbyPanel.xmas .opts-hunt { display: none; }
 #lobbyPanel:not(.bomb) .bomb-text, #lobbyPanel.bomb .hunt-text, #lobbyPanel.bomb .opts-hunt { display: none; }
 #blindBox {
   position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; text-align: center;   /* a nagy feliratok (9999) fölött */
