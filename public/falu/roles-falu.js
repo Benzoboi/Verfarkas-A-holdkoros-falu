@@ -159,6 +159,13 @@
            'Akinek a lába alól eltűnik a deszka, a vízbe esik, és kiesik — figyeld a repedéseket, és lépj odébb! Egy idő után a tutaj magától is korhadni kezd. ' +
            'Az nyer, aki utolsóként a tutajon marad.'
     },
+    islander: {
+      name: 'Szigetharcos', emoji: '🏮', team: 'islands', teamText: 'Csapatharc a lámpásokért', color: '#f3b84a', hunt: true,
+      short: 'Védd a csapatod lámpását, oltsd el az ellenfélét!',
+      how: 'Három híd vezet a szigetetekről. Ládákból fegyvert, páncélt, ételt szerezz ([E] nyomva). Amíg ég a lámpásotok, a kiesett társ 5 mp múlva újraéled — ' +
+           'ha eloltják, nincs több újraélés. Az ellenfél lámpásánál tartsd nyomva az [E]-t 5 mp-ig: kialszik. [B]: barikád a nézés irányába (a hidakat le lehet zárni), ' +
+           'az ellenfél barikádját [E] nyomva idővel lebontja. Aki leesik a szigetről, kiesik. A csapattársadat nem sebzed. Az nyer a csapat, amelyik utolsóként marad.'
+    },
     doppelganger: {
       name: 'Alakváltó', emoji: '🎭', team: 'village', color: '#b07cf0', advanced: true,
       short: 'Az első napon lemásolsz valakit.',

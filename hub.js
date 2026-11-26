@@ -113,6 +113,11 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
       u.playing = lobby.code;
       toUser(uid, { t: 'go', code: lobby.code, pid: p.id, token: p.token });
     }
+    // Lámpásszigetek: a felállás a létszámhoz igazodik (a szobában később átállítható)
+    if (lobby.settings.variant === 'islands') {
+      const n = lobby.players.length;
+      lobby.settings.islands = n <= 2 ? '1v1' : n <= 4 ? '2v2' : '3v3';
+    }
     // Vadászat kevesen: botok töltik fel (a szobagazda az előszobában ki is veheti őket).
     if (arena && addBot && uids.length < MATCH_MIN) while (lobby.players.length < BOT_FILL) if (typeof addBot(lobby) === 'string') break;
     return lobby;
@@ -125,6 +130,7 @@ function create({ ACC, FALU, newLobby, addPlayer, lobbies, addBot, variants, max
       const total = waiting.reduce((n, q) => n + q.party.members.length, 0);
       for (const q of waiting) for (const uid of q.party.members) toUser(uid, { t: 'queue', mode, waiting: total, need: MATCH_TARGET });
       if (!waiting.length) continue;
+      if (mode === 'islands' && total < 2) continue;   // csapatharc: legalább két játékos kell (botok nincsenek)
       const oldest = Math.min(...waiting.map(q => q.since));
       const botsOk = mode !== 'village' && now() - oldest >= BOT_WAIT_MS;
       if (total < MATCH_TARGET && !(total >= MATCH_MIN && now() - oldest >= MATCH_WAIT_MS) && !botsOk) continue;

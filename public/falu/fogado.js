@@ -1184,7 +1184,7 @@
     ['games', 'Játékok', 'dice'], ['wins', 'Győzelmek', 'trophy'], ['rate', 'Győzelmi arány', 'scales'],
     ['wolfWins', 'Farkasként nyert', 'wolf'], ['kills', 'Áldozatok farkasként', 'skull'], ['wolfShots', 'Lelőtt vérfarkasok', 'gun'],
     ['survived', 'Túlélt körök', 'shield'], ['coins', 'Felszedett érmék', 'coin'], ['bestStreak', 'Leghosszabb győzelmi sorozat', 'fire'],
-    ['huntGames', 'Vadászat körök', 'target'], ['hideGames', 'Bújócska körök', 'zip'], ['bombGames', 'Bombás fogócska körök', 'boom'], ['surviveGames', 'Túlélőverseny körök', 'swords'], ['sumoGames', 'Sumo körök', 'fist'], ['spleefGames', 'Spleef körök', 'wave'], ['villageGames', 'Falu körök', 'house']
+    ['huntGames', 'Vadászat körök', 'target'], ['hideGames', 'Bújócska körök', 'zip'], ['bombGames', 'Bombás fogócska körök', 'boom'], ['surviveGames', 'Túlélőverseny körök', 'swords'], ['islandsGames', 'Lámpásszigetek körök', 'lantern'], ['sumoGames', 'Sumo körök', 'fist'], ['spleefGames', 'Spleef körök', 'wave'], ['villageGames', 'Falu körök', 'house']
   ];
   const statOf = (p, k) => k === 'rate' ? (p.games ? Math.round((p.stats.wins | 0) / p.games * 100) + '%' : '—') : (p.stats[k] | 0);
 
@@ -1336,7 +1336,7 @@
     op.innerHTML = '';
     for (const p of partiesOpen) {
       if (party && p.id === party.id) continue;
-      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : p.mode === 'hide' ? '🙈 Bújócska' : p.mode === 'bomb' ? '💥 Bombás fogócska' : p.mode === 'survive' ? '⚔️ Túlélőverseny' : p.mode === 'sumo' ? '👊 Sumo' : p.mode === 'spleef' ? '🌊 Spleef' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
+      const row = el('div', 'oparty', '<span class="nm">👥 <b>' + esc(p.leader) + '</b> csapata · ' + p.n + ' fő · ' + (p.mode === 'hunt' ? '🎯 Vadászat' : p.mode === 'hide' ? '🙈 Bújócska' : p.mode === 'bomb' ? '💥 Bombás fogócska' : p.mode === 'survive' ? '⚔️ Túlélőverseny' : p.mode === 'sumo' ? '👊 Sumo' : p.mode === 'spleef' ? '🌊 Spleef' : p.mode === 'islands' ? '🏮 Lámpásszigetek' : '🏘️ Falu') + (p.queued ? ' · <i>keres</i>' : '') + '</span>');
       const b = el('button', 'mini primary', 'Csatlakozom');
       b.onclick = () => send({ t: 'party', op: 'join', party: p.id });
       row.appendChild(b); op.appendChild(row);
@@ -1387,6 +1387,8 @@
     $('playNote').textContent = !lead ? 'A csapat vezetője indítja a játékot.'
       : playMode === 'sumo'
         ? 'Sumo: lökd ki a többieket a szűkülő körből — minden lökéstől fáradtabb leszel, és messzebbre repülsz. Zárt játék: csak ti ' + n + '-an (3 fő alatt botok töltik fel). Nyílt játék: a párosító idegenekkel tölti fel.'
+      : playMode === 'islands'
+        ? 'Lámpásszigetek: csapatharc lebegő szigeteken — védd a lámpásodat, oltsd el az ellenfélét! Legalább 2 játékos kell; a felállást (1v1 … 3v3v3) a szobában választhatjátok. Botok nincsenek.'
       : playMode === 'spleef'
         ? 'Spleef: törd ki a deszkát a többiek alól a tutajon; aki a vízbe esik, kiesik. Zárt játék: csak ti ' + n + '-an (3 fő alatt botok töltik fel). Nyílt játék: a párosító idegenekkel tölti fel.'
       : playMode === 'survive'

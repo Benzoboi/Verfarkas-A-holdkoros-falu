@@ -293,6 +293,42 @@ class FakeWS extends EventEmitter {
     ok(srv.lobbies.get([...codes][0]).players.length === 6 && srv.lobbies.get([...codes][0]).settings.variant === 'village', 'a párosított szoba falu módú, hat fővel');
   }
 
+  // Admin: játékosok kezelése
+  {
+    const ACC = srv.ACC, adminId = r1.body.user.id;
+    const t = await call('/api/register', { name: 'Zsola', pass: 'jelszo1' });
+    const tid = t.body.user.id;
+    ok((await call('/api/admin/users', {})).code === 401, 'admin: belépés nélkül nem megy');
+    ok((await call('/api/admin/users', {}, cookie)).code === 403 && (await call('/api/admin/gold', { id: tid, delta: 500 }, cookie)).code === 403 && ACC.byId(tid).gold === 150, 'admin: rang nélkül sem lista, sem arany');
+    ACC.setAdmin(adminId, true);
+    ok(ACC.byId(adminId).admin === true, 'admin: a rang a fiókon látszik');
+    const list = await call('/api/admin/users', { q: 'zso' }, cookie);
+    ok(list.code === 200 && list.body.users.length === 1 && list.body.users[0].name === 'Zsola' && list.body.total > 1 && !('pass' in list.body.users[0]), 'admin: keresés név szerint, jelszó nélkül');
+    ok((await call('/api/admin/users', { q: '%' }, cookie)).body.users.length === 0, 'admin: a % a keresésben sima karakter');
+    const g = await call('/api/admin/gold', { id: tid, delta: 10000 }, cookie);
+    ok(g.code === 200 && g.body.user.gold === 10150 && ACC.ledgerOf(tid)[0].reason === 'admin: Bence', 'admin: arany adása, a naplóban az admin nevével');
+    ok((await call('/api/admin/gold', { id: tid, delta: -20000 }, cookie)).code === 400 && ACC.byId(tid).gold === 10150, 'admin: mínuszba nem vihető');
+    ok((await call('/api/admin/gold', { id: tid, delta: 1.5 }, cookie)).code === 400 && (await call('/api/admin/gold', { id: 999999, delta: 5 }, cookie)).code === 404, 'admin: hibás összeg vagy nem létező játékos elutasítva');
+    ok((await call('/api/admin/ledger', { id: tid }, cookie)).body.ledger.length === 2, 'admin: aranynapló');
+    ok((await call('/api/admin/ban', { id: adminId, on: true }, cookie)).code === 400 && (await call('/api/admin/role', { id: adminId, on: false }, cookie)).code === 400, 'admin: saját magát nem tilthatja ki és nem fokozhatja le');
+    const ws = new FakeWS();
+    ws.close = c => { ws.closed = c; };
+    srv.HUB.connect(ws, null, t.body.user);
+    const ban = await call('/api/admin/ban', { id: tid, on: true }, cookie);
+    ok(ban.code === 200 && ban.body.user.banned && (await call('/api/buy', { item: 'hat:3' }, t.cookie)).code === 401 && ws.closed === 4001, 'admin: a kitiltott munkamenete megszűnik, a fogadóból kiesik');
+    ok((await call('/api/login', { name: 'Zsola', pass: 'jelszo1' })).code === 401, 'admin: a kitiltott nem tud belépni');
+    await call('/api/admin/ban', { id: tid, on: false }, cookie);
+    ok((await call('/api/login', { name: 'Zsola', pass: 'jelszo1' })).code === 200, 'admin: feloldás után újra beléphet');
+    await sleep(4100);   // a kéréskorlát (12 kérés / 4 mp) az adminra is érvényes
+    ok((await call('/api/admin/pass', { id: tid, pass: 'x' }, cookie)).code === 400 && (await call('/api/admin/pass', { id: tid, pass: 'ujjelszo9' }, cookie)).code === 200, 'admin: új jelszó (legalább 6 karakter)');
+    ok((await call('/api/login', { name: 'Zsola', pass: 'jelszo1' })).code === 401 && (await call('/api/login', { name: 'Zsola', pass: 'ujjelszo9' })).code === 200, 'admin: a régi jelszó már nem jó, az új igen');
+    await call('/api/admin/role', { id: tid, on: true }, cookie);
+    ok(ACC.byId(tid).admin && (await call('/api/admin/delete', { id: tid }, cookie)).code === 400, 'admin: rang adása; admint nem lehet törölni');
+    await call('/api/admin/role', { id: tid, on: false }, cookie);
+    ok((await call('/api/admin/delete', { id: tid }, cookie)).code === 200 && !ACC.byId(tid), 'admin: fiók törlése');
+    ACC.setAdmin(adminId, false);
+  }
+
   // Kilépés
   await call('/api/logout', {}, cookie);
   ok((await call('/api/buy', { item: 'hat:4' }, cookie)).code === 401, 'kilépés után a régi süti már nem érvényes');

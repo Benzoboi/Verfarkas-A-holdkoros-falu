@@ -75,6 +75,7 @@
       <button data-variant="survive" class="lp-preset"><b>⚔️ Túlélőverseny</b><small>Harc: gyűjts fegyvert és páncélt a ládákból, és maradj utolsóként talpon!</small></button>
       <button data-variant="sumo" class="lp-preset"><b>👊 Sumo</b><small>Lökd ki a többieket a szűkülő körből!</small></button>
       <button data-variant="spleef" class="lp-preset"><b>🌊 Spleef</b><small>Törd ki a deszkát a többiek alól a tutajon!</small></button>
+      <button data-variant="islands" class="lp-preset"><b>🏮 Lámpásszigetek</b><small>Csapatharc lebegő szigeteken: védd a lámpásodat, oltsd el az ellenfélét! (1v1 – 3v3v3)</small></button>
       <button data-variant="hide" class="lp-preset"><b>🙈 Bújócska</b><small>Minijáték: másold le a melletted álló tárgyat, és ne találjanak meg!</small></button>
     </div>
     <div class="hunt-only">
@@ -95,6 +96,15 @@
         Minden kapott lökéstől fáradtabb leszel (a százalék a fejed fölött), és annál messzebbre repülsz. Fél perc múlva szűkülni kezd a kör. Az utolsó bent maradt nyer. (Legalább 2 játékos.)</p>
       <p class="muted small spleef-text">Deszkatutaj a tó közepén. Kattints egy közeli deszkára: megreped, és letörik. Jobb gomb vagy [Q]: követ dobsz egy távolabbi deszkára.
         Akinek a lába alól eltűnik a deszka, a vízbe esik, és kiesik. Később a tutaj magától is korhadni kezd. Az utolsó, aki a tutajon marad, nyer. (Legalább 2 játékos.)</p>
+      <p class="muted small islands-text">Csapatharc lebegő szigeteken: minden csapatnak van egy lámpása. Amíg ég, a kiesett csapattárs 5 mp múlva újraéled; ha az ellenfél eloltja
+        (az [E]-t tartja nyomva a lámpásnál), nincs több újraélés. Három híd vezet minden szigetről — a [B] barikádot épít (a nézés irányába), amit az ellenfél idővel lebont
+        ([E] nyomva; a csatabárd gyorsabb). Ládákból fegyver, páncél, étel; aki leesik a szigetről, kiesik. A csapattársat nem sebzed. Az nyer, aki utolsóként marad.</p>
+      <div class="opts opts-islands"><b>Felállás</b>
+        <div class="isl-chips" id="lpIslands">
+          <button data-isl="1v1" class="mini">1v1</button><button data-isl="2v2" class="mini">2v2</button><button data-isl="3v3" class="mini">3v3</button>
+          <button data-isl="2v2v2" class="mini">2v2v2</button><button data-isl="3v3v3" class="mini">3v3v3</button>
+        </div>
+        <small class="muted" id="islNote"></small></div>
       <p class="muted small hunt-text">Mindenki látja mindenki nevét. A vérfarkas emberként jár köztetek — ölni csak átváltozva tud.
         A vadásznál egylövetű puska van (egérrel céloz, kattintásra lő): ha a farkast lövi le, nyer a falu — de ha ártatlant lő, ő is meghal, és a puskát bárki felveheti.
         A falusiak közben aranyat 🪙 gyűjtenek. A kör közepén besötétedik: kell a lámpás, és jöhet telihold, köd vagy vihar. Ha lejár az idő, a falu nyer. (Legalább 3 játékos.)</p>
@@ -279,6 +289,7 @@
       <button id="tAtk" class="tb big sv-atk" aria-label="Támadás" hidden>⚔️</button>
       <button id="tBlk" class="tb sv-blk" aria-label="Pajzs" hidden>🛡️</button>
       <button id="tInv" class="tb sv-inv" aria-label="Táska" hidden>🎒</button>
+      <button id="tBar" class="tb" aria-label="Barikád" hidden>🪵</button>
     </div>
     <div class="tside">
       <button id="tPing" class="tb" aria-label="Jelzés">📍</button>

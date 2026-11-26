@@ -27,7 +27,7 @@
   const T_LEATHER = { G: 'B', g: 'b', w: 'n' }, T_MOON = { G: 'P', g: 'p', w: 'c' }, T_GOLD = { G: 'Y', g: 'y', w: 'w' };
 
   // kind: melee (közelharc), bow (felajzós íj), xbow (számszeríj: egy kattintás, hosszú töltés), ammo, food, armor, shield.
-  // r: ritkaság · w: súly a sorsolásnál (a ritkaságon belül) · tier: páncélnál a kinézet (1 bőr, 2 vas, 3 holdacél, 4 arany).
+  // r: ritkaság · w: súly a sorsolásnál (a ritkaságon belül) · tier: páncélnál a kinézet (1 bőr, 2 vas, 3 holdacél, 4 arany, 5 barbár, 6 árnyék, 7 sárkány, 8 jég, 9 erdő).
   // Közelharc: reach képpont, arc fél nyílásszög (rad), cd ms, kb hátralökés, hits egyszerre eltalálható, back hátba szúrás szorzója,
   //   poison (méreg: ennyi életerőt visz el négy mp alatt), stun (ms kábulat), shieldMul (ennyiszer jobban koptatja a pajzsot).
   // Íj: dmgMin–dmgMax a felajzás szerint, draw ms a teljes felajzásig, range és speed szorzó.
@@ -72,6 +72,8 @@
                 desc: '12 másodpercig 40%-kal nagyobbat ütsz és lősz.' },
     goldApple:{ name: 'Aranyalma', kind: 'food', r: 'l', icon: 'apple', tint: { r: 'y', R: 'Y', w: 'w' }, heal: 8, use: 600, stack: 2, buff: { regen: 8000 },
                 desc: 'Legendás gyümölcs: +4 szív azonnal, utána még 8 másodpercig gyógyulsz.' },
+    barricade:{ name: 'Barikád', kind: 'block', icon: 'barricade', stack: 16,
+                desc: 'Válaszd ki, és bal vagy jobb kattintással leteszed a nézés irányába (a hidakat így zárod le). Az ellenfél [E] nyomva idővel lebontja. Lámpásszigeteken a ládákban is van.' },
     headL:    { name: 'Bőrsapka', kind: 'armor', r: 'c', slot: 'head', tier: 1, def: 1, icon: 'helmet', tint: T_LEATHER },
     headI:    { name: 'Vassisak', kind: 'armor', r: 'r', slot: 'head', tier: 2, def: 2, icon: 'helmet' },
     headE:    { name: 'Holdacél sisak', kind: 'armor', r: 'e', slot: 'head', tier: 3, def: 3, icon: 'helmet', tint: T_MOON },
@@ -88,6 +90,46 @@
     feetI:    { name: 'Vascsizma', kind: 'armor', r: 'r', slot: 'feet', tier: 2, def: 2, icon: 'boot', tint: { b: 'g', B: 'G' } },
     feetE:    { name: 'Holdacél csizma', kind: 'armor', r: 'e', slot: 'feet', tier: 3, def: 3, icon: 'boot', tint: { b: 'p', B: 'P' } },
     feetG:    { name: 'Aranycsizma', kind: 'armor', r: 'l', slot: 'feet', tier: 4, def: 4, icon: 'boot', tint: { b: 'y', B: 'Y' } },
+    headB: { name: 'Szarvas sisak', kind: 'armor', r: 'r', slot: 'head', tier: 5, def: 2, icon: 'helmHorn', w: 0.55,
+                desc: 'Északi harcosok vasalt, szarvas sisakja. +2 védelem (fej).' },
+    bodyB: { name: 'Szőrmemellény', kind: 'armor', r: 'r', slot: 'body', tier: 5, def: 5, icon: 'vestFur', w: 0.55,
+                desc: 'Vastag medvebőr, prém gallérral. +5 védelem (test).' },
+    legsB: { name: 'Szőrmenadrág', kind: 'armor', r: 'r', slot: 'legs', tier: 5, def: 3, icon: 'legsFur', w: 0.55,
+                desc: 'Meleg, durva szőrmenadrág. +3 védelem (láb).' },
+    feetB: { name: 'Szőrmecsizma', kind: 'armor', r: 'r', slot: 'feet', tier: 5, def: 2, icon: 'bootFur', w: 0.55,
+                desc: 'Prémmel szegett bőrcsizma. +2 védelem (lábfej).' },
+    headS: { name: 'Árnyékkámzsa', kind: 'armor', r: 'e', slot: 'head', tier: 6, def: 3, icon: 'hoodS', w: 0.55,
+                desc: 'Sötét kámzsa: alatta csak két derengő szem látszik. +3 védelem (fej).' },
+    bodyS: { name: 'Árnyékköpeny', kind: 'armor', r: 'e', slot: 'body', tier: 6, def: 6, icon: 'cloakS', w: 0.55,
+                desc: 'Éjszínű köpeny lila bélessel. +6 védelem (test).' },
+    legsS: { name: 'Árnyéknadrág', kind: 'armor', r: 'e', slot: 'legs', tier: 6, def: 5, icon: 'legsS', w: 0.55,
+                desc: 'Hangtalan, sötét szövet. +5 védelem (láb).' },
+    feetS: { name: 'Árnyékcsizma', kind: 'armor', r: 'e', slot: 'feet', tier: 6, def: 3, icon: 'bootS', w: 0.55,
+                desc: 'Puha talpú csizma, nem koppan. +3 védelem (lábfej).' },
+    headD: { name: 'Sárkánysisak', kind: 'armor', r: 'l', slot: 'head', tier: 7, def: 4, icon: 'helmDragon', w: 0.7,
+                desc: 'Legendás sisak: szarvas, vörös pikkelyes, fogas. +4 védelem (fej).' },
+    bodyD: { name: 'Sárkánypikkelyvért', kind: 'armor', r: 'l', slot: 'body', tier: 7, def: 8, icon: 'bodyDragon', w: 0.7,
+                desc: 'Egy valódi sárkány pikkelyeiből. +8 védelem (test).' },
+    legsD: { name: 'Sárkány lábvért', kind: 'armor', r: 'l', slot: 'legs', tier: 7, def: 6, icon: 'legsDragon', w: 0.7,
+                desc: 'Izzó pikkelyes lábvért. +6 védelem (láb).' },
+    feetD: { name: 'Sárkánycsizma', kind: 'armor', r: 'l', slot: 'feet', tier: 7, def: 4, icon: 'bootDragon', w: 0.7,
+                desc: 'Tüskés orrú, vörös csizma. +4 védelem (lábfej).' },
+    headF: { name: 'Jégkorona', kind: 'armor', r: 'e', slot: 'head', tier: 8, def: 3, icon: 'crownIce', w: 0.55,
+                desc: 'Fagyott kristályokból nőtt korona. +3 védelem (fej).' },
+    bodyF: { name: 'Fagyvért', kind: 'armor', r: 'e', slot: 'body', tier: 8, def: 6, icon: 'plateIce', w: 0.55,
+                desc: 'Soha el nem olvadó jégpáncél. +6 védelem (test).' },
+    legsF: { name: 'Fagy lábvért', kind: 'armor', r: 'e', slot: 'legs', tier: 8, def: 5, icon: 'legsIce', w: 0.55,
+                desc: 'Zúzmarás, kék lábvért. +5 védelem (láb).' },
+    feetF: { name: 'Fagycsizma', kind: 'armor', r: 'e', slot: 'feet', tier: 8, def: 3, icon: 'bootIce', w: 0.55,
+                desc: 'Jégtüskés csizma. +3 védelem (lábfej).' },
+    headN: { name: 'Levélkoszorú', kind: 'armor', r: 'r', slot: 'head', tier: 9, def: 2, icon: 'wreath', w: 0.55,
+                desc: 'Friss lombból font koszorú, bogyókkal. +2 védelem (fej).' },
+    bodyN: { name: 'Levélmellény', kind: 'armor', r: 'r', slot: 'body', tier: 9, def: 5, icon: 'tunicLeaf', w: 0.55,
+                desc: 'Összefont levelek és indák. +5 védelem (test).' },
+    legsN: { name: 'Indanadrág', kind: 'armor', r: 'r', slot: 'legs', tier: 9, def: 3, icon: 'legsLeaf', w: 0.55,
+                desc: 'Rugalmas zöld indákból. +3 védelem (láb).' },
+    feetN: { name: 'Mohacsizma', kind: 'armor', r: 'r', slot: 'feet', tier: 9, def: 2, icon: 'bootLeaf', w: 0.55,
+                desc: 'Puha, mohával borított csizma. +2 védelem (lábfej).' },
     shieldW:  { name: 'Fapajzs', kind: 'shield', r: 'c', slot: 'off', tier: 1, dur: 18, arc: 1.2, icon: 'shield', tint: { u: 'b', c: 'n', y: 'G' },
                 desc: 'Tartsd fel (jobb egérgomb / Q): elölről semmi sem sebez, de lassabban mész, és nem támadhatsz. Minden kivédett ütéstől kopik.' },
     shieldI:  { name: 'Vaspajzs', kind: 'shield', r: 'r', slot: 'off', tier: 2, dur: 40, arc: 1.25, icon: 'shield', tint: { u: 'g', c: 'w', y: 'G' },
@@ -129,7 +171,7 @@
   /** Védelempontok a felvett páncélból, és hogy ez hány százalékkal csökkenti a sebzést. */
   const defOf = eq => SLOTS.reduce((s, sl) => s + (eq && eq[sl] && ITEMS[eq[sl].k] ? ITEMS[eq[sl].k].def : 0), 0);
   const reduction = def => Math.min(DEF_MAX, def * DEF_PER_POINT);
-  /** A páncél négy számjegyben (fej, test, láb, lábfej szintje: 0 semmi, 1 bőr, 2 vas, 3 holdacél, 4 arany) — ebből rajzol a böngésző. */
+  /** A páncél négy számjegyben (fej, test, láb, lábfej szintje: 0 semmi, 1–9 a szett) — ebből rajzol a böngésző. */
   const armCode = eq => SLOTS.map(sl => (eq && eq[sl] && ITEMS[eq[sl].k] ? ITEMS[eq[sl].k].tier : 0)).join('');
 
   /** Jobb-e az új holmi, mint ami rajtad van (páncél, pajzs). */

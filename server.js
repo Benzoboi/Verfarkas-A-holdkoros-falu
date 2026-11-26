@@ -347,11 +347,70 @@ async function handleAccountApi(pathname, body, req, res) {
   return null;
 }
 
+/* ---------------------------------------------------------------- admin */
+
+// Játékosok kezelése (public/admin). Csak admin rangú fiók hívhatja; a rang az adatbázisban van (users.admin).
+async function handleAdminApi(pathname, body, req, res) {
+  const me = userOf(req);
+  if (!me) return sendJson(res, 401, { error: 'Jelentkezz be!' });
+  if (!me.admin) return sendJson(res, 403, { error: 'Ehhez admin rang kell.' });
+  if (limited('a' + me.id)) return sendJson(res, 429, { error: 'Lassabban! Túl sok kérés.' });
+  const op = pathname.slice('/api/admin/'.length);
+  if (op === 'users') return sendJson(res, 200, ACC.adminList(body.q));
+
+  const id = Number(body.id);
+  const target = Number.isSafeInteger(id) ? ACC.byId(id) : null;
+  if (!target) return sendJson(res, 404, { error: 'Nincs ilyen játékos.' });
+  const done = () => sendJson(res, 200, { user: ACC.adminUser(id) });
+  const log = what => console.log('[admin] ' + new Date().toISOString() + ' ' + me.name + ': ' + what + ' → ' + target.name + ' (#' + id + ')');
+
+  if (op === 'ledger') return sendJson(res, 200, { ledger: ACC.ledgerOf(id) });
+  if (op === 'gold') {
+    const delta = Number(body.delta);
+    if (!Number.isSafeInteger(delta) || !delta || Math.abs(delta) > 1e9) return sendJson(res, 400, { error: 'Egész számot adj meg (legfeljebb egymilliárd).' });
+    if (!ACC.addGold(id, delta, 'admin: ' + me.name)) return sendJson(res, 400, { error: 'Nincs ennyi aranya (nem mehet mínuszba).' });
+    log('arany ' + (delta > 0 ? '+' : '') + delta);
+    return done();
+  }
+  if (op === 'pass') {
+    const r = await ACC.adminSetPassword(id, body.pass);
+    if (r.error) return sendJson(res, 400, { error: r.error });
+    log('új jelszó');
+    return done();
+  }
+  // A többi a saját fiókodon nem megy (ne zárhasd ki magad), admint pedig előbb le kell fokozni.
+  if (id === me.id) return sendJson(res, 400, { error: 'Ezt a saját fiókodon nem teheted meg.' });
+  if (op === 'role') {
+    ACC.setAdmin(id, !!body.on);
+    log(body.on ? 'admin rang' : 'admin rang elvéve');
+    return done();
+  }
+  if (target.admin) return sendJson(res, 400, { error: 'Admint nem lehet kitiltani vagy törölni. Előbb vedd el a rangját!' });
+  if (op === 'ban') {
+    ACC.setBanned(id, !!body.on);
+    if (body.on) kickFromHub(id);
+    log(body.on ? 'kitiltás' : 'kitiltás feloldva');
+    return done();
+  }
+  if (op === 'delete') {
+    ACC.adminDelete(id);
+    log('fiók törölve');
+    return sendJson(res, 200, { ok: true });
+  }
+  return sendJson(res, 404, { error: 'Ismeretlen végpont.' });
+}
+/** A kitiltott nyitott fogadós kapcsolatait bontjuk (a munkamenetei már törlődtek, vissza nem tud jönni). */
+function kickFromHub(uid) {
+  const u = HUB._state.users.get(uid);
+  if (u) for (const ws of [...u.socks]) ws.close(4001);
+}
+
 const ACCOUNT_API = ['/api/register', '/api/login', '/api/logout', '/api/buy', '/api/look', '/api/egg', '/api/petname', '/api/password', '/api/delete'];
 function handleApi(pathname, body, res, req) {
   if (!body) return sendJson(res, 400, { error: 'Hibás kérés.' });
-  if (ACCOUNT_API.includes(pathname)) {
-    return handleAccountApi(pathname, body, req, res).catch(e => {
+  if (ACCOUNT_API.includes(pathname) || pathname.startsWith('/api/admin/')) {
+    const handle = ACCOUNT_API.includes(pathname) ? handleAccountApi : handleAdminApi;
+    return handle(pathname, body, req, res).catch(e => {
       console.error('[fiók] ' + pathname + ': ' + (e && e.stack || e));
       if (!res.headersSent) sendJson(res, 500, { error: 'Szerverhiba, próbáld újra!' });
     });

@@ -174,6 +174,9 @@
       $('lobbyPanel').classList.toggle('survive', st.variant === 'survive');
       $('lobbyPanel').classList.toggle('sumo', st.variant === 'sumo');
       $('lobbyPanel').classList.toggle('spleef', st.variant === 'spleef');
+      $('lobbyPanel').classList.toggle('islands', st.variant === 'islands');
+      for (const b of document.querySelectorAll('#lpIslands [data-isl]')) { b.classList.toggle('on', (st.islands || '2v2') === b.dataset.isl); b.disabled = !host; }
+      { const n = $('islNote'); if (n) n.textContent = (m.n | 0) + ' játékos a szobában' + (m.err ? ' — ' + m.err : ''); }
       document.body.classList.toggle('hunt-mode', hunt);   // vadászatkor nincs végrendelet, más a billentyű-súgó
       // Csak a szerver által engedett játékmódok látszanak (most csak a Vadászat — akkor a választó el is tűnik).
       const variants = m.variants || ['village', 'hunt'];
@@ -586,6 +589,7 @@
     };
     for (const b of document.querySelectorAll('#lpPresets [data-preset]')) b.onclick = () => ctx.send({ t: 'opts', preset: b.dataset.preset });
     for (const b of document.querySelectorAll('#lpVariants [data-variant]')) b.onclick = () => ctx.send({ t: 'opts', variant: b.dataset.variant });
+    for (const b of document.querySelectorAll('#lpIslands [data-isl]')) b.onclick = () => ctx.send({ t: 'opts', islands: b.dataset.isl });
     $('optHunt').addEventListener('change', () => ctx.send({ t: 'opts', huntSec: $('optHunt').value }));
 
     /** Első játéknál pár sor arról, hogyan kell játszani (a beállítások szerint). */
@@ -681,7 +685,7 @@
       if (c.phase === 'hunt') return '🎯 Vadászat · ' + mmss + ' múlva virrad';
       if (c.phase === 'sumo') return '👊 Sumo · ' + mmss + ' van hátra';
       if (c.phase === 'spleef') return '🌊 Spleef · ' + mmss + ' van hátra';
-      if (c.phase === 'survive') return '⚔️ Túlélőverseny · ' + mmss + ' van hátra';
+      if (c.phase === 'survive') return S.settings && S.settings.variant === 'islands' ? '🏮 Lámpásszigetek · ' + mmss + ' van hátra' : '⚔️ Túlélőverseny · ' + mmss + ' van hátra';
       if (c.phase === 'bomb') return '💥 Bombás fogócska' + (S.bomb ? ' · ' + S.bomb.alive + '/' + S.bomb.total + ' játékos maradt' : '');
       if (c.phase === 'hide' || c.phase === 'seek') {
         let h = S.hide ? ' · ' + S.hide.left + '/' + S.hide.total + ' bújó' : '';

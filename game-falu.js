@@ -78,7 +78,7 @@ const live = new Set();
 /* A vérfarkas falu mód egyelőre ki van kapcsolva: csak a Vadászat választható.
    A kód megmaradt; FALU_VILLAGE=1 node server.js visszahozza. */
 let VILLAGE = process.env.FALU_VILLAGE === '1';
-const variants = () => (VILLAGE ? ['village', 'hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef'] : ['hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef']);
+const variants = () => (VILLAGE ? ['village', 'hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef', 'islands'] : ['hunt', 'hide', 'bomb', 'survive', 'sumo', 'spleef', 'islands']);
 /** Ha a falu mód ki van kapcsolva, az előszobában lévő falu-módú szoba vadászatra áll át (a futó játék végigmehet; a minijátékok maradnak). */
 function enforceVariant(lobby) {
   if (VILLAGE || lobby.phase !== 'lobby' || !lobby.settings || variants().includes(lobby.settings.variant)) return false;
@@ -117,7 +117,8 @@ function defaultSettings() {
     map: FALU.DEFAULT_MAP,
     // events: véletlen események (telihold, vihar, vásárnap, köd)
     variant: VILLAGE ? 'village' : 'hunt',  // 'village' (vérfarkas falu) | 'hunt' (Vadászat: 1 farkas, 1 puskás vadász, aranygyűjtés)
-    huntSec: 240
+    huntSec: 240,
+    islands: '2v2'      // Lámpásszigetek felállása: 1v1 | 2v2 | 3v3 | 2v2v2 | 3v3v3
   };
 }
 
@@ -181,8 +182,18 @@ function restore(lobby, delta) {
   if (g.game && g.game.sumo) { const su = g.game.sumo; su.start += delta; su.goAt += delta; g.game.goAt = su.goAt; }
   const sv = g.game && g.game.sv;
   if (sv) {
-    sv.start += delta; sv.graceUntil += delta; sv.goAt = (sv.goAt || 0) + delta; sv.zone.t0 += delta; sv.zone.t1 += delta; sv.zoneAt = 0; sv.arrows = [];
+    sv.start += delta; sv.graceUntil += delta; sv.goAt = (sv.goAt || 0) + delta; if (sv.zone) { sv.zone.t0 += delta; sv.zone.t1 += delta; } sv.zoneAt = 0; sv.arrows = [];
     for (const a of Object.values(g.avatars)) if (a.sv) Object.assign(a.sv, { atkReady: 0, drawAt: 0, use: null, block: false, regenAt: shift(a.sv.regenAt), lastByAt: shift(a.sv.lastByAt) });
+    if (sv.isl) {
+      // lámpásszigetek: a pálya újra a barikádokkal, az időzítők eltolva
+      Object.defineProperty(g, 'world', { value: FALU.get(lobby.settings.map, lobby.settings.houses, true, true), writable: true, configurable: true, enumerable: false });
+      for (const k of Object.keys(sv.isl.bars || {})) { const [x, y] = k.split(',').map(Number); g.world.setTile(x, y, 'C'); }
+      for (const tm of sv.isl.teams || []) tm.alertAt = 0;
+      for (const a of Object.values(g.avatars)) {
+        if (a.respawnAt) a.respawnAt = shift(a.respawnAt);
+        if (a.sv) Object.assign(a.sv, { barAt: shift(a.sv.barAt), barReady: 0, invulnUntil: shift(a.sv.invulnUntil) });
+      }
+    }
   }
 }
 
@@ -204,7 +215,7 @@ const isNight = lobby => {
   const c = lobby.g.clock;
   if (!c) return false;
   if (c.phase === 'night') return true;
-  if (c.phase === 'survive') return now() - c.start >= (c.end - c.start) * SV_NIGHT_AT;
+  if (c.phase === 'survive') return !isIslands(lobby) && now() - c.start >= (c.end - c.start) * SV_NIGHT_AT;
   return (c.phase === 'hunt' || c.phase === 'seek') && now() - c.start >= (c.end - c.start) * HUNT_NIGHT_AT;
 };
 const isDaytime = lobby => ['day', 'vote', 'trial', 'judge'].includes(phaseOf(lobby));
@@ -332,6 +343,12 @@ function syncHouses(lobby) {
   relocate(lobby, a => a.area > 0 || WD(lobby).blocked(a.x, a.y));
 }
 
+function islErr(lobby, n) {
+  const sp = islSpec(lobby.settings.islands || '2v2');
+  return n < sp.teams ? 'Ehhez a felálláshoz (' + (lobby.settings.islands || '2v2') + ') legalább ' + sp.teams + ' játékos kell.'
+       : n > sp.teams * sp.size ? 'Ebbe a felállásba (' + (lobby.settings.islands || '2v2') + ') legfeljebb ' + sp.teams * sp.size + ' játékos fér.' : null;
+}
+
 function lobbyState(lobby) {
   syncHouses(lobby);
   const n = lobby.players.length;
@@ -342,6 +359,7 @@ function lobbyState(lobby) {
     variants: variants(),
     err: isSumo(lobby) ? (n < 2 ? 'A sumóhoz legalább 2 játékos kell.' : null)
        : isSpleef(lobby) ? (n < 2 ? 'A spleefhez legalább 2 játékos kell.' : null)
+       : isIslands(lobby) ? islErr(lobby, n)
        : isSurvive(lobby) ? (n < 2 ? 'A túlélőversenyhez legalább 2 játékos kell.' : null)
        : isBomb(lobby) ? (n < 2 ? 'A bombás fogócskához legalább 2 játékos kell.' : null)
        : isHide(lobby) ? (n < 2 ? 'A bújócskához legalább 2 játékos kell.' : null)
@@ -613,6 +631,13 @@ function handle(lobby, p, a, ws, msg) {
       if (isSpleef(lobby)) return spMessage(lobby, a, msg);
       return msg.t === 'atk' ? svMessage(lobby, a, msg) : undefined;
     case 'blk': case 'sel': case 'drop': case 'swap': return svMessage(lobby, a, msg);
+    case 'bar': return svMessage(lobby, a, msg);
+    case 'spr': {
+      const g = GAME(lobby);
+      if (a.sv && g && g.sv) return svMessage(lobby, a, msg);
+      if (g && g.bomb && a.alive) { applySprint(a, a.run = a.run || freshRun(), !!msg.on); }
+      return;
+    }
     case 'key':
       if (lobby.phase === 'play' && (isSumo(lobby) || isSpleef(lobby)) && GAME(lobby)) { if (msg.k === 'F') toggleLamp(lobby, a); return; }
       if (lobby.phase === 'play' && isSurvive(lobby) && GAME(lobby)) {
@@ -756,6 +781,8 @@ function onOpts(lobby, msg) {
   const prevVariant = s.variant;
   if (variants().includes(msg.variant)) s.variant = msg.variant;
   if (msg.huntSec != null) s.huntSec = num(msg.huntSec, 60, 900, s.huntSec || 240);
+  if (ISL_LAYOUTS.includes(msg.islands)) s.islands = msg.islands;
+  if (!ISL_LAYOUTS.includes(s.islands)) s.islands = '2v2';
   if (PRESETS[msg.preset]) {
     Object.assign(s, PRESETS[msg.preset]);
     s.custom = false;
@@ -769,8 +796,9 @@ function onOpts(lobby, msg) {
   if (FALU.MAPS[msg.map] && FALU.mapOk(msg.map, s.variant)) s.map = msg.map;
   else if (s.variant !== prevVariant && FALU.modeMap(s.variant) && msg.map == null) s.map = FALU.modeMap(s.variant);
   if (!FALU.mapOk(s.map, s.variant)) s.map = FALU.modeMap(s.variant) || FALU.DEFAULT_MAP;
+  if (s.variant === 'islands') s.map = islSpec(s.islands).teams === 3 ? 'szigetek3' : 'szigetek2';   // a felállás dönti el, melyik pálya
   // Botok csak az arénamódokban játszanak: falu módra váltva hazamennek.
-  if (s.variant === 'village' && lobby.players.some(p => p.bot)) { lobby.players = lobby.players.filter(p => !p.bot); sendRoster(lobby); }
+  if ((s.variant === 'village' || s.variant === 'islands') && lobby.players.some(p => p.bot)) { lobby.players = lobby.players.filter(p => !p.bot); sendRoster(lobby); }
   if (WD(lobby) !== before) {
     // Az új térképen a régi helyek falba eshetnek: mindenki az új főtérre kerül.
     relocate(lobby);
@@ -785,6 +813,7 @@ function onOpts(lobby, msg) {
 function addBot(lobby) {
   if (lobby.phase !== 'lobby') return 'Most nem lehet botot hozzáadni.';
   if (!isArena(lobby)) return 'Botok csak a vadászatban és a minijátékokban játszanak.';
+  if (isIslands(lobby)) return 'A Lámpásszigeteken még nincsenek botok.';
   if (lobby.players.length >= FR.MAX_PLAYERS) return 'Megtelt a szoba.';
   const p = { id: rid(8), token: rid(16), uid: null, bot: true, name: BOTS.botName(lobby), connected: true, ready: true, lastSeen: now() };
   lobby.players.push(p);
@@ -1018,7 +1047,7 @@ function advance(lobby) {
   const phase = phaseOf(lobby);
   if (phase === 'hide' || phase === 'seek') return advanceHide(lobby, phase);
   if (phase === 'bomb') return endBomb(lobby, 'Lejárt az idő — aki megmaradt, mind nyert.');
-  if (phase === 'survive') return endSurvive(lobby);
+  if (phase === 'survive') return isIslands(lobby) ? endIslands(lobby) : endSurvive(lobby);
   if (phase === 'sumo') return endSumo(lobby);
   if (phase === 'spleef') return endSpleef(lobby);
   if (phase === 'hunt') {
@@ -1887,13 +1916,16 @@ const TAUNT_RANGE = 18 * T;      // a kiáltás ennyire hallatszik
 // A kereső pisztolya: ha bújót talál, megvan; ha igazi tárgyat, a golyó lepattan, és büntetésből tovább tölt.
 const PISTOL_RANGE = 7 * T, PISTOL_RELOAD_MS = 1200, PISTOL_MISS_MS = 3500, PROP_R = 7;
 const DISGUISE_SLOW = 0.75;
-const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök' };
+const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök',
+  stump: 'tuskó', stone: 'kő', bucket: 'vödör', chair: 'szék', flowerpot: 'virágcserép', mushroom: 'gomba', tombstone: 'sírkő', anvil: 'üllő',
+  signpost: 'útjelző tábla', cauldron: 'üst', chest: 'kincsesláda', beehive: 'méhkas', scarecrow: 'madárijesztő', wheelbarrow: 'talicska' };
 
 /** Milyen tárgyak illenek a pályához (a hajón, a kastélyban nincs szénakazal és bokor). */
 function propKinds(lobby) {
   const M = WD(lobby).MAP || {};
-  if (M.theme && (M.theme.indoor || M.theme.ship)) return ['barrel', 'crate', 'sack'];
-  return M.key === 'halloween' ? ['barrel', 'crate', 'sack', 'hay', 'bush', 'pumpkin'] : ['barrel', 'crate', 'sack', 'hay', 'bush'];
+  if (M.theme && (M.theme.indoor || M.theme.ship)) return ['barrel', 'crate', 'sack', 'bucket', 'chair', 'chest', 'flowerpot', 'anvil', 'cauldron'];
+  const outdoor = ['barrel', 'crate', 'sack', 'hay', 'bush', 'stump', 'stone', 'bucket', 'chair', 'flowerpot', 'mushroom', 'anvil', 'signpost', 'chest', 'beehive', 'scarecrow', 'wheelbarrow'];
+  return M.key === 'halloween' ? outdoor.concat(['pumpkin', 'tombstone', 'cauldron']) : outdoor;
 }
 
 /** A számolás alatt a kereső csukott szemmel áll: nem lát, nem mozdul. */
@@ -2214,7 +2246,7 @@ function startBomb(lobby, ws) {
     a.will = '';
     resetAvatar(a);
     delete a.need;
-    a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true;
+    a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true; a.run = freshRun();
   });
   const starts = shuffle(WD(lobby).STARTS.slice());
   if (starts.length) {
@@ -2415,7 +2447,7 @@ function tickBomb(lobby, t) {
 // A kard széles ívben suhint és hátralök, a kés gyors (hátba szúrva duplán sebez), az íjat fel kell ajzani.
 // Az elején rövid béke van; később szűkülni kezd a kör, és aki kívül reked, sebződik. Az utolsó talpon maradt nyer.
 // A chatbe semmi sem kerül arról, ki kit győzött le — csak a „még talpon” számláló változik.
-const isSurvive = lobby => lobby.settings.variant === 'survive';
+const isSurvive = lobby => lobby.settings.variant === 'survive' || lobby.settings.variant === 'islands';   // (a lámpásszigetek a túlélőverseny motorját használják)
 const IT = ITEMS.ITEMS;
 // (a pálya maga is megadhat hosszabb békét / kört: svGrace, svRound — a nagy pályán több idő kell)
 const SV_GRACE_MS = Number(process.env.FALU_SV_GRACE_SEC) * 1000 || 0;      // béke a rajt után: senki sem sebezhet (alapból 20 mp)
@@ -2437,6 +2469,38 @@ const SV_REGEN_AFTER = 8000, SV_REGEN_EVERY = 3000, SV_REGEN_CAP = 10;   // lass
 const SV_ARROW_R = 6;                           // ilyen közel kell elrepülnie a nyílnak valaki mellett
 const SV_LAG_MS = 100;                          // könnyű késéskiegyenlítés: a célpont ennyivel korábbi helye is számít
 const SV_SLOW = { block: 0.55, draw: 0.6, use: 0.6 };
+// Futás (Shift): gyorsabb, de fogy a kitartás; ha kifogy, egy ideig liheg (lassabb). A kliens ugyanezekkel az értékekkel jelzi előre (arena.js).
+const freshRun = () => ({ stam: 100, sprint: false, stamAt: 0, stamRegenAt: 0, tiredUntil: 0 });
+/** Shift lenyomva / felengedve (túlélőverseny és bombás fogócska). Igaz, ha megváltozott az állapot. */
+function applySprint(a, s, on) {
+  const t = now();
+  svStamTick(a, t, s);
+  if (on && (t < s.tiredUntil || s.stam < SV_SPRINT.min)) { if (!s.sprint) return false; s.sprint = false; }
+  else if (on === s.sprint) return false;
+  else s.sprint = on;
+  s.stamRegenAt = Math.max(s.stamRegenAt, t + (on ? 0 : SV_SPRINT.delay));
+  return true;
+}
+/** Bombás fogócska: a futás szorzója (a kitartás ugyanúgy fogy, mint a túlélőversenyben). */
+function runSpeed(a) {
+  const s = a.run;
+  if (!s) return 1;
+  const t = now();
+  svStamTick(a, t, s);
+  return t < s.tiredUntil ? SV_SPRINT.tiredMul : s.sprint && a.moving ? SV_SPRINT.mul : 1;
+}
+const SV_SPRINT = { mul: 1.45, drain: 20, regen: 14, tiredRegen: 6, tiredMul: 0.7, tiredMs: 2500, delay: 700, min: 12 };
+function svStamTick(a, t, st) {
+  const s = st || a.sv, dt = Math.max(0, t - (s.stamAt || t)) / 1000;
+  s.stamAt = t;
+  if (s.sprint && a.moving && t >= s.tiredUntil) {
+    s.stam -= SV_SPRINT.drain * Math.min(dt, 0.25);
+    s.stamRegenAt = t + SV_SPRINT.delay;
+    if (s.stam <= 0) { s.stam = 0; s.sprint = false; s.tiredUntil = t + SV_SPRINT.tiredMs; s.notify = true; }
+  } else if (t >= s.stamRegenAt) {
+    s.stam = Math.min(100, s.stam + (t < s.tiredUntil ? SV_SPRINT.tiredRegen : SV_SPRINT.regen) * dt);
+  }
+}
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 const angDiff = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
 const DIR_ANGS = [Math.PI / 2, Math.PI, 0, -Math.PI / 2];
@@ -2445,11 +2509,13 @@ const facing = a => (a.aim != null && Number.isFinite(a.aim) ? a.aim : DIR_ANGS[
 const svFresh = () => ({
   hp: ITEMS.HP_MAX, hot: Array(ITEMS.HOT_N).fill(null), sel: 0, eq: { head: null, body: null, legs: null, feet: null, off: null },
   atkReady: 0, drawAt: 0, block: false, use: null, hurtAt: 0, regenAt: 0, lastBy: null, lastByAt: 0,
+  stam: 100, sprint: false, stamAt: 0, stamRegenAt: 0, tiredUntil: 0,   // futás: kitartás (0–100), Shift lenyomva, mikortól tölt, meddig liheg
   buff: {}, poison: null   // ital hatása (spd, str, regen: meddig), méreg ({ until, by, next })
 });
-const svAlive = lobby => lobby.players.filter(p => roleOf(lobby, p.id) === 'fighter' && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
+const svAlive = lobby => lobby.players.filter(p => (roleOf(lobby, p.id) === 'fighter' || roleOf(lobby, p.id) === 'islander') && lobby.g.avatars[p.id] && lobby.g.avatars[p.id].alive);
 
 function startSurvive(lobby, ws) {
+  if (isIslands(lobby)) return startIslands(lobby, ws);
   const n = lobby.players.length;
   if (n < 2) { send(ws, { t: 'toast', text: 'A túlélőversenyhez legalább 2 játékos kell.' }); return; }
   const t = now(), MAP = WD(lobby).MAP;
@@ -2562,8 +2628,8 @@ function sendSv(lobby, ws) {
   const sv = GAME(lobby) && GAME(lobby).sv;
   if (!sv) return;
   const z = sv.zone;
-  const msg = { t: 'sv', alive: svAlive(lobby).length, total: sv.total, grace: sv.graceUntil, go: sv.goAt,
-    zone: [Math.round(z.cx), Math.round(z.cy), Math.round(z.r0), z.r1, z.t0, z.t1], feast: sv.feast, now: now() };
+  const msg = { t: 'sv', alive: svAlive(lobby).length, total: sv.total, grace: sv.graceUntil, go: sv.goAt, end: sv.start + sv.round,
+    zone: z ? [Math.round(z.cx), Math.round(z.cy), Math.round(z.r0), z.r1, z.t0, z.t1] : null, feast: sv.feast, isl: islPublic(lobby), now: now() };
   if (ws) send(ws, msg); else broadcast(lobby, msg);
 }
 /** Csak neki: életerő, táska, amit visel, védelem. */
@@ -2572,7 +2638,8 @@ function sendMe(lobby, pid) {
   if (!s) return;
   sendTo(lobby, pid, { t: 'svme', hp: s.hp, max: ITEMS.HP_MAX, hot: s.hot, sel: s.sel, eq: s.eq, def: ITEMS.defOf(s.eq),
     ready: s.atkReady, draw: s.drawAt, block: s.block, use: s.use ? { k: s.use.k, until: s.use.until, ms: s.use.ms } : null,
-    buff: s.buff || {}, poison: s.poison ? s.poison.until : 0, now: now() });
+    buff: s.buff || {}, poison: s.poison ? s.poison.until : 0, stam: Math.round(s.stam * 10) / 10, spr: s.sprint, tired: s.tiredUntil,
+    bar: islBarCount(s), team: a.islTeam, resp: a.respawnAt || 0, now: now() });
 }
 function sendLoot(lobby, ws) {
   const sv = GAME(lobby).sv;
@@ -2587,6 +2654,11 @@ function sendChests(lobby, ws) {
 
 /* ---------------------------------------- tárgyak: felvétel, eldobás */
 
+/** A most letett holmit ne vegye vissza magától (különben az [E]-s csere azonnal visszafordulna). */
+function noRepick(lobby, a) {
+  const loot = GAME(lobby).sv.loot;
+  Object.assign(loot[loot.length - 1], { by: a.pid, byUntil: now() + 4000 });
+}
 const canFit = (s, item) => s.hot.includes(null) || (!!IT[item.k].stack && s.hot.some(h => h && h.k === item.k && h.n < IT[item.k].stack));
 
 /**
@@ -2600,7 +2672,7 @@ function takeItem(lobby, a, item, manual) {
     const cur = s.eq[it.slot];
     if (cur && !manual && !ITEMS.better(item, cur)) return item;
     s.eq[it.slot] = Object.assign({}, item);
-    if (cur) dropItem(lobby, a.x, a.y, a.area, cur, 10);
+    if (cur) { dropItem(lobby, a.x, a.y, a.area, cur, 10); noRepick(lobby, a); }
     return null;
   }
   let left = item.n || 1;
@@ -2633,8 +2705,9 @@ function dropItem(lobby, x, y, area, item, spread) {
   for (let i = 0; i < 12 && spread; i++) {
     const ang = Math.random() * Math.PI * 2, d = spread * (0.35 + Math.random() * 0.65);
     const nx = x + Math.cos(ang) * d, ny = y + Math.sin(ang) * d;
-    if (!W.blocked(nx, ny) && !throughWall(W, x, y, nx, ny)) { px = nx; py = ny; break; }
+    if (!W.blocked(nx, ny) && !throughWall(W, x, y, nx, ny) && W.tileAt(Math.floor(nx / T), Math.floor(ny / T)) !== 'z') { px = nx; py = ny; break; }
   }
+  if (W.tileAt(Math.floor(px / T), Math.floor(py / T)) === 'z') return;   // a mélybe esett tárgy elveszett
   sv.loot.push({ id: 'l' + (++sv.seq), x: Math.round(px), y: Math.round(py), area, k: item.k, n: item.n || 1, d: item.d });
   sv.lootDirty = true;
 }
@@ -2648,6 +2721,7 @@ function svActions(lobby, a) {
     const d = Math.hypot(c.x - a.x, c.y - a.y);
     if (d < cd) { cd = d; chest = c; }
   }
+  if (!chest && sv.isl) { const ia = islActions(lobby, a); if (ia) return ia; }
   if (chest) return { E: { id: 'svOpen', label: (chest.kind === 'gold' ? 'Kinyitni az aranyládát' : 'Kinyitni a ládát') + ' (vagy kattints rá)', ms: SV_CHEST_MS, target: chest.id, keep: true }, R: null };
   let lt = null, ld = SV_REACH;
   for (const l of sv.loot) {
@@ -2657,7 +2731,10 @@ function svActions(lobby, a) {
   }
   if (!lt) return { E: null, R: null };
   const it = IT[lt.k];
-  if (!it.slot && !canFit(s, lt)) return { E: { label: 'Tele a táskád — [G]: dobj el valamit' }, R: null };
+  if (!it.slot && !canFit(s, lt)) {
+    const held = s.hot[s.sel];
+    return { E: { id: 'svPick', label: 'Kicserélni a kezedben lévőt (' + (held ? IT[held.k].name : '—') + ') erre: ' + it.name + (lt.n > 1 ? ' ×' + lt.n : ''), target: lt.id }, R: null };
+  }
   let label = 'Felvenni: ' + it.name + (lt.n > 1 ? ' ×' + lt.n : '');
   if (it.slot && s.eq[it.slot]) label += ' (cserébe leteszed: ' + IT[s.eq[it.slot].k].name + ')';
   return { E: { id: 'svPick', label, target: lt.id }, R: null };
@@ -2666,6 +2743,7 @@ function svActions(lobby, a) {
 function svPerform(lobby, a, act) {
   const game = GAME(lobby), sv = game.sv, s = a.sv;
   if (!s || game.result || !a.alive) return;
+  if (act.id === 'islSnuff' || act.id === 'islBreak') return islPerform(lobby, a, act);
   if (act.id === 'svOpen') {
     const c = sv.chests.find(x => x.id === act.target);
     if (!c || c.open || c.area !== a.area || Math.hypot(c.x - a.x, c.y - a.y) > SV_CHEST_REACH + 6) return;
@@ -2679,6 +2757,11 @@ function svPerform(lobby, a, act) {
       if (taken > 0) got.push(IT[item.k].name + (taken > 1 ? ' ×' + taken : '') + (IT[item.k].r === 'e' || IT[item.k].r === 'l' ? ' (' + ITEMS.rarityOf(item.k).name.toLowerCase() + ')' : ''));
       if (left) { dropItem(lobby, c.x, c.y + 4, c.area, left, 14); spilled = true; }
     }
+    if (sv.isl) {
+      const nb = 2 + Math.floor(Math.random() * 3), left = takeItem(lobby, a, { k: 'barricade', n: nb }, false), took = nb - (left ? left.n || 1 : 0);
+      if (took > 0) got.push('Barikád ×' + took);
+      if (left) { dropItem(lobby, c.x, c.y + 4, c.area, left, 14); spilled = true; }
+    }
     if (c.kind === 'gold') { sv.feast = null; sendSv(lobby); }
     autoSelect(s);
     fx(lobby, 'svChest', c.x, c.y, c.area, { id: c.id, gold: c.kind === 'gold' ? 1 : undefined, by: a.pid });
@@ -2689,7 +2772,15 @@ function svPerform(lobby, a, act) {
     const i = sv.loot.findIndex(l => l.id === act.target), l = sv.loot[i];
     if (!l || l.area !== a.area || Math.hypot(l.x - a.x, l.y - a.y) > SV_REACH + 6) return;
     sv.loot.splice(i, 1);
-    const left = takeItem(lobby, a, { k: l.k, n: l.n, d: l.d }, true);
+    let left;
+    if (!IT[l.k].slot && !canFit(s, l)) {   // tele a táska: a kezedben lévő a földre kerül, az új a helyére
+      const old = s.hot[s.sel];
+      s.hot[s.sel] = { k: l.k, n: l.n, d: l.d };
+      if (l.d == null) delete s.hot[s.sel].d;
+      s.drawAt = 0; s.use = null;
+      dropItem(lobby, a.x, a.y, a.area, old, 10); noRepick(lobby, a);
+      left = null;
+    } else left = takeItem(lobby, a, { k: l.k, n: l.n, d: l.d }, true);
     if (left) sv.loot.push(Object.assign(l, { n: left.n }));
     sv.lootDirty = true;
     autoSelect(s);
@@ -2741,6 +2832,13 @@ function svMessage(lobby, a, msg) {
       if (on) { s.drawAt = 0; s.use = null; }
       break;
     }
+    case 'spr': {
+      if (!applySprint(a, s, !!msg.on)) return;
+      break;
+    }
+    case 'bar':
+      if (sv.isl) islPlaceBar(lobby, a, t);
+      return;
     case 'sel': {
       const i = msg.i | 0;
       if (i < 0 || i >= ITEMS.HOT_N || i === s.sel) return;
@@ -2791,6 +2889,7 @@ function svAttack(lobby, a, on, t) {
     return;
   }
   if (!on) return;
+  if (it && it.kind === 'block') { if (GAME(lobby).sv.isl) islPlaceBar(lobby, a, t); return; }
   if (it && it.kind === 'food') return startUse(lobby, a, t);
   if (s.block || s.use || t < s.atkReady - 40 || a.hold) return;   // (40 ms türelem a kliens órája miatt)
   melee(lobby, a, it && it.kind === 'melee' ? it : IT.fist, t);
@@ -2815,7 +2914,7 @@ function melee(lobby, a, w, t) {
   fx(lobby, 'svSwing', a.x, a.y, a.area, { by: a.pid, ang: r3(ang), w: w.key, range: 10 * T });
   const near = [];
   for (const b of Object.values(lobby.g.avatars)) {
-    if (b === a || !b.alive || b.area !== a.area || !b.sv) continue;
+    if (b === a || !b.alive || b.area !== a.area || !b.sv || allied(lobby, a, b)) continue;
     const hit = [[b.x, b.y], posAgo(b, t - SV_LAG_MS)].some(([bx, by]) => {
       const dx = bx - a.x, dy = by - a.y, d = Math.hypot(dx, dy);
       if (d > w.reach + 5) return false;
@@ -2863,7 +2962,7 @@ function tickArrows(lobby) {
       const c = W.tileAt(Math.floor(r.x / T), Math.floor(r.y / T));
       if (FALU.SOLID.has(c) && !SHOT_PASS.has(c)) { done = 'wall'; break; }
       for (const b of Object.values(lobby.g.avatars)) {
-        if (!b.alive || b.pid === r.by || b.area !== r.area || !b.sv) continue;
+        if (!b.alive || b.pid === r.by || b.area !== r.area || !b.sv || allied(lobby, lobby.g.avatars[r.by], b)) continue;
         if (Math.hypot(b.x - r.x, b.y - r.y) <= SV_ARROW_R) { done = b; break; }
       }
       if (!done && r.left <= 0) done = 'ground';
@@ -2899,6 +2998,7 @@ function hurt(lobby, b, src, dmg, o) {
   if (!s || !b.alive || game.result) return false;
   const zone = o.kind === 'zone';
   if (!zone && t < sv.graceUntil) return false;
+  if (s.invulnUntil > t && o.kind !== 'zone') return false;
   const shIt = s.eq.off && IT[s.eq.off.k];
   if (!zone && o.kind !== 'poison' && o.kind !== 'thorns' && s.block && shIt && angDiff(facing(b), o.ang + Math.PI) <= (shIt.arc || SV_BLOCK_ARC)) {
     const sh = s.eq.off;
@@ -2956,6 +3056,7 @@ function knock(lobby, b, ang, px, t) {
 
 /** Kiesett: minden holmija a földre hullik (fel lehet szedni). Nincs holttest, nincs chatüzenet. */
 function svKO(lobby, b, killer, kind) {
+  if (GAME(lobby).sv.isl) return islKO(lobby, b, killer, kind);
   const game = GAME(lobby), s = b.sv;
   b.alive = false; b.hold = null; b.moving = false; b.stunUntil = 0;
   game.publicDead.add(b.pid);
@@ -2977,7 +3078,10 @@ function svKO(lobby, b, killer, kind) {
 function svSpeed(a) {
   const s = a.sv;
   if (!s) return 1;
-  return (s.block ? SV_SLOW.block : s.drawAt ? SV_SLOW.draw : s.use ? SV_SLOW.use : 1) * (s.buff && s.buff.spd > now() ? 1.3 : 1);
+  const t = now();
+  svStamTick(a, t);
+  const run = t < s.tiredUntil ? SV_SPRINT.tiredMul : s.sprint && a.moving ? SV_SPRINT.mul : 1;
+  return run * (s.block ? SV_SLOW.block : s.drawAt ? SV_SLOW.draw : s.use ? SV_SLOW.use : 1) * (s.buff && s.buff.spd > now() ? 1.3 : 1);
 }
 
 /** Amit a többiek látnak belőle: páncél (4 szám), mi van a kezében, életerő (félszívekben), pajzs fent / íj felajzva / eszik. */
@@ -2990,6 +3094,7 @@ function svRow(a) {
 }
 
 function evaluateSurvive(lobby) {
+  if (isIslands(lobby)) return evaluateIslands(lobby);
   const alive = svAlive(lobby);
   if (alive.length > 1) return null;
   const w = alive[0];
@@ -3014,8 +3119,8 @@ function tickSurvive(lobby, t) {
   // jelzések: vége a békének, szűkül a kör, aranyláda (a chatbe nem kerülnek)
   const say = (key, text) => { if (sv.said[key]) return; sv.said[key] = true; broadcast(lobby, { t: 'flash', text }); };
   if (t >= sv.graceUntil) say('grace', 'Vége a békének — harcra fel!');
-  if (t >= sv.zone.t0) say('zone', 'Szűkülni kezd a kör! Aki kívül reked, sebződik.');
-  if (!sv.said.feast && t >= sv.start + sv.round * SV_FEAST_AT) {
+  if (!sv.isl && t >= sv.zone.t0) say('zone', 'Szűkülni kezd a kör! Aki kívül reked, sebződik.');
+  if (!sv.isl && !sv.said.feast && t >= sv.start + sv.round * SV_FEAST_AT) {
     const z = sv.zone, spots = coinSpots(lobby).map(([x, y]) => [x * T + 8, y * T + 10])
       .filter(([x, y]) => sv.chests.every(c => Math.hypot(c.x - x, c.y - y) >= T))
       .sort((p, q) => Math.hypot(p[0] - z.cx, p[1] - z.cy) - Math.hypot(q[0] - z.cx, q[1] - z.cy));
@@ -3067,6 +3172,7 @@ function tickSurvive(lobby, t) {
       g.dirty = true;
     }
   }
+  if (sv.isl) { tickIslands(lobby, t); if (sv.lootDirty) sendLoot(lobby); return; }
   if (t >= sv.zoneAt) {
     sv.zoneAt = t + 1000;
     const r = zoneR(sv.zone, t);
@@ -3077,6 +3183,323 @@ function tickSurvive(lobby, t) {
     }
   }
   if (sv.lootDirty) sendLoot(lobby);
+}
+
+/* ============================================================ Lámpásszigetek (csapatharc) */
+
+// Csapatok (1v1 … 3v3v3) lebegő szigeteken. Mindenkinek a túlélőverseny harca: ládákból fegyver, páncél, étel. Minden csapatnak van egy
+// lámpása a szigetén: amíg ég, a kiesett csapattárs 5 mp múlva újraéled; ha valaki eloltja (E nyomva), nincs több újraélés.
+// A szigetekről három híd vezet; barikáddal (B) le lehet zárni őket, de az ellenfél idővel lebontja (E nyomva). Aki leesik, kiesik.
+// Az nyer, aki utoljára marad: az a csapat, amelynek lámpása ég, vagy van még talpon lévő tagja.
+const ISL_LAYOUTS = ['1v1', '2v2', '3v3', '2v2v2', '3v3v3'];
+const islSpec = layout => { const p = String(layout).split('v').map(Number); return { teams: p.length, size: p[0] }; };
+const isIslands = lobby => lobby.settings.variant === 'islands';
+const ISL_TEAMS = [{ name: 'Piros', color: '#e0402e' }, { name: 'Kék', color: '#3a7ad8' }, { name: 'Zöld', color: '#3e9a5a' }];
+const ISL_GRACE_MS = 15000;                  // béke a rajt után: építhetsz barikádot, szétnézhetsz
+const ISL_RESPAWN_MS = 5000;                 // ennyi idő múlva éled újra, ha ég a lámpás
+const ISL_SNUFF_MS = 5000;                   // ennyi ideig kell nyomni az [E]-t, hogy eloltsd az ellenfél lámpását
+const ISL_LANTERN_REACH = 26;                // ennyire kell állni a lámpástól
+const ISL_BAR_MAX = 8, ISL_BAR_START = 6, ISL_BAR_EVERY = 10000, ISL_BAR_CD = 350, ISL_BAR_REACH = 24;
+const ISL_BREAK_MS = 5000, ISL_BREAK_AXE_MS = 2500, ISL_BREAK_OWN_MS = 500;   // barikád lebontása (idegené / csatabárddal / sajátod)
+const ISL_FLOORS = ['.', ',', '=', ':', 'i', '#'];   // ezekre lehet barikádot rakni (fű, virág, kövezet, perem, híd)
+const ISL_FALL_CREDIT_MS = 8000;             // aki ennyi időn belül meglökött, az kapja a pontot a leesésért
+const ISL_INVULN_MS = 2500;                  // újraéledés után ennyi ideig nem sebezhető
+const ISL_FEAST_AT = 0.4;                    // ekkor jelenik meg az aranyláda a középső szigeten
+
+const allied = (lobby, a, b) => !!(a && b && a !== b && a.islTeam != null && a.islTeam === b.islTeam);
+const islOf = lobby => { const g = GAME(lobby); return g && g.sv && g.sv.isl; };
+/** Ellenfél-e (a túlélőverseny harcában a csapattárs nem sebezhető). */
+const foe = (lobby, a, b) => !allied(lobby, a, b);
+
+function islKit(s, bars) {
+  s.hot[0] = { k: 'swordW', n: 1 };
+  s.hot[1] = { k: 'bread', n: 2 };
+  s.hot[2] = { k: 'barricade', n: bars == null ? ISL_BAR_START : bars };
+  s.sel = 0;
+}
+const islBarCount = s => s.hot.reduce((n, h) => n + (h && h.k === 'barricade' ? h.n : 0), 0);
+/** +1 barikád a gyorstáskába (a meglévő kupacra, vagy üres helyre). Igaz, ha sikerült. */
+function islGiveBar(s) {
+  const st = s.hot.find(h => h && h.k === 'barricade' && h.n < IT.barricade.stack);
+  if (st) { st.n++; return true; }
+  const i = s.hot.indexOf(null);
+  if (i < 0) return false;
+  s.hot[i] = { k: 'barricade', n: 1 };
+  return true;
+}
+const islPx = ([tx, ty]) => [tx * T + 8, ty * T + 10];
+
+function startIslands(lobby, ws) {
+  const spec = islSpec(lobby.settings.islands || '2v2'), n = lobby.players.length;
+  if (n < spec.teams) { send(ws, { t: 'toast', text: 'Ehhez a felálláshoz legalább ' + spec.teams + ' játékos kell.' }); return; }
+  if (n > spec.teams * spec.size) { send(ws, { t: 'toast', text: 'Ebbe a felállásba legfeljebb ' + spec.teams * spec.size + ' játékos fér.' }); return; }
+  const mapKey = spec.teams === 3 ? 'szigetek3' : 'szigetek2';
+  lobby.settings.map = mapKey;
+  // saját, változtatható pálya ebben a szobában (a barikádok miatt; nem kerül a mentésbe)
+  Object.defineProperty(lobby.g, 'world', { value: FALU.get(mapKey, lobby.settings.houses, true, true), writable: true, configurable: true, enumerable: false });
+  const W = WD(lobby), ISL = W.ISLANDS, t = now(), round = (W.MAP.svRound || 900) * 1000, go = t + SV_COUNT_MS;
+  const order = shuffle(lobby.players.map(p => p.id));
+  const teams = Array.from({ length: spec.teams }, (_, i) => {
+    const [lx, ly] = islPx(ISL.islands[i].lantern);
+    return { i, name: ISL_TEAMS[i].name, color: ISL_TEAMS[i].color, members: [], lantern: { x: lx, y: ly - 2, lit: true, by: null }, alertAt: 0, out: false };
+  });
+  order.forEach((pid, k) => teams[k % spec.teams].members.push(pid));
+  const game = lobby.g.game = Object.assign(arenaGame(), {
+    sv: { total: n, start: go, goAt: go, round, graceUntil: go + ISL_GRACE_MS, chests: [], loot: [], arrows: [], seq: 0, zone: null, feast: null, said: {}, zoneAt: 0,
+          isl: { layout: lobby.settings.islands || '2v2', teams, bars: {}, barAt: 0 } }
+  });
+  lobby.players.forEach((p, i) => {
+    game.roles[p.id] = 'islander'; game.shown[p.id] = 'islander';
+    const a = avatarOf(lobby, p);
+    a.baseHome = W.RESIDENCES[i % Math.max(1, W.RESIDENCES.length)];
+    a.will = '';
+    resetAvatar(a);
+    delete a.need;
+    a.gear = null; a.bowDrawn = false; a.slowUntil = 0; a.lamp = true;
+    a.sv = svFresh(); a.hist = [];
+    islKit(a.sv); a.sv.barAt = go + ISL_BAR_EVERY;
+    a.islTeam = teams.findIndex(tm => tm.members.includes(p.id));
+    a.respawnAt = 0;
+  });
+  // rajt: mindenki a saját szigetén, a középső sziget felé nézve
+  teams.forEach(tm => {
+    const q = ISL.islands[tm.i], ang = Math.atan2(ISL.center.cy - q.cy, ISL.center.cx - q.cx);
+    tm.members.forEach((pid, j) => {
+      const a = lobby.g.avatars[pid], [x, y] = islPx(q.spawn[j % q.spawn.length]);
+      [a.x, a.y] = [x, y]; a.area = 0; a.budget = 0; a.aim = ang; faceTo(a, a.x + Math.cos(ang), a.y + Math.sin(ang));
+      sendTo(lobby, pid, { t: 'fix', x: a.x, y: a.y });
+    });
+  });
+  placeIslandChests(lobby);
+  lobby.phase = 'play';
+  sendLobby(lobby);
+  sendRoster(lobby);
+  for (const p of lobby.players) sendRole(lobby, p.id);
+  broadcast(lobby, { t: 'started' });
+  sendDoors(lobby); sendLamps(lobby); sendPrints(lobby); sendCorpses(lobby); sendVotes(lobby);
+  setClock(lobby, 'survive', SV_COUNT_MS + round, 'end');
+  sendSv(lobby); sendChests(lobby); sendLoot(lobby);
+  for (const p of lobby.players) sendMe(lobby, p.id);
+  broadcast(lobby, { t: 'lamp', on: true });
+}
+
+/** Ládák: a csapatszigeteken kettő-kettő (a szélek felé), a középsőn négy gazdag. */
+function placeIslandChests(lobby) {
+  const sv = GAME(lobby).sv, W = WD(lobby), ISL = W.ISLANDS;
+  const spots = (cx, cy, r0, r1) => {
+    const out = [];
+    for (let y = Math.floor(cy - r1); y <= Math.ceil(cy + r1); y++) for (let x = Math.floor(cx - r1); x <= Math.ceil(cx + r1); x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= r0 && d <= r1 && W.tileAt(x, y) === '.') out.push([x, y]);
+    }
+    return shuffle(out);
+  };
+  const put = (list, n, kind, avoid) => {
+    let k = 0;
+    for (const [x, y] of list) {
+      if (k >= n) break;
+      const [px, py] = [x * T + 8, y * T + 10];
+      if (sv.chests.some(c => Math.hypot(c.x - px, c.y - py) < 4 * T) || avoid.some(([ax, ay]) => Math.hypot(ax - px, ay - py) < 3 * T)) continue;
+      sv.chests.push(newChest(sv, px, py, kind)); k++;
+    }
+  };
+  for (const q of ISL.islands) put(spots(q.cx, q.cy, 4.2, 6.2), 2, 'plain', [islPx(q.lantern)].concat(q.spawn.map(islPx)));
+  put(spots(ISL.center.cx, ISL.center.cy, 2, 4.5), 4, 'rich', []);
+}
+
+const islTeamAlive = (lobby, tm) => tm.members.filter(pid => { const a = lobby.g.avatars[pid]; return a && a.alive; }).length;
+/** Kiesett-e a csapat: nincs lámpása és nincs talpon lévő tagja. */
+const islTeamOut = (lobby, tm) => !tm.lantern.lit && islTeamAlive(lobby, tm) === 0;
+
+/** A többieknek (a „sv” üzenetben): csapatok, lámpások, barikádok. */
+function islPublic(lobby) {
+  const isl = islOf(lobby);
+  if (!isl) return undefined;
+  return {
+    teams: isl.teams.map(tm => ({ i: tm.i, n: tm.name, c: tm.color, m: tm.members, alive: islTeamAlive(lobby, tm), total: tm.members.length, lit: tm.lantern.lit ? 1 : 0, x: Math.round(tm.lantern.x), y: Math.round(tm.lantern.y), alert: tm.alertAt > now() ? 1 : 0 })),
+    bars: Object.entries(isl.bars).map(([k, b]) => { const [x, y] = k.split(',').map(Number); return [x, y, b.team]; }),
+    max: ISL_BAR_MAX
+  };
+}
+
+/** Amit a barikádok és a lámpások adnak az [E] gombnak (a láda előbb számít, a földön heverő tárgy később). */
+function islActions(lobby, a) {
+  const isl = islOf(lobby), sv = GAME(lobby).sv, t = now(), mine = a.islTeam;
+  // az ellenfél lámpása
+  for (const tm of isl.teams) {
+    if (tm.i === mine || !tm.lantern.lit || Math.hypot(tm.lantern.x - a.x, tm.lantern.y - a.y) > ISL_LANTERN_REACH) continue;
+    if (t < sv.graceUntil) return { E: { label: 'Még béke van — ' + Math.ceil((sv.graceUntil - t) / 1000) + ' mp múlva lehet lámpát oltani.' }, R: null };
+    return { E: { id: 'islSnuff', label: 'Lámpás eloltása (' + tm.name + ')', ms: ISL_SNUFF_MS, target: tm.i }, R: null };
+  }
+  // a legközelebbi barikád
+  let best = null, bd = ISL_BAR_REACH;
+  for (const [k, b] of Object.entries(isl.bars)) {
+    const [x, y] = k.split(',').map(Number), d = Math.hypot(x * T + 8 - a.x, y * T + 8 - a.y);
+    if (d <= bd) { bd = d; best = [k, b]; }
+  }
+  if (best) {
+    const own = best[1].team === mine, held = a.sv.hot[a.sv.sel], axe = held && held.k === 'axe';
+    return { E: { id: 'islBreak', label: own ? 'Barikád lebontása (a tiéd)' : 'Barikád lebontása', ms: own ? ISL_BREAK_OWN_MS : axe ? ISL_BREAK_AXE_MS : ISL_BREAK_MS, target: best[0] }, R: null };
+  }
+  return null;
+}
+
+function islPerform(lobby, a, act) {
+  const game = GAME(lobby), sv = game.sv, isl = sv.isl, W = WD(lobby), t = now();
+  if (!isl || game.result || !a.alive) return;
+  if (act.id === 'islSnuff') {
+    const tm = isl.teams[act.target];
+    if (!tm || !tm.lantern.lit || tm.i === a.islTeam || t < sv.graceUntil || Math.hypot(tm.lantern.x - a.x, tm.lantern.y - a.y) > ISL_LANTERN_REACH + 6) return;
+    tm.lantern.lit = false; tm.lantern.by = a.pid;
+    fx(lobby, 'islOut', tm.lantern.x, tm.lantern.y, 0, { team: tm.i, range: 999 * T });
+    broadcast(lobby, { t: 'flash', text: tm.name + ' csapat lámpása kialudt! Nincs több újraélés.' });
+    countKill(game, a.pid);
+    // aki épp az újraélésre várt, az végleg kiesett
+    for (const pid of tm.members) {
+      const b = lobby.g.avatars[pid];
+      if (b && !b.alive && b.respawnAt) { b.respawnAt = 0; game.publicDead.add(pid); sendTo(lobby, pid, { t: 'ko', text: 'A lámpásotok kialudt — nincs több újraélés.' }); }
+    }
+    sendSv(lobby); sendRoster(lobby);
+    lobby.g.dirty = true;
+    checkWin(lobby, 'survive');
+  } else if (act.id === 'islBreak') {
+    const b = isl.bars[act.target];
+    if (!b) return;
+    const [x, y] = act.target.split(',').map(Number);
+    if (Math.hypot(x * T + 8 - a.x, y * T + 8 - a.y) > ISL_BAR_REACH + 8) return;
+    W.setTile(x, y, b.floor);
+    delete isl.bars[act.target];
+    fx(lobby, 'islBreak', x * T + 8, y * T + 8, 0, { range: 12 * T });
+    broadcast(lobby, { t: 'islBar', del: [[x, y, b.floor]] });
+    lobby.g.dirty = true;
+  }
+}
+
+/** B: barikád a nézés irányában álló csempére (a hidakon és a szigeteken; nem épülhet emberre). */
+function islPlaceBar(lobby, a, t) {
+  const sv = GAME(lobby).sv, isl = sv.isl, s = a.sv, W = WD(lobby);
+  if (t < (s.barReady || 0)) return;
+  const held = s.hot[s.sel];
+  if (!held || held.k !== 'barricade') { flash(lobby, a.pid, 'Válaszd ki a barikádot a gyorstáskában (B).'); return; }
+  const ang = facing(a), tx = Math.floor((a.x + Math.cos(ang) * 13) / T), ty = Math.floor((a.y - 4 + Math.sin(ang) * 13) / T), c = W.tileAt(tx, ty), key = tx + ',' + ty;
+  if (!ISL_FLOORS.includes(c) || isl.bars[key]) return;
+  for (const b of Object.values(lobby.g.avatars)) {
+    if (!b.alive || b.area !== 0) continue;
+    if (Math.abs(b.x - (tx * T + 8)) < 11 && Math.abs(b.y - (ty * T + 8)) < 13) { flash(lobby, a.pid, 'Valaki áll ott.'); return; }
+  }
+  if (isl.teams.some(tm => Math.hypot(tm.lantern.x - (tx * T + 8), tm.lantern.y - (ty * T + 8)) < 14)) return;   // a lámpás körül nem
+  if (--held.n <= 0) s.hot[s.sel] = null;
+  s.barReady = t + ISL_BAR_CD;
+  isl.bars[key] = { team: a.islTeam, floor: c, by: a.pid, t };
+  W.setTile(tx, ty, 'C');
+  fx(lobby, 'islPlace', tx * T + 8, ty * T + 8, 0, { range: 12 * T });
+  broadcast(lobby, { t: 'islBar', add: [[tx, ty, a.islTeam]] });
+  sendMe(lobby, a.pid);
+  lobby.g.dirty = true;
+}
+
+/** Kiesés (életerő elfogyott vagy leesett): ha ég a lámpás, újraéled; különben végleg kiesett. */
+function islKO(lobby, b, killer, kind) {
+  const game = GAME(lobby), isl = game.sv.isl, s = b.sv, tm = isl.teams[b.islTeam], t = now();
+  b.alive = false; b.hold = null; b.moving = false; b.stunUntil = 0;
+  s.block = false; s.drawAt = 0; s.use = null; s.buff = {}; s.poison = null;
+  if (kind !== 'void') for (const it of s.hot.concat(ITEMS.SLOTS.map(sl => s.eq[sl]), [s.eq.off])) if (it) dropItem(lobby, b.x, b.y, b.area, it, 18);
+  s.hot = Array(ITEMS.HOT_N).fill(null);
+  s.eq = { head: null, body: null, legs: null, feet: null, off: null };
+  fx(lobby, kind === 'void' ? 'islFall' : 'svKO', b.x, b.y, b.area, { id: b.pid, dfx: lookOf(b, 'dfx') || undefined, range: 14 * T });
+  if (killer && killer.pid !== b.pid) { countKill(game, killer.pid); flash(lobby, killer.pid, (kind === 'void' ? 'Lelöktél a szigetről: ' : 'Legyőzted: ') + nameOf(lobby, b.pid)); }
+  const byName = killer && killer.pid !== b.pid ? nameOf(lobby, killer.pid) : null;
+  if (tm && tm.lantern.lit) {
+    b.respawnAt = t + ISL_RESPAWN_MS;
+    sendTo(lobby, b.pid, { t: 'ko', by: byName, respawn: ISL_RESPAWN_MS, text: kind === 'void' ? 'Leestél a szigetről.' : (byName ? byName + ' legyőzött.' : 'Elfogyott az életerőd.') });
+  } else {
+    b.respawnAt = 0;
+    game.publicDead.add(b.pid);
+    sendTo(lobby, b.pid, { t: 'ko', by: byName, text: 'Kiestél — a lámpásotok már nem ég.' });
+  }
+  if (tm) teleport(lobby, b, tm.lantern.x, tm.lantern.y + 12);   // szellemként a lámpásuk mellett vár
+  sendMe(lobby, b.pid);
+  sendSv(lobby);
+  sendRoster(lobby);
+  lobby.g.dirty = true;
+  checkWin(lobby, 'survive');
+}
+
+function islRespawn(lobby, a, t) {
+  const game = GAME(lobby), isl = game.sv.isl, tm = isl.teams[a.islTeam], W = WD(lobby), q = W.ISLANDS.islands[tm.i];
+  const ok = q.spawn.map(islPx).filter(([x, y]) => !Object.values(lobby.g.avatars).some(b => b.alive && Math.hypot(b.x - x, b.y - y) < 10));
+  const [x, y] = ok.length ? pick(ok) : islPx(q.spawn[0]);
+  a.alive = true; a.respawnAt = 0; a.stunUntil = 0; a.hold = null;
+  a.sv = svFresh(); a.hist = [];
+  islKit(a.sv, 3); a.sv.barAt = t + ISL_BAR_EVERY; a.sv.invulnUntil = t + ISL_INVULN_MS;
+  const ang = Math.atan2(W.ISLANDS.center.cy - q.cy, W.ISLANDS.center.cx - q.cx);
+  a.aim = ang; faceTo(a, x + Math.cos(ang), y + Math.sin(ang));
+  teleport(lobby, a, x, y);
+  fx(lobby, 'islSpawn', x, y, 0, { id: a.pid, range: 14 * T });
+  sendTo(lobby, a.pid, { t: 'respawn' });
+  sendMe(lobby, a.pid);
+  sendSv(lobby);
+  sendRoster(lobby);
+  lobby.g.dirty = true;
+}
+
+function tickIslands(lobby, t) {
+  const game = GAME(lobby), sv = game.sv, isl = sv.isl, W = WD(lobby), g = lobby.g;
+  if (t < sv.goAt) return;
+  // újraélés, barikád-utánpótlás, leesés
+  for (const p of lobby.players) {
+    const a = g.avatars[p.id];
+    if (!a || a.islTeam == null) continue;
+    const tm = isl.teams[a.islTeam];
+    if (!a.alive) {
+      if (a.respawnAt && tm.lantern.lit && t >= a.respawnAt) islRespawn(lobby, a, t);
+      continue;
+    }
+    const s = a.sv;
+    if (t >= s.barAt) { s.barAt = t + ISL_BAR_EVERY; if (islBarCount(s) < ISL_BAR_MAX && islGiveBar(s)) sendMe(lobby, a.pid); }
+    if (a.area === 0 && W.tileAt(Math.floor(a.x / T), Math.floor(a.y / T)) === 'z') {
+      const killer = s.lastBy && t - s.lastByAt < ISL_FALL_CREDIT_MS ? g.avatars[s.lastBy] : null;
+      s.hp = 0;
+      islKO(lobby, a, killer || null, 'void');
+      if (game.result) return;
+    }
+  }
+  // riasztás a védőknek, ha oltják a lámpásukat
+  for (const p of lobby.players) {
+    const a = g.avatars[p.id];
+    if (!a || !a.alive || !a.hold || a.hold.act.id !== 'islSnuff') continue;
+    const tm = isl.teams[a.hold.act.target];
+    if (tm && t >= tm.alertAt) {
+      tm.alertAt = t + 3000;
+      for (const pid of tm.members) if (g.avatars[pid] && g.avatars[pid].alive) flash(lobby, pid, '🏮 A lámpásotat oltják!');
+      sv.islDirty = true;
+    }
+  }
+  // aranyláda a középső szigeten
+  if (!sv.said.feast && t >= sv.start + sv.round * ISL_FEAST_AT) {
+    sv.said.feast = true;
+    const c = W.ISLANDS.center, [x, y] = islPx([c.cx, c.cy + 3]);
+    sv.chests.push(newChest(sv, x, y, 'gold'));
+    sv.feast = { x, y };
+    sendChests(lobby); sendSv(lobby);
+    fx(lobby, 'svFeast', x, y, 0, { range: 999 * T });
+    broadcast(lobby, { t: 'flash', text: 'Aranyláda jelent meg a középső szigeten!' });
+  }
+  if (sv.islDirty) { sv.islDirty = false; sendSv(lobby); }
+}
+
+function evaluateIslands(lobby) {
+  const isl = islOf(lobby), left = isl.teams.filter(tm => !islTeamOut(lobby, tm));
+  if (left.length > 1) return null;
+  const w = left[0];
+  if (!w) return { headline: '🏮 Mindenki kiesett.', explain: 'Az utolsók egyszerre estek ki.', winners: [] };
+  return { headline: '🏮 ' + w.name + ' csapat nyert!', explain: w.lantern.lit ? 'A lámpásuk égve maradt, és az ellenfelek kiestek.' : 'Utolsóként maradtak talpon.', winners: w.members.slice() };
+}
+/** Lejárt az idő: az nyer, akinek ég a lámpása, aztán akinek több tagja van talpon, aztán a több kiesés. */
+function endIslands(lobby) {
+  const isl = islOf(lobby), score = tm => (tm.lantern.lit ? 1000 : 0) + islTeamAlive(lobby, tm) * 10 + tm.members.reduce((s, pid) => s + ((GAME(lobby).kills || {})[pid] || 0), 0) * 0.1;
+  const live = isl.teams.filter(tm => !islTeamOut(lobby, tm)), best = Math.max(...live.map(score)), win = live.filter(tm => score(tm) === best);
+  endGame(lobby, { headline: '🏮 Lejárt az idő', explain: win.length === 1 ? win[0].name + ' csapat áll a legjobban (lámpás, talpon lévők, kiesések).' : 'Döntetlen — az állás egyenlő.', winners: win.flatMap(tm => tm.members) });
 }
 
 /* ============================================================ közös: rajt körben, kiesés */
@@ -3487,7 +3910,10 @@ function speedOf(lobby, a) {
     * (a.disguise ? DISGUISE_SLOW : 1)   // tárgynak álcázva lassabb
     * (GAME(lobby) && GAME(lobby).bomb && GAME(lobby).bomb.holder === a.pid ? BOMB_HOLDER_SPEED : 1)   // a bombás gyorsabb
     * (GAME(lobby) && GAME(lobby).sv ? svSpeed(a) : 1)
+    * (GAME(lobby) && GAME(lobby).bomb ? runSpeed(a) : 1)
     * (a.su && a.su.chargeAt ? 0.7 : 1);   // sumo: lökésre készülve lassabb   // pajzzsal, íjjal, evés közben lassabb
+  const rs = a.sv || a.run;
+  if (rs && rs.notify) { rs.notify = false; sendTo(lobby, a.pid, { t: 'run', stam: Math.round(rs.stam * 10) / 10, tired: rs.tiredUntil, now: now() }); }   // kifulladt: a kliens is tudjon róla
   return FALU.SPEED * wolf * NEEDS.speedMul(lobby, needsCtx(lobby), a);
 }
 
@@ -4156,7 +4582,7 @@ function perform(lobby, a, act) {
     case 'hkill': case 'hpick': return huntPerform(lobby, a, act);
     case 'catch': case 'poke': case 'disguise': case 'undisguise': return hidePerform(lobby, a, act);
     case 'throwBomb': return throwBomb(lobby, a);
-    case 'svOpen': case 'svPick': return svPerform(lobby, a, act);
+    case 'svOpen': case 'svPick': case 'islSnuff': case 'islBreak': return svPerform(lobby, a, act);
     case 'stab': return stab(lobby, a, act);
     case 'secret': {
       const pair = WD(lobby).SECRETS[act.pair];
@@ -4546,5 +4972,5 @@ module.exports = {
   PRESETS,
   meta, defaultSettings, suggest, tick, view, action, reset, restore, chatAllowed, connect, useAccounts, addBot,
   variants, setVillage: on => { VILLAGE = !!on; },
-  _internal: { canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent, isNight, perform }
+  _internal: { lobbyState, canSee, snapshotFor, litHomes, actionsFor, evaluate, makeClue, startGame, advance, sendRole, rollEvent, isNight, perform }
 };

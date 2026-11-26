@@ -51,6 +51,8 @@ function open(file) {
   if (!cols.includes('pets')) db.exec("ALTER TABLE users ADD COLUMN pets TEXT NOT NULL DEFAULT '{}'");
   if (!cols.includes('stats')) db.exec("ALTER TABLE users ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
   if (!cols.includes('xp')) db.exec('ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('admin')) db.exec('ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('banned')) db.exec('ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 
@@ -61,7 +63,7 @@ function create(opts) {
     byId: db.prepare('SELECT * FROM users WHERE id = ?'),
     insert: db.prepare('INSERT INTO users (name, pass, salt, look, owned, created) VALUES (?, ?, ?, ?, ?, ?)'),
     session: db.prepare('INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)'),
-    sessionGet: db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?'),
+    sessionGet: db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ? AND u.banned = 0'),
     sessionDel: db.prepare('DELETE FROM sessions WHERE token = ?'),
     sessionsGc: db.prepare('DELETE FROM sessions WHERE expires <= ?'),
     gold: db.prepare('UPDATE users SET gold = gold + ? WHERE id = ? AND gold + ? >= 0'),
@@ -73,7 +75,12 @@ function create(opts) {
     setPass: db.prepare('UPDATE users SET pass = ?, salt = ? WHERE id = ?'),
     sessionsOf: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
     del: db.prepare('DELETE FROM users WHERE id = ?'),
-    setStats: db.prepare('UPDATE users SET stats = ?, xp = xp + ? WHERE id = ?')
+    setStats: db.prepare('UPDATE users SET stats = ?, xp = xp + ? WHERE id = ?'),
+    setAdmin: db.prepare('UPDATE users SET admin = ? WHERE id = ?'),
+    setBanned: db.prepare('UPDATE users SET banned = ? WHERE id = ?'),
+    count: db.prepare('SELECT COUNT(*) AS n FROM users'),
+    search: db.prepare("SELECT * FROM users WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 200"),
+    ledgerOf: db.prepare('SELECT delta, reason, at FROM ledger WHERE user_id = ? ORDER BY id DESC LIMIT 50')
   };
 
   // Aszinkron scrypt: a jelszó ellenőrzése közben a játékok tovább futnak (a szinkron változat
@@ -88,7 +95,8 @@ function create(opts) {
   function profile(u) {
     if (!u) return null;
     return { id: u.id, name: u.name, gold: u.gold, look: SHOP.cleanLook(JSON.parse(u.look || '{}')), owned: JSON.parse(u.owned || '[]'), games: u.games, wins: u.wins,
-             pets: JSON.parse(u.pets || '{}'), stats: JSON.parse(u.stats || '{}'), xp: u.xp | 0, level: SHOP.levelOf(u.xp | 0), created: u.created };
+             pets: JSON.parse(u.pets || '{}'), stats: JSON.parse(u.stats || '{}'), xp: u.xp | 0, level: SHOP.levelOf(u.xp | 0), created: u.created,
+             admin: !!u.admin, banned: !!u.banned };
   }
   /** Amit másoknak is mutatunk (profil, dicsőségfal): jelszó, ruhatár, bunda nélkül. */
   function publicProfile(u) {
@@ -136,6 +144,7 @@ function create(opts) {
     const h = Buffer.from(await hash(pass, salt), 'hex');
     const ok = u && crypto.timingSafeEqual(h, Buffer.from(u.pass, 'hex'));
     if (!ok) return { error: 'Hibás név vagy jelszó.' };
+    if (u.banned) return { error: 'Ezt a fiókot kitiltották.' };
     return { user: profile(u), token: newSession(u.id) };
   }
 
@@ -314,10 +323,41 @@ function create(opts) {
   }
   function profileByName(name) { const u = q.byName.get(String(name || '').trim()); return u ? publicProfile(profile(u)) : null; }
 
+  /* ---- Admin: játékosok kezelése. A rangot (users.admin) a szerver ellenőrzi, mielőtt ide hív. ---- */
+
+  const adminRow = u => ({ id: u.id, name: u.name, gold: u.gold, level: SHOP.levelOf(u.xp | 0), games: u.games, wins: u.wins, created: u.created, admin: !!u.admin, banned: !!u.banned });
+  /** Játékosok listája névrészletre szűrve (legfeljebb 200), és hogy összesen hányan vannak. */
+  function adminList(search) {
+    const like = '%' + String(search || '').trim().replace(/[\\%_]/g, '\\$&') + '%';
+    return { total: q.count.get().n, users: q.search.all(like).map(adminRow) };
+  }
+  function adminUser(uid) { const u = q.byId.get(uid); return u ? adminRow(u) : null; }
+  /** Admin rang adása / elvétele. */
+  function setAdmin(uid, on) { q.setAdmin.run(on ? 1 : 0, uid); changed(uid); }
+  /** Kitiltás / feloldás: a kitiltott mindenhonnan kijelentkezik, és nem tud belépni. */
+  function setBanned(uid, on) {
+    q.setBanned.run(on ? 1 : 0, uid);
+    if (on) q.sessionsOf.run(uid);
+    changed(uid);
+  }
+  /** Új jelszó a régi ismerete nélkül (elfelejtett jelszóhoz); mindenhonnan kijelentkeztet. */
+  async function adminSetPassword(uid, pass) {
+    if (String(pass || '').length < 6) return { error: 'A jelszó legalább 6 karakter legyen.' };
+    const salt = crypto.randomBytes(16).toString('hex');
+    q.setPass.run(await hash(pass, salt), salt, uid);
+    q.sessionsOf.run(uid);
+    return { ok: true };
+  }
+  /** Fiók törlése jelszó nélkül. */
+  function adminDelete(uid) { q.del.run(uid); changed(uid); }
+  /** Az utolsó 50 aranymozgás. */
+  function ledgerOf(uid) { return q.ledgerOf.all(uid); }
+
   setInterval(() => q.sessionsGc.run(now()), 3600e3).unref();
 
   return {
     COOKIE, register, login, logout, fromToken, changePassword, deleteAccount, leaderboard, publicProfile, profileByName, byId, addGold, buy, setLook, recordGame, openEgg, setPetName, petInfo,
+    adminList, adminUser, setAdmin, setBanned, adminSetPassword, adminDelete, ledgerOf,
     onChange: fn => listeners.add(fn),
     close: () => db.close()
   };

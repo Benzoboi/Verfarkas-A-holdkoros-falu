@@ -35,6 +35,7 @@
    *   A  istálló teteje   E  istálló fala (kapuval)   k  veteményes   y  kifutó földje (járható)
    *   l  könyvespolc (a vámpírkastélyban; nem látni át rajta)          r  trónszék
    *   s  titkos ajtó (polcnak vagy falnak látszik; E: átjutsz a párjához)
+   *   z  üres ég (a lebegő szigetek között; járható, de aki ráhágy, leesik)   i  sziget pereme (fű, a szélén szikla)   C  barikád (fa torlasz)
    *   w  kormánykerék   o  ládarakás   q  horgony   g  rakodónyílás rácsa (járható)
    *   x  tükörfal (a vásár tükörlabirintusa)   j  nagy tárgy talpa (óriáskerék, körhinta, cirkuszkocsi)
    * Belül:
@@ -45,7 +46,7 @@
    */
   const SOLID = new Set(['~', 'T', 'B', 'W', 'L', 'R', 'K', 'H', 'O', 'D', '^', 'Q', '+', '*', 'F', 'Z',
                          'X', 'I', 'n', 'f', 'J', 'b', 'v', 't', 'c', 'u', 'h', 'a', 'p', 'G', 'S', 'N',
-                         'Y', '%', 'V', 'U', 'A', 'E', 'l', 'r', 's', 'w', 'o', 'q', 'x', 'j']);
+                         'Y', '%', 'V', 'U', 'A', 'E', 'l', 'r', 's', 'w', 'o', 'q', 'x', 'j', 'C']);
   // Ezeken nem lehet átlátni (ahol a térkép így szól: hegy, kastély).
   const LOS_BLOCK = new Set(['^', 'V', 'U', 'l', 's', 'x']);
   // Magas dolgok, amik mögé nem látni be (házak, templom, szikla, várfal) — mindenhol.
@@ -132,9 +133,20 @@
     desc: 'Csak spleefre: egy deszkatutaj a tó közepén. Kitörd a deszkát a többiek alól — aki a vízbe esik, kiesik.',
     theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null }, coldMul: 0, nightDark: 0.9
   };
+  // A lámpásszigetek (csapatharc): két vagy három csapatszigetet és egy középsőt hidak kötnek össze.
+  MAPS.szigetek2 = {
+    name: 'Lebegő szigetek (2 csapat)', emoji: '🏝️', huntOnly: true, only: 'islands', camp: true, size: [64, 44], svRound: 900,
+    desc: 'Csak a Lámpásszigetekhez: két csapatsziget és egy középső, hidak kötik össze őket. Aki leesik, a mélybe zuhan.',
+    theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null, sky: true, night: 0x05061a }, coldMul: 0, nightDark: 0.85
+  };
+  MAPS.szigetek3 = {
+    name: 'Lebegő szigetek (3 csapat)', emoji: '🏝️', huntOnly: true, only: 'islands', camp: true, size: [64, 58], svRound: 900,
+    desc: 'Csak a Lámpásszigetekhez: három csapatsziget háromszögben és egy középső, hidak kötik össze őket.',
+    theme: { ground: 'grass', trees: 'oak', water: 'pond', weather: null, sky: true, night: 0x05061a }, coldMul: 0, nightDark: 0.85
+  };
   const MAP_KEYS = Object.keys(MAPS);
   /** Melyik módhoz melyik a saját pálya (erre vált a szoba, ha a módot választják). */
-  const MODE_MAPS = { survive: 'vadon', sumo: 'kuzdoter', spleef: 'tutajto' };
+  const MODE_MAPS = { survive: 'vadon', sumo: 'kuzdoter', spleef: 'tutajto', islands: 'szigetek2' };
   const DEFAULT_MAP = 'nyar';
 
   /** Determinisztikus véletlen: mindenki ugyanazt a falut látja. */
@@ -828,6 +840,118 @@
     };
   };
 
+  /* --------------------------- lebegő szigetek (csak a lámpásszigetek): csapatszigetek, hidak, üres ég */
+  /**
+   * Három út vezet minden csapatszigetről: a középső szigetre, és egy-egy a többi csapat felé (két csapatnál két külön híd
+   * kerüli meg a középsőt). A hidak két csempe szélesek, így lehet rajtuk harcolni, és lehet barikádot építeni.
+   * Az eredmény: ISL = { teams, islands: [{ cx, cy, rx, ry, lantern: [tx, ty], spawn: [[tx, ty]…] }], center: { cx, cy, rx, ry } }.
+   */
+  function islandsLayout(B, teams) {
+    for (let y = 0; y < B.H; y++) for (let x = 0; x < B.MW; x++) B.set(x, y, 'z');
+    const blob = (cx, cy, rx, ry, seed) => {
+      for (let y = Math.floor(cy - ry - 2); y <= Math.ceil(cy + ry + 2); y++) for (let x = Math.floor(cx - rx - 2); x <= Math.ceil(cx + rx + 2); x++) {
+        const dx = (x - cx) / rx, dy = (y - cy) / ry, ang = Math.atan2(dy, dx);
+        if (Math.hypot(dx, dy) <= 1 + 0.07 * Math.sin(3 * ang + seed) + 0.05 * Math.sin(5 * ang + seed * 2)) B.set(x, y, '.');
+      }
+    };
+    const bridge = (x0, y0, x1, y1) => {
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) if (B.get(x, y) === 'z') B.set(x, y, '#');
+    };
+    const RX = 8.5, RY = 7.5, CR = 6.5;
+    let isl, center;
+    if (teams === 2) {
+      isl = [{ cx: 14, cy: 22, lantern: [8, 22], face: 0 }, { cx: 50, cy: 22, lantern: [56, 22], face: Math.PI }];
+      center = { cx: 32, cy: 22, rx: CR, ry: CR };
+      bridge(19, 21, 27, 22); bridge(37, 21, 45, 22);                       // középső út
+      bridge(13, 7, 14, 15); bridge(13, 7, 51, 8); bridge(49, 7, 50, 15);   // felső kerülőút
+      bridge(13, 29, 14, 37); bridge(13, 36, 51, 37); bridge(49, 29, 50, 37);   // alsó kerülőút
+    } else {
+      isl = [{ cx: 32, cy: 10, lantern: [32, 5], face: Math.PI / 2 }, { cx: 11, cy: 42, lantern: [6, 46], face: -Math.PI / 4 }, { cx: 53, cy: 42, lantern: [58, 46], face: -3 * Math.PI / 4 }];
+      center = { cx: 32, cy: 30, rx: CR, ry: CR };
+      bridge(31, 16, 32, 24);                                                 // felső – közép
+      bridge(19, 41, 31, 42); bridge(30, 35, 31, 42);                         // bal alsó – közép
+      bridge(33, 41, 45, 42); bridge(33, 35, 34, 42);                         // jobb alsó – közép
+      bridge(10, 9, 11, 35); bridge(10, 9, 24, 10);                           // bal alsó – felső
+      bridge(52, 9, 53, 35); bridge(40, 9, 53, 10);                           // jobb alsó – felső
+      bridge(10, 49, 11, 55); bridge(10, 54, 54, 55); bridge(52, 49, 53, 55); // bal alsó – jobb alsó
+    }
+    isl.forEach((q, i) => { q.rx = RX; q.ry = RY; blob(q.cx, q.cy, RX, RY, i * 1.7 + 0.4); });
+    blob(center.cx, center.cy, center.rx, center.ry, 2.9);
+    // Lebegő kődarabok az égen (nem érhetők el, csak díszek): kicsi szigetecskék fával vagy virággal
+    const rndI = prng(7000 + teams);
+    const voidAround = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (B.get(x + dx, y + dy) !== 'z') return false; return true; };
+    const islets = [];
+    for (let tries = 0; tries < 700 && islets.length < 16; tries++) {
+      const x = 3 + Math.floor(rndI() * (B.MW - 6)), y = 3 + Math.floor(rndI() * (B.H - 6)), r = 1 + Math.floor(rndI() * 3);
+      if (islets.some(q => Math.hypot(q.x - x, q.y - y) < 6 + q.r + r) || !voidAround(x, y, r + 3)) continue;
+      islets.push({ x, y, r });
+      for (let dy = -r - 1; dy <= r + 1; dy++) for (let dx = -r - 1; dx <= r + 1; dx++) { const a = Math.atan2(dy, dx); if (Math.hypot(dx, dy) <= r + 0.5 + 0.35 * Math.sin(a * 3 + x)) B.set(x + dx, y + dy, '.'); }
+    }
+    // A sziget pereme: ahol üres ég szomszédos, ott sziklaszél (jár rajta, de lelógó kőből van)
+    for (let y = 0; y < B.H; y++) for (let x = 0; x < B.MW; x++) {
+      if (B.get(x, y) !== '.') continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => B.get(x + dx, y + dy) === 'z')) B.set(x, y, 'i');
+    }
+    // A csapatok rajthelyei a lámpás körül (a sziget belseje felé)
+    for (const q of isl) {
+      q.spawn = [];
+      for (let k = 0; k < 8; k++) {            // egy kör a sziget közepe körül (a lámpás a szélén áll)
+        const a = k / 8 * Math.PI * 2 + 0.3, d = 3.1;
+        q.spawn.push([Math.round(q.cx + Math.cos(a) * d), Math.round(q.cy + Math.sin(a) * d)]);
+      }
+      B.set(q.lantern[0], q.lantern[1], '.');
+    }
+    // Díszek: fák, bokrok, virágok a szigeteken; két lámpás a csapatlámpás két oldalán; fa és virág a szigetecskéken
+    const rnd = prng(31 + teams * 17);
+    const interior = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const c = B.get(x + dx, y + dy); if (c === 'z' || c === 'i' || c === '#') return false; } return true; };
+    const keepOut = [];
+    for (const q of isl) { keepOut.push([q.lantern[0], q.lantern[1], 2.6]); for (const sp of q.spawn) keepOut.push([sp[0], sp[1], 1.5]); }
+    keepOut.push([center.cx, center.cy, 3.6]);                        // a középső tér (kút, kövezet)
+    const nearBridge = (x, y) => { for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (B.get(x + dx, y + dy) === '#') return true; return false; };
+    const freeSpot = (x, y, r) => B.get(x, y) === '.' && interior(x, y, r) && !nearBridge(x, y) && !keepOut.some(([kx, ky, kr]) => Math.hypot(kx - x, ky - y) < kr);
+    const scatter = (cx, cy, rx, ry, n, ch, r) => {
+      for (let tries = 0; tries < n * 14 && n > 0; tries++) {
+        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()), x = Math.round(cx + Math.cos(a) * d * rx), y = Math.round(cy + Math.sin(a) * d * ry);
+        if (freeSpot(x, y, r)) { B.set(x, y, ch); n--; }
+      }
+    };
+    const grove = (cx, cy, rx, ry) => {                                // fa-csoport bokrokkal és virágokkal körülötte
+      const gx = Math.round(cx + (rnd() - 0.5) * rx * 2), gy = Math.round(cy + (rnd() - 0.5) * ry * 2);
+      for (const [dx, dy, ch] of [[0, 0, 'T'], [2, 1, 'T'], [-1, 2, 'B'], [1, -2, 'B'], [-2, 0, 'B'], [3, -1, ',']]) if (freeSpot(gx + dx, gy + dy, 1)) B.set(gx + dx, gy + dy, ch);
+    };
+    for (const q of isl) {
+      for (let k = 0; k < 6; k++) grove(q.cx, q.cy, 5.5, 4.6);
+      scatter(q.cx, q.cy, 6.5, 5.5, 9, 'B', 1);
+      scatter(q.cx, q.cy, 7, 6, 26, ',', 1);
+      for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) if (B.get(q.lantern[0] + dx, q.lantern[1] + dy) === '.') B.set(q.lantern[0] + dx, q.lantern[1] + dy, '=');   // kövezett talp a lámpás alatt
+      for (const [dx, dy] of [[0, -2], [0, 2], [-2, 0], [2, 0]]) {      // lámpások a csapatlámpás mellett
+        const x = q.lantern[0] + dx, y = q.lantern[1] + dy;
+        if (B.get(x, y) === '.' && interior(x, y, 1) && ((dx !== 0) === (Math.abs(q.lantern[0] - q.cx) < Math.abs(q.lantern[1] - q.cy)))) B.set(x, y, 'L');
+      }
+    }
+    for (let k = 0; k < 6; k++) grove(center.cx, center.cy, 6, 6);
+    scatter(center.cx, center.cy, 6.5, 6.5, 8, 'B', 1);
+    scatter(center.cx, center.cy, 6.5, 6.5, 22, ',', 1);
+    for (const q of islets) {
+      if (B.get(q.x, q.y) === '.' && interior(q.x, q.y, 0)) B.set(q.x, q.y, rnd() < 0.6 ? 'T' : ',');
+    }
+    return { teams, islands: isl, center };
+  }
+  function islandsConfig(teams) {
+    return function (B) {
+      const ISL = islandsLayout(B, teams), c = ISL.center;
+      B.plaza(c.cx - 2, c.cy - 2, c.cx + 2, c.cy + 2, { well: [c.cx, c.cy], wellTile: true, board: false, lamps: true, floor: true });   // kövezett tér kúttal, sarkain lámpással
+      return {
+        forest: null, sparse: 0, flowers: 0, decorOnly: true, noFarm: true, edge: 'z', straightEdge: true, noEdge: () => false, islands: ISL,
+        plazaName: 'a középső szigeten', wellName: 'a középső szigeten', edgeName: 'a szélén',
+        starts: ISL.islands.flatMap(q => q.spawn).concat([[c.cx, c.cy]]),
+        places: [['a középső szigeten', c.cx - 7, c.cy - 7, c.cx + 7, c.cy + 7], ['a hidakon', 0, 0, B.MW, B.H]]
+      };
+    };
+  }
+  HUNT_LAYOUTS.szigetek2 = islandsConfig(2);
+  HUNT_LAYOUTS.szigetek3 = islandsConfig(3);
+
   /* ------------------------- lidércmocsár (csak vadászat): szigetek, pallók, kunyhók */
   HUNT_LAYOUTS.mocsar = function (B) {
     for (let y = 0; y < H; y++) B.hline(0, MAIN_W - 1, y, '~');
@@ -1437,7 +1561,7 @@
 
     return {
       MAIN_W, W, H,
-      MAP, GRID, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, STARTS, ROOFS, PROPS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS, SECRETS, HUNT: !!hunt,
+      MAP, GRID, ISLANDS: LAYOUT.islands || null, HOMES, RESIDENCES, LAMPS, GLOWS, SPAWNS, STARTS, ROOFS, PROPS, TASKS, BAKERY, BOARD, FISH_SPOTS, FARMS, SECRETS, HUNT: !!hunt,
       PLAZA, WELL, GALLOWS, GALLOWS_TILE, BAKERY_TILE, XMAS_TILE,
       tileAt, solidTile, setTile, blocked, move, areaAt, homeByDoor, inPlaza, placeName, homeRow, nearTile, sightBlocked, wallBetween, eyeY,
     /** Látják-e egymást (két játékos lába alapján, szemmagasságban) — a fal mindkét oldalon takar. */
@@ -1502,7 +1626,7 @@
     huntOnly: key => !!MAPS[key] && !LAYOUTS[key],
     /** Választható-e a térkép ebben a játékmódban (a nagy túlélőpálya csak túlélőversenyre, a vadászpálya faluként nem). */
     mapOk: (key, variant) => !!MAPS[key] && (variant === 'village' ? !!LAYOUTS[key]
-      : variant === 'sumo' || variant === 'spleef' ? MAPS[key].only === variant
+      : variant === 'sumo' || variant === 'spleef' || variant === 'islands' ? MAPS[key].only === variant
       : !MAPS[key].only || MAPS[key].only === variant),
     /** A mód saját pályája (túlélőverseny, sumo, spleef), ha van. */
     modeMap: variant => MODE_MAPS[variant] || null

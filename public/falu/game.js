@@ -441,7 +441,7 @@
           // A nagy felirat a szerepkártya bezárása után jön (különben egymásra kerülnek).
           const v = S.settings && S.settings.variant;
           const sub = v === 'sumo' ? '👊 Sumo — ' + F.MAP.name : v === 'spleef' ? '🌊 Spleef — ' + F.MAP.name : v === 'hunt' ? '🎯 Vadászat — ' + F.MAP.name : v === 'hide' ? '🙈 Bújócska — ' + F.MAP.name : v === 'bomb' ? '💥 Bombás fogócska — ' + F.MAP.name
-            : v === 'survive' ? '⚔️ Túlélőverseny — ' + F.MAP.name : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
+            : v === 'survive' ? '⚔️ Túlélőverseny — ' + F.MAP.name : v === 'islands' ? '🏮 Lámpásszigetek — ' + (S.settings.islands || '2v2') : F.MAP.emoji + ' ' + F.MAP.name + ' · 1. nap';
           let shown = false;
           const show = () => { if (shown) return; shown = true; document.removeEventListener('rolecardclosed', show); BANNER.show('A játék elkezdődött', { sub }); };
           document.addEventListener('rolecardclosed', show);
@@ -499,6 +499,7 @@
       case 'fx':
         if (FX && !ARENA.skipFx(m)) FX.effect(m, listener(), S.myId, ents);
         ARENA.onFx(m); RING.onFx(m);
+        if (m.kind === 'taunt' && m.seen) wobbleAt(m.x, m.y);   // bújócska: fütyüléskor a bújó álcája megrezzen
         {
           // Akit eltaláltak, egy pillanatra fehéren felvillan; a közelben eldördülő lövés kicsit megrázza a képet.
           const vic = ents.get(m.hit || m.victim);
@@ -869,7 +870,7 @@
     }
     // Templomtorony és díszek a házakon (kémény, virágláda / koszorú / pókháló — térképenként)
     const theme = F.MAP.theme || {};
-    this.cameras.main.setBackgroundColor(theme.indoor ? '#050406' : theme.roofSnow ? '#101b26' : '#0b1d10');   // a pálya széle mögött ne fekete sáv legyen
+    this.cameras.main.setBackgroundColor(theme.sky ? '#080c22' : theme.indoor ? '#050406' : theme.roofSnow ? '#101b26' : '#0b1d10');   // a pálya széle mögött ne fekete sáv legyen
     this.textures.addCanvas('tower', ART.towerTexture(theme));
     const deco = ART.decorTextures();
     for (const k of Object.keys(deco)) this.textures.addCanvas(k, deco[k]);
@@ -1154,6 +1155,12 @@
    * A pályán álló tárgyak: csalitárgyak és (a keresőknek) az álcázott bújók — a szerver egy listában,
    * névtelenül küldi őket, így itt sem lehet tudni, melyik a játékos. Falon át és más helyiségbe nem látszanak.
    */
+  /** Fütyüléskor (a bújó „Kukucs!”-a) az álcázott bújó tárgya kicsit megrázkódik — aki jól figyel, kiszúrja. */
+  function wobbleAt(x, y) {
+    const until = performance.now() + 1800;
+    if (scene && scene.propSprites) for (const o of scene.propSprites.values()) if (Math.hypot(o.x - x, o.y - y) < 2.5) o.wobble = until;
+    for (const [, e] of ents) if ((e.flags & 131072) && Math.hypot(e.x - x, e.y - y) < 2.5) e.wobble = until;
+  }
   function drawProps(sc, vp, k) {
     const list = S.props || [];
     const keep = new Set();
@@ -1173,7 +1180,8 @@
       const moving = Math.hypot(o.tx - o.x, o.ty - o.y) > 0.4;
       if (Math.hypot(o.tx - o.x, o.ty - o.y) > 64) { o.x = o.tx; o.y = o.ty; } else { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; }
       const seen = o.area === vp.area && !hiddenBehind(o, null, vp);
-      o.spr.setVisible(seen).setPosition(o.x, o.y).setDepth(o.y).setAngle(moving ? Math.sin(t / 90) * 4 : 0);
+      const wob = o.wobble > t;
+      o.spr.setVisible(seen).setPosition(o.x, o.y - (wob ? Math.abs(Math.sin(t / 80)) * 2.5 : 0)).setDepth(o.y).setAngle(wob ? Math.sin(t / 55) * 9 : moving ? Math.sin(t / 90) * 4 : 0);
     }
   }
 
@@ -1188,7 +1196,9 @@
     if (box.dataset.sec !== String(sec)) { box.dataset.sec = sec; $('blindSec').textContent = sec; }
   }
 
-  const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök' };
+  const PROP_NAMES = { barrel: 'hordó', crate: 'láda', sack: 'zsák', hay: 'szénakazal', bush: 'bokor', pumpkin: 'tök',
+    stump: 'tuskó', stone: 'kő', bucket: 'vödör', chair: 'szék', flowerpot: 'virágcserép', mushroom: 'gomba', tombstone: 'sírkő', anvil: 'üllő',
+    signpost: 'útjelző tábla', cauldron: 'üst', chest: 'kincsesláda', beehive: 'méhkas', scarecrow: 'madárijesztő', wheelbarrow: 'talicska' };
   const propIcons = {};
   const propIcon = kind => propIcons[kind] || (propIcons[kind] = ART.hideProps()[kind].toDataURL());
 
@@ -2167,9 +2177,10 @@
       const pass = e.sprite.texture.has(40);   // vannak-e a lapon köztes járáskockák (embernek igen, farkasnak nem)
       const frame = disg ? 0 : ART.walkFrame(e.dir, time, e.moving && !dying, pass);
       e.sprite.setVisible(visible).setPosition(ex, ey).setFrame(frame).setDepth(e.y)
-        .setAngle(disg ? (e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
+        .setAngle(disg ? (e.wobble > performance.now() ? Math.sin(time / 55) * 9 : e.moving ? Math.sin(time / 90) * 4 : 0) : dying || asleep ? 90 : 0)
         .setAlpha(ghost ? 0.45 : e.online === false ? 0.35 : scent ? 0.7 : 1);
       // Járás közben lépésenként egy képpontnyit „ugrik”, állva lassan lélegzik.
+      if (disg && e.wobble > performance.now()) e.sprite.y -= Math.abs(Math.sin(time / 80)) * 2.5;
       if (e.moving && !disg && !dying && !asleep && !ghost && !pass) e.sprite.y -= Math.floor(time / 115) % 2;   // farkasnál (köztes kockák nélkül)
       if (e.flashUntil > performance.now()) e.sprite.setTintFill(0xffffff);
       else if (dying) e.sprite.setTint(0xff8a8a);

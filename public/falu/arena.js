@@ -17,8 +17,9 @@ window.FALU_ARENA = function (C) {
   let mine = null;         // a saját állapotom: hp, hot, sel, eq, def, ready, draw, block, use
   let loot = [], chests = [], arrowList = [];
   let rows = {};           // a pillanatképből: id → [páncél, kézben, hp×2, állapot]
+  let islBars = new Map(), lanternSpr = new Map(), respawnAt = 0, respEl = null;   // lámpásszigetek: barikádok, lámpások, újraélés
   let kb = null;           // hátralökés: { x0, y0, x1, y1, t0, ms }
-  const inp = { atk: false, block: false, touch: null, swingAt: 0 };
+  const inp = { atk: false, block: false, touch: null, swingAt: 0, shift: false };
   let invOpen = false, invPick = null, labelAt = 0, lastSel = -1;
   let lootSpr = new Map(), chestSpr = new Map(), arrowSpr = new Map(), gfx = null;
 
@@ -159,18 +160,36 @@ window.FALU_ARENA = function (C) {
     switch (m.t) {
       case 'sv': {
         const hadFeast = pub && pub.feast;
+        const hadAlert = isl() ? isl().teams.map(t => t.alert) : [];
         pub = m;
         if (m.feast && !hadFeast) SND.play('bell');
+        if (m.isl) { syncBars(m.isl.bars); m.isl.teams.forEach((t, i) => { if (t.alert && !hadAlert[i] && t.i === myTeam()) { SND.play('bell'); } }); }
         showButtons(true);
         renderHud();
         return true;
       }
+      case 'islBar': {
+        for (const [x, y, team] of (m.add || [])) addBar(x, y, team);
+        for (const [x, y, floor] of (m.del || [])) delBar(x, y, floor);
+        return true;
+      }
+      case 'respawn':
+        S.alive = true; S.dying = 0; respawnAt = 0; kb = null; inp.atk = false; inp.block = false;
+        if (respEl) respEl.hidden = true;
+        { const db = $('deadBanner'); if (db) db.hidden = true; }
+        renderHud();
+        return true;
       case 'svme': {
         const prev = mine;
         mine = m;
         // a saját előrejelzésünket a szerver felülírja, de a suhintás újratöltését nem rövidítjük meg
         if (prev && prev.ready > m.ready && inp.swingAt > performance.now() - 500) mine.ready = prev.ready;
         if (prev && m.hp < prev.hp) hurtFlash(prev.hp - m.hp);
+        if (m.stam != null) {
+          if (Math.abs(m.stam - sp.st) > 10) sp.st = m.stam;
+          const left = m.tired - C.serverNow();
+          if (left > 0 && performance.now() >= sp.tiredUntil) sp.tiredUntil = performance.now() + left;
+        }
         if (prev && JSON.stringify(prev.eq) !== JSON.stringify(m.eq)) popSlotEq();
         if (prev) {
           // új epikus / legendás holmi a táskában vagy magadon: nagy felirat
@@ -185,6 +204,12 @@ window.FALU_ARENA = function (C) {
         if (invOpen) renderInv();
         return true;
       }
+      case 'run': {
+        sp.st = m.stam;
+        const left = m.tired - C.serverNow();
+        if (left > 0) { sp.tiredUntil = performance.now() + left; sp.run = false; inp.shift = false; }
+        return true;
+      }
       case 'loot': loot = m.list; syncLoot(); return true;
       case 'chests': chests = m.list; syncChests(); return true;
       case 'kb':
@@ -193,8 +218,16 @@ window.FALU_ARENA = function (C) {
         return true;
       case 'ko':
         S.alive = false; S.dying = 0;
-        inp.atk = false; inp.block = false; kb = null;
-        C.UI.onDead('Kiestél. Szellemként nézheted a többieket — a többi szellemmel beszélgethetsz.');
+        inp.atk = false; inp.block = false; kb = null; sp.run = false; sp.st = 100; sp.tiredUntil = 0;
+        if (m.respawn) {   // lámpásszigetek: ég a lámpásotok, hamarosan újraélsz
+          respawnAt = performance.now() + m.respawn;
+          C.BANNER.show('Kiestél!', { theme: 'red', sub: esc(m.text || '') + ' Újraélsz a lámpásodnál…', ms: 1800 });
+          SND.play('defeat');
+          renderHud(); closeInv();
+          return true;
+        }
+        respawnAt = 0; if (respEl) respEl.hidden = true;
+        C.UI.onDead(isl() ? 'Kiestél — a csapatod lámpása már nem ég. Szellemként nézheted a többieket.' : 'Kiestél. Szellemként nézheted a többieket — a többi szellemmel beszélgethetsz.');
         C.BANNER.show('Kiestél!', { theme: 'red', sub: m.text ? esc(m.text) : m.zone ? 'A szűkülő kör széle végzett veled.' : m.by ? esc(m.by) + ' legyőzött.' : 'Elfogyott az életerőd.', ms: 2800 });
         SND.play('defeat');
         renderHud(); closeInv();
@@ -218,11 +251,22 @@ window.FALU_ARENA = function (C) {
     if (m.kind === 'svSwing' && e && m.by !== S.myId) startSwing(e, m.ang, m.w);
     if (m.kind === 'svHit') {
       if (e) { e.flashUntil = performance.now() + 110; e.hitAt = performance.now(); }
-      floatText(m.x, m.y - 22, '-' + fmt(m.dmg) + (m.crit ? '!' : ''), m.crit ? '#ffd84a' : m.id === S.myId ? '#ff6a5a' : '#ffffff', m.crit);
-      if (m.by === S.myId && m.id !== S.myId) SND.play('hit', { vol: 0.5 });   // te találtál: kis visszajelzés
-      if (m.id === S.myId && m.k !== 'zone') scene().cameras.main.shake(90, 0.004 + Math.min(0.006, m.dmg * 0.001));
+      const mineHit = m.by === S.myId && m.id !== S.myId;
+      const heavy = mineHit && (m.dmg >= 3 || m.crit || !!heldIt().stun);   // buzogány, bárd, kritikus: nagyobb hatás
+      floatText(m.x, m.y - 22, '-' + fmt(m.dmg) + (m.crit ? '!' : ''), m.crit ? '#ffd84a' : m.id === S.myId ? '#ff6a5a' : heavy ? '#ffb347' : '#ffffff', m.crit || heavy);
+      if (mineHit) {
+        SND.play('hit', { vol: heavy ? 0.8 : 0.5 });   // te találtál
+        if (heavy) SND.play('thud', { vol: 0.7 });
+        if (e) e.flashUntil = performance.now() + (heavy ? 200 : 140);
+        floatText(m.x, m.y - 10, '✖', heavy ? '#ff5a3a' : '#ffffff', true);   // találat-jelző a célponton
+        const n = heavy ? 9 : 4;
+        for (let i = 0; i < n; i++) glint(m.x + Math.cos(i / n * 6.283) * (heavy ? 9 : 5), m.y - 10 + Math.sin(i / n * 6.283) * (heavy ? 9 : 5), heavy ? 0xffa040 : 0xffffff);
+        hitmark(heavy);
+      }
+      if (m.id === S.myId && m.k !== 'zone') edgeFlash(m.dmg);   // nem rázzuk a képet: a hátralökéssel együtt ugrált
     }
-    if (m.kind === 'svBlock' && e) e.blockFlash = performance.now() + 140;
+    if (m.kind === 'svBlock' && e) { e.blockFlash = performance.now() + 140; floatText(m.x, m.y - 26, 'Kivédve', '#9fd0ff'); }
+    if (m.kind === 'svStun') floatText(m.x, m.y - 34, 'Szédül!', '#fff08a', true);
     if (m.kind === 'svHeal') floatText(m.x, m.y - 22, '+' + fmt(m.n / 2) + ' szív', '#9fe59a');
   }
 
@@ -232,8 +276,9 @@ window.FALU_ARENA = function (C) {
   function attackDown(ang) {
     if (!alive() || waiting()) return;
     if (ang != null) { me.aim = ang; }
-    inp.atk = true;
     const it = heldIt();
+    if (it.kind === 'block') { if (isl()) placeBar(); return; }   // barikád a kézben: kattintásra lerakod
+    inp.atk = true;
     if (it.kind === 'bow') {
       if (!hasArrow()) { C.toast('Nincs nyílvessződ.'); return; }
       if (mine.block || mine.draw) return;
@@ -326,7 +371,7 @@ window.FALU_ARENA = function (C) {
 
   function pointerDown(p, w) {
     if (!alive()) return false;
-    if (p.rightButtonDown && p.rightButtonDown()) { setBlock(true); return true; }
+    if (p.rightButtonDown && p.rightButtonDown()) { if (heldIt().kind === 'block') { if (isl()) placeBar(); return true; } setBlock(true); return true; }
     if (p.button !== 0) return false;
     if (clickPick(w)) return true;
     if (p.wasTouch) inp.touch = p;
@@ -342,10 +387,16 @@ window.FALU_ARENA = function (C) {
     return true;
   }
   function onKey(e, down) {
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      if (!active() && !tagOn()) { inp.shift = false; return false; }
+      if (down && !e.repeat) inp.shift = true; else if (!down) inp.shift = false;
+      return false;
+    }
     if (!active()) return false;
     if (down && e.code === 'Escape' && invOpen) { closeInv(); return true; }
     if (down && (e.code === 'Tab' || e.code === 'KeyI')) { e.preventDefault(); if (!e.repeat) toggleInv(); return true; }
     if (down && e.code === 'KeyM' && !e.repeat) { mmHidden = !mmHidden; minimap(performance.now()); return true; }
+    if (down && !e.repeat && e.code === 'KeyB' && isl() && alive()) { selectBar(); return true; }
     if (!S.alive) return false;
     const emotes = $('emoteMenu');
     if (/^Digit[1-6]$/.test(e.code) && (!emotes || emotes.hidden)) { if (down && !e.repeat) select(Number(e.code.slice(5)) - 1); return true; }
@@ -358,7 +409,7 @@ window.FALU_ARENA = function (C) {
     return true;
   }
   /** Ha elengedi az ablakot (más fülre vált), ne maradjon felemelt pajzs vagy felajzott íj. */
-  function release() { if (inp.block) setBlock(false); if (inp.atk) attackUp(); inp.touch = null; }
+  function release() { inp.shift = false; if (inp.block) setBlock(false); if (inp.atk) attackUp(); inp.touch = null; }
 
   /* ---------------------------------------------------------------- mozgás */
 
@@ -370,7 +421,49 @@ window.FALU_ARENA = function (C) {
     if (k >= 1) kb = null;
     return p;
   }
-  function speedMul() {
+  /** Futás (Shift): gyorsabb, fogy a kitartás; kifulladva lassabb. Ugyanazok az értékek, mint a szerveren (SV_SPRINT). */
+  const SPR = { mul: 1.45, drain: 20, regen: 14, tiredRegen: 6, tiredMul: 0.7, tiredMs: 2500, delay: 700, min: 12 };
+  const sp = { run: false, st: 100, tiredUntil: 0, regenAt: 0 };
+  const tagOn = () => !!S.bomb && S.phase === 'play' && !!S.alive;   // bombás fogócska: ott is lehet futni
+  const canRun = () => alive() || tagOn();
+  function setRun(on) {
+    if (on === sp.run) return;
+    sp.run = on;
+    C.send({ t: 'spr', on: on ? 1 : 0 });
+  }
+  function sprintFrame(dt) {
+    const now = performance.now();
+    if (!canRun()) { sp.run = false; inp.shift = false; const b0 = $('svStam'), b1 = $('runBar'); if (b0) b0.style.opacity = '0'; if (b1) b1.style.opacity = '0'; return; }
+    const tired = now < sp.tiredUntil;
+    if (inp.shift && !sp.run && !tired && sp.st >= SPR.min) setRun(true);
+    if (!inp.shift && sp.run) setRun(false);
+    if (sp.run && me.moving && !tired) {
+      sp.st -= SPR.drain * dt; sp.regenAt = now + SPR.delay;
+      if (sp.st <= 0) {
+        sp.st = 0; sp.tiredUntil = now + SPR.tiredMs; inp.shift = false; setRun(false);
+        floatText(me.x, me.y - 30, 'Kifulladtál!', '#ffb36a', true);
+      }
+    } else if (now >= sp.regenAt) sp.st = Math.min(100, sp.st + (tired ? SPR.tiredRegen : SPR.regen) * dt);
+    let bar = $('svStam');
+    if (!alive()) {                                         // fogócska: önálló sáv a képernyő alján
+      bar = $('runBar');
+      if (!bar) {
+        bar = document.createElement('div'); bar.id = 'runBar';
+        bar.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);width:200px;height:8px;border-radius:4px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);overflow:hidden;opacity:0;transition:opacity .3s;z-index:30;pointer-events:none';
+        bar.innerHTML = '<b style="display:block;height:100%;width:100%;background:#7fd66a"></b>';
+        document.body.appendChild(bar);
+      }
+    } else { const o = $('runBar'); if (o) o.style.opacity = '0'; }
+    if (bar) {
+      bar.style.opacity = sp.st < 99.5 || sp.run ? '1' : '0';
+      const b = bar.firstChild;
+      b.style.width = Math.max(0, sp.st) + '%';
+      b.style.background = tired ? '#e0603a' : sp.st < 30 ? '#e8b84a' : '#7fd66a';
+    }
+  }
+  const runMul = () => (!canRun() ? 1 : performance.now() < sp.tiredUntil ? SPR.tiredMul : sp.run && me.moving ? SPR.mul : 1);
+  const speedMul = () => speedMulBase() * runMul();
+  function speedMulBase() {
     if (!alive()) return 1;
     if (inp.block && mine.eq.off) return 0.55;
     const fast = mine.buff && mine.buff.spd > C.serverNow() ? 1.3 : 1;
@@ -405,7 +498,8 @@ window.FALU_ARENA = function (C) {
 
   // A pálya csempéi egy-egy képpontként (fa, víz, út, szikla…); fölötte a kör, az aranyláda és te.
   const MM_COL = { T: '#24461f', B: '#2f5a28', '~': '#2f5f99', '#': '#8a6a3a', ':': '#9a7a52', '=': '#8b8682', '_': '#cdb880', '^': '#6d6a66',
-                   V: '#4a4650', U: '#4a4650', P: '#6a5638', L: '#f0c050', '+': '#9a9aa0', b: '#6a5638', v: '#6a5638', t: '#6a5638', o: '#6a5638' };
+                   V: '#4a4650', U: '#4a4650', P: '#6a5638', L: '#f0c050', '+': '#9a9aa0', b: '#6a5638', v: '#6a5638', t: '#6a5638', o: '#6a5638',
+                   z: '#080c22', i: '#4d8a3c', C: '#c9a06a' };
   let mm = null, mmHidden = false;
   function minimap(time) {
     const box = $('svMap');
@@ -429,11 +523,13 @@ window.FALU_ARENA = function (C) {
     mm.at = time;
     const g = $('svMapFg').getContext('2d'), s = mm.k / T, z = pub.zone, t = C.serverNow();
     g.clearRect(0, 0, mm.w, mm.h);
-    const r = zoneR(z, t);
-    g.save(); g.beginPath(); g.rect(0, 0, mm.w, mm.h); g.arc(z[0] * s, z[1] * s, r * s, 0, Math.PI * 2, true); g.fillStyle = 'rgba(160,20,30,.35)'; g.fill('evenodd'); g.restore();
+    const r = z ? zoneR(z, t) : 0;
+    if (z) { g.save(); g.beginPath(); g.rect(0, 0, mm.w, mm.h); g.arc(z[0] * s, z[1] * s, r * s, 0, Math.PI * 2, true); g.fillStyle = 'rgba(160,20,30,.35)'; g.fill('evenodd'); g.restore();
     g.strokeStyle = '#ff5a4a'; g.lineWidth = 1; g.beginPath(); g.arc(z[0] * s, z[1] * s, r * s, 0, Math.PI * 2); g.stroke();
     if (t >= z[4] - 15000 && t < z[5]) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([2, 2]); g.beginPath(); g.arc(z[0] * s, z[1] * s, z[3] * s, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    }
     if (pub.feast) { g.fillStyle = Math.floor(time / 300) % 2 ? '#ffd84a' : '#fff6c8'; g.fillRect(pub.feast.x * s - 2, pub.feast.y * s - 2, 4, 4); }
+    if (pub.isl) islMinimap(g, s, time);
     if (S.alive && C.area() === 0) {
       const x = me.x * s, y = me.y * s, a = me.aim == null ? Math.PI / 2 : me.aim;
       g.fillStyle = '#fff2b0'; g.strokeStyle = '#1a1216';
@@ -647,9 +743,10 @@ window.FALU_ARENA = function (C) {
   function frame(time, dt, vp, level) {
     const sc = scene();
     if (!sc) return;
-    if (!active()) { if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); } document.body.classList.remove('sv-out'); countdown(); minimap(time); return; }
+    sprintFrame(dt);
+    if (!active()) { if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); if (gfx.team) gfx.team.clear(); } document.body.classList.remove('sv-out'); countdown(); minimap(time); return; }
     if (!gfx || gfx.scene !== sc) {
-      gfx = { scene: sc, zone: sc.add.graphics().setDepth(DARK - 2), edge: sc.add.graphics().setDepth(DARK + 2), aim: sc.add.graphics().setDepth(DARK + 3) };
+      gfx = { scene: sc, team: sc.add.graphics().setDepth(0.6), zone: sc.add.graphics().setDepth(DARK - 2), edge: sc.add.graphics().setDepth(DARK + 2), aim: sc.add.graphics().setDepth(DARK + 3) };
       syncLoot(); syncChests();   // (új jelenetnél a sceneChanged már kiürítette a listákat — ami megvan, az marad)
     }
     const t = C.serverNow(), night = level > 0.5 && vp.area === 0;
@@ -667,10 +764,11 @@ window.FALU_ARENA = function (C) {
       if (s.glow) s.glow.setVisible(v && !s.open).setAlpha((s.kind === 'plain' ? 0.25 : 0.45) + 0.2 * Math.sin(time / 260 + s.x));
     }
     drawArrows(sc, vp);
+    if (pub.isl) islFrame(sc, vp, time, t);
     // a kör: kívül vöröses köd, a szélén izzó vonal; szűkülés közben halványan a végső kör is
-    const z = pub.zone, r = zoneR(z, t);
+    const z = pub.zone, r = z ? zoneR(z, t) : 0;
     gfx.zone.clear(); gfx.edge.clear();
-    if (vp.area === 0 && r < 2000) {
+    if (z && vp.area === 0 && r < 2000) {
       gfx.zone.lineStyle(1600, 0x7a1424, 0.26).strokeCircle(z[0], z[1], r + 800);
       gfx.edge.lineStyle(2, 0xff5a4a, 0.55 + 0.3 * Math.sin(time / 200)).strokeCircle(z[0], z[1], r);
       if (t >= z[4] - 15000 && t < z[5]) gfx.edge.lineStyle(1, 0xffffff, 0.22).strokeCircle(z[0], z[1], z[3]);   // ide szűkül majd
@@ -680,7 +778,7 @@ window.FALU_ARENA = function (C) {
       gfx.edge.lineStyle(1.5, 0xffd84a, 0.8).strokeCircle(pub.feast.x, pub.feast.y - 4, 12 * p);
     }
     // kint vagy a körön: piros szél és egy nyíl befelé
-    const out = alive() && Math.hypot(me.x - z[0], me.y - z[1]) > r && area0();
+    const out = !!z && alive() && Math.hypot(me.x - z[0], me.y - z[1]) > r && area0();
     document.body.classList.toggle('sv-out', out);
     gfx.aim.clear();
     if (out) {
@@ -717,7 +815,7 @@ window.FALU_ARENA = function (C) {
     const hud = $('hud');
     const box = document.createElement('div');
     box.id = 'svHud'; box.hidden = true;
-    box.innerHTML = '<div id="svBuffs"></div><div id="svLabel"></div><div class="sv-bars"><div id="svHearts"></div><div id="svArmor"></div></div><div id="svHot"></div>';
+    box.innerHTML = '<div id="svBuffs"></div><div id="svLabel"></div><div class="sv-bars"><div id="svHearts"></div><div id="svArmor"></div></div><div id="svStam" style="height:6px;width:100%;max-width:180px;margin:3px auto 0;border-radius:3px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);overflow:hidden;opacity:0;transition:opacity .3s" title="Kitartás — Shift: futás"><b style="display:block;height:100%;width:100%;background:#7fd66a"></b></div><div id="svBarCt" hidden style="margin:4px auto 0;text-align:center;font-size:.8rem;color:#f0dcb0;text-shadow:0 1px 2px #000"></div><div id="svHot"></div>';
     hud.appendChild(box);
     const top = document.createElement('div'); top.id = 'svTop'; top.hidden = true; hud.appendChild(top);
     const inv = document.createElement('div'); inv.id = 'svInv'; inv.hidden = true; hud.appendChild(inv);
@@ -748,6 +846,131 @@ window.FALU_ARENA = function (C) {
     hold('tAtk', () => attackDown(assist(me.aim)), () => attackUp(heldIt().kind === 'bow' ? assist(me.aim) : null));
     hold('tBlk', () => setBlock(true), () => setBlock(false));
     hold('tInv', () => toggleInv());
+    initDrag();
+    initTip();
+  }
+
+  /** A célkereszt megvillan, ha te találtál (nehéz ütésnél nagyobb, piros). */
+  let hmEl = null;
+  function hitmark(heavy) {
+    if (!hmEl) {
+      hmEl = document.createElement('div');
+      hmEl.style.cssText = 'position:fixed;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none;z-index:41;opacity:0;font:900 38px/46px sans-serif;text-align:center;text-shadow:0 0 6px #000,0 0 2px #000';
+      hmEl.textContent = '✖';
+      document.body.appendChild(hmEl);
+    }
+    hmEl.style.color = heavy ? '#ff5a3a' : '#fff';
+    hmEl.animate([{ opacity: 1, transform: 'scale(' + (heavy ? 1.5 : 1.15) + ')' }, { opacity: 0, transform: 'scale(.8)' }], { duration: heavy ? 380 : 220, easing: 'ease-out' });
+  }
+
+  /** Találatkor vörös szegély villan (a kamera nem mozdul, így nem ugrál a kép). */
+  let hurtEl = null;
+  function edgeFlash(dmg) {
+    if (!hurtEl) {
+      hurtEl = document.createElement('div');
+      hurtEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:40;opacity:0;box-shadow:inset 0 0 90px 24px rgba(220,30,20,.75)';
+      document.body.appendChild(hurtEl);
+    }
+    const peak = Math.min(0.9, 0.35 + dmg * 0.08);
+    hurtEl.animate([{ opacity: peak }, { opacity: 0 }], { duration: 320, easing: 'ease-out' });
+  }
+
+  /**
+   * Húzogatás egérrel és érintéssel: gyorstáska-hely másikra húzva csere, a táskán/sávon kívülre húzva eldobás
+   * (a felszerelt páncélt, pajzsot is ki lehet húzni). Rövid kattintás a régi módon működik.
+   */
+  /** Egér a tárgy fölött: név, ritkaság, leírás és az adatai (sebzés, hatótáv, védelem…) egy buborékban. */
+  function initTip() {
+    const tip = document.createElement('div');
+    tip.style.cssText = 'position:fixed;z-index:9998;pointer-events:none;display:none;max-width:240px;padding:8px 10px;border-radius:8px;' +
+      'background:rgba(18,14,22,.96);border:1px solid rgba(216,178,107,.6);color:#eee;font-size:.82rem;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.6)';
+    document.body.appendChild(tip);
+    let cur = null;
+    const hide = () => { tip.style.display = 'none'; cur = null; };
+    const html = key => {
+      const h = itemAt(key), it = h && IT[h.k];
+      if (!it) return key === 'off' || I.SLOT_NAMES[key] ? '<b>' + esc(I.SLOT_NAMES[key] || 'Pajzs') + '</b><div style="opacity:.7">üres hely</div>' : '';
+      const hint = key[0] === 'h' ? 'Kattintás: kézbe · Húzás: csere · Kihúzva a táskából: eldobás · Jobb gomb: eldob' : 'Kihúzva a táskából: eldobás';
+      return '<b style="color:' + rarOf(it).color + '">' + esc(it.name) + '</b> <span style="opacity:.7">· ' + rarOf(it).name + '</span>' +
+        (it.desc ? '<div style="margin:3px 0;opacity:.85">' + esc(it.desc) + '</div>' : '') +
+        '<table style="width:100%;border-collapse:collapse">' + statsOf(h).map(([k, v]) => '<tr><td style="opacity:.7;padding-right:10px">' + esc(k) + '</td><td style="text-align:right"><b>' + esc(v) + '</b></td></tr>').join('') + '</table>' +
+        '<div style="margin-top:5px;font-size:.72rem;opacity:.55">' + hint + '</div>';
+    };
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch' || drag && drag.on || !alive()) { if (cur) hide(); return; }
+      const el = e.target.closest && e.target.closest('#svInv [data-s], #svHot [data-i]');
+      const key = el && slotKey(el);
+      if (!key || key === 'lamp') { if (cur) hide(); return; }
+      const h = itemAt(key), sig = key + (h ? h.k + (h.n || '') + (h.d == null ? '' : Math.round(h.d)) : '');
+      if (sig !== cur) { tip.innerHTML = html(key); cur = sig; }
+      tip.style.display = 'block';
+      const w = tip.offsetWidth, ht = tip.offsetHeight;
+      tip.style.left = Math.max(4, Math.min(innerWidth - w - 4, e.clientX + 14)) + 'px';
+      tip.style.top = Math.max(4, e.clientY - ht - 14 < 4 ? e.clientY + 18 : e.clientY - ht - 14) + 'px';
+    });
+    window.addEventListener('pointerdown', hide);
+    window.addEventListener('blur', hide);
+  }
+  let drag = null;
+  const slotKey = el => {
+    const sv = el.closest('#svHot'), inv = el.closest('#svInv');
+    if (inv && el.dataset.s) return el.dataset.s;
+    if (sv && el.dataset.i != null) return /^\d$/.test(el.dataset.i) ? 'h' + el.dataset.i : el.dataset.i === 'off' ? 'off' : null;
+    return null;
+  };
+  const itemAt = key => (!mine || !key ? null : key[0] === 'h' && /^h\d$/.test(key) ? mine.hot[Number(key[1])] : mine.eq[key]);
+  function initDrag() {
+    const st = document.createElement('style');
+    st.textContent = '#svInv .inv-slot,#svHot .inv-slot{touch-action:none;user-select:none;-webkit-user-drag:none}#svInv img,#svHot img{-webkit-user-drag:none;pointer-events:none}.sv-buff.ending{animation:svEnd .45s ease-in-out infinite alternate}@keyframes svEnd{to{opacity:.35}}';
+    document.head.appendChild(st);
+    window.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('#svInv, #svHot')) e.preventDefault(); });
+    window.addEventListener('pointerdown', e => {
+      if (e.button || !alive()) return;
+      const el = e.target.closest && e.target.closest('#svInv [data-s], #svHot [data-i]');
+      const key = el && slotKey(el);
+      if (!key || !itemAt(key)) return;
+      drag = { key, x: e.clientX, y: e.clientY, on: false, ghost: null };
+    });
+    window.addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (!drag.on) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return;
+        const it = IT[(itemAt(drag.key) || {}).k];
+        if (!it) { drag = null; return; }
+        drag.on = true; invPick = null;
+        const g = document.createElement('div');
+        g.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;width:44px;height:44px;margin:-22px 0 0 -22px;opacity:.9;filter:drop-shadow(0 4px 6px #000)';
+        g.innerHTML = ICONS.html(iconOf(it));
+        const im = g.firstElementChild; if (im) { im.style.width = '40px'; im.style.height = '40px'; }
+        document.body.appendChild(g); drag.ghost = g;
+      }
+      drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
+      const tgt = document.elementFromPoint(e.clientX, e.clientY), over = tgt && tgt.closest('#svInv, #svHot');
+      drag.ghost.style.outline = over ? '' : '2px dashed #ff6a5a';   // vörös keret: itt elengedve eldobod
+    });
+    const end = e => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      if (!d.on) return;
+      if (d.ghost) d.ghost.remove();
+      // a húzás végén jövő „click” ne válasszon ki / ne váltson fegyvert
+      const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, true), 0);
+      if (e.type === 'pointercancel' || !alive()) return;
+      const tgt = document.elementFromPoint(e.clientX, e.clientY);
+      const slot = tgt && tgt.closest('#svInv [data-s], #svHot [data-i]');
+      const to = slot && slotKey(slot);
+      if (slot && to) {
+        if (to !== d.key && /^h\d$/.test(d.key) && /^h\d$/.test(to)) { C.send({ t: 'swap', i: Number(d.key[1]), j: Number(to[1]) }); SND.play('click'); }
+      } else if (!tgt || !tgt.closest('#svInv, #svHot, #touch')) {
+        C.send({ t: 'drop', s: d.key });
+        SND.play('click');
+      }
+      if (invOpen) renderInv();
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   function slotHtml(h, i, sel) {
@@ -766,6 +989,7 @@ window.FALU_ARENA = function (C) {
     hudEls();
     const on = active() && S.alive && !!mine;
     $('svHud').hidden = !on;
+    { const bc = $('svBarCt'); if (bc) { const show = on && !!(pub && pub.isl) && !!mine; bc.hidden = !show; if (show) bc.innerHTML = ICONS.html('log') + ' <b>' + (mine.bar | 0) + '</b>/' + pub.isl.max + ' <small>· B: kézbe veszed, kattintás: lerakod</small>'; } }
     $('svTop').hidden = !active();
     document.body.classList.toggle('sv', active());
     if (!active()) { closeInv(); showButtons(false); }
@@ -788,7 +1012,7 @@ window.FALU_ARENA = function (C) {
     hot += '<button class="inv-slot sv-slot lamp' + (S.huntLamp !== false ? ' on' : ' empty') + '" data-i="lamp" title="Lámpás — F: be / ki">' + ICONS.html('lantern') + (C.touch ? '' : '<span class="key">F</span>') + '</button>';
     $('svHot').innerHTML = hot;
     const h = heldItem(), it = h ? IT[h.k] : null;
-    $('svLabel').textContent = it ? it.name + (it.kind === 'food' ? ' — kattints: ' + (it.icon === 'potion' ? 'megiszod' : 'megeszed') : it.kind === 'bow' ? (hasArrow() ? ' — tartsd nyomva, engedd el' : ' — nincs nyílvessződ') : it.kind === 'xbow' ? (hasArrow() ? ' — kattints: lő' : ' — nincs nyílvessződ') : '') : 'Puszta kéz';
+    $('svLabel').textContent = it ? it.name + (it.kind === 'food' ? ' — kattints: ' + (it.icon === 'potion' ? 'megiszod' : 'megeszed') : it.kind === 'bow' ? (hasArrow() ? ' — tartsd nyomva, engedd el' : ' — nincs nyílvessződ') : it.kind === 'xbow' ? (hasArrow() ? ' — kattints: lő' : ' — nincs nyílvessződ') : it.kind === 'block' ? ' — bal vagy jobb kattintás: lerakod' : '') : 'Puszta kéz';
     $('svLabel').style.color = it ? rarOf(it).color : '#fff';
   }
 
@@ -796,6 +1020,7 @@ window.FALU_ARENA = function (C) {
     const box = $('svTop');
     if (!box || !active()) return;
     const t = C.serverNow(), z = pub.zone;
+    if (pub.isl) return renderIslTop(box, t);
     let phase;
     if (pub.go && t < pub.go) phase = '<b class="sv-peace">Rajt ' + Math.ceil((pub.go - t) / 1000) + ' mp múlva</b> — középen a ládák!';
     else if (t < pub.grace) phase = '<b class="sv-peace">Béke: ' + Math.ceil((pub.grace - t) / 1000) + ' mp</b> — gyűjts felszerelést!';
@@ -828,9 +1053,23 @@ window.FALU_ARENA = function (C) {
     if (b.str > t) out.push(['str', 'Erős', b.str]);
     if (b.regen > t) out.push(['regen', 'Gyógyul', b.regen]);
     if (mine && mine.poison > t) out.push(['poison', 'Mérgezett', mine.poison]);
-    const html = out.map(([k, n, u]) => '<span class="sv-buff ' + k + '">' + n + ' ' + Math.ceil((u - t) / 1000) + '</span>').join('');
+    const AURA = { spd: 0x5ac8ff, str: 0xff5a4a, regen: 0x7fe58a, poison: 0x4ad04a };
+    for (const k of Object.keys(buffMax)) if (!out.some(o => o[0] === k)) delete buffMax[k];   // lejárt: a következő ital újra teljes sávról indul
+    const html = out.map(([k, n, u]) => {
+      const rem = Math.max(0, u - t);
+      if (rem > (buffMax[k] || 0)) buffMax[k] = rem;
+      const pct = Math.round(100 * rem / buffMax[k]);
+      return '<span class="sv-buff ' + k + (rem < 3000 ? ' ending' : '') + '" style="position:relative;overflow:hidden;font-size:.9rem;padding:3px 10px">' +
+        '<i style="position:absolute;left:0;bottom:0;height:3px;width:' + pct + '%;background:rgba(255,255,255,.85)"></i>' +
+        n + ' <b>' + Math.ceil(rem / 1000) + ' mp</b></span>';
+    }).join('');
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+    // színes szikrák a karakter körül, amíg tart a hatás
+    const now = performance.now();
+    if (now > auraAt && alive()) { auraAt = now + 220; for (const [k] of out) glint(me.x + (Math.random() - 0.5) * 14, me.y - 2 - Math.random() * 16, AURA[k]); }
   }
+  const buffMax = {};
+  let auraAt = 0;
 
   function hurtFlash(dmg) {
     const e = $('svEdge');
@@ -935,6 +1174,161 @@ window.FALU_ARENA = function (C) {
     for (const k of ['Q', 'T', 'G', 'R']) { const b = document.querySelector('#touch [data-k="' + k + '"]'); if (b) b.hidden = on ? true : k === 'R' ? false : b.hidden; }
   }
 
+
+  /* ---------------------------------------------------------------- lámpásszigetek */
+
+  const isl = () => (pub && pub.isl) || null;
+  const myTeam = () => (mine && mine.team != null ? mine.team : null);
+  const teamOfId = id => { const I = isl(); return I ? I.teams.find(t => t.m.includes(id)) || null : null; };
+  const colNum = c => parseInt(String(c).slice(1), 16);
+  const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+  /** Kattintás a kézben tartott barikáddal: a nézés irányába teszi (a szerver dönti el, hogy lehet-e). */
+  function placeBar() { C.send({ t: 'bar', a: me.aim != null ? +me.aim.toFixed(3) : undefined }); }
+  /** B: a gyorstáskából kézbe veszi a barikádot (ha már a kezedben van, a fegyvered kerül vissza). */
+  function selectBar() {
+    if (!mine) return;
+    if (heldIt().kind === 'block') { const w = mine.hot.findIndex(h => h && IT[h.k] && IT[h.k].kind === 'melee'); select(w >= 0 ? w : 0); return; }
+    const i = mine.hot.findIndex(h => h && h.k === 'barricade');
+    if (i >= 0) select(i); else C.toast('Nincs barikádod — a ládákban találsz, és idővel kapsz is.');
+  }
+
+  const barKey = () => tex('islBar', 16, 16, px => {
+    px(0, 0, 16, 16, '#3a2e22');
+    for (const y of [3, 7, 11]) { px(0, y, 16, 3, y === 7 ? '#7a4c26' : '#8a5a30'); px(0, y, 16, 1, '#b07a44'); px(0, y + 2, 16, 1, '#4a2e16'); }
+    for (const x of [2, 7, 12]) { px(x, 1, 2, 14, '#6a4220'); px(x, 1, 1, 14, '#8a5a30'); px(x, 0, 1, 1, '#c9a06a'); px(x + 1, 0, 1, 1, '#8a5a30'); }
+    px(0, 15, 16, 1, '#2a1c10');
+  });
+  /** A lámpás: kőtalp, oszlop, üvegházas lámpa a csapat színében (kialudva sötét). */
+  const lanternKey = (col, lit) => tex('islLan' + col + (lit ? 1 : 0), 14, 24, px => {
+    const c = col, hi = '#ffffff';
+    px(2, 21, 10, 3, '#5a5a66'); px(3, 20, 8, 1, '#7a7a86'); px(2, 23, 10, 1, '#3a3a44'); px(3, 21, 8, 1, c);
+    px(6, 10, 2, 10, '#3a3a44'); px(5, 18, 4, 2, '#4a4a54');
+    px(2, 1, 10, 2, '#2a2a32'); px(5, 0, 4, 1, '#2a2a32'); px(2, 3, 10, 8, '#2a2a32'); px(2, 10, 10, 2, '#2a2a32');
+    px(3, 3, 8, 7, lit ? c : '#3a3a44');
+    if (lit) { px(4, 4, 2, 4, hi); px(6, 6, 4, 3, '#fff2b0'); px(7, 5, 2, 1, '#fff2b0'); } else { px(4, 4, 2, 2, '#55555f'); px(7, 7, 3, 2, '#2e2e36'); }
+    px(6, 3, 2, 7, '#2a2a32');
+    px(1, 3, 1, 8, '#2a2a32'); px(12, 3, 1, 8, '#2a2a32');
+  });
+
+  function addBar(x, y, team) {
+    const sc = scene(), W = window.FALU;
+    if (islBars.has(x + ',' + y)) return;
+    const floor = W.tileAt(x, y);
+    W.setTile(x, y, 'C');
+    const e = { floor, img: null, team };
+    if (sc) { e.img = sc.add.image(x * T, y * T, barKey()).setOrigin(0).setDepth(y * T + 12); sc.tweens.add({ targets: e.img, scaleY: { from: 0.4, to: 1 }, duration: 140, ease: 'Back.easeOut' }); }
+    islBars.set(x + ',' + y, e);
+  }
+  function delBar(x, y, floor) {
+    const k = x + ',' + y, e = islBars.get(k), W = window.FALU;
+    W.setTile(x, y, e ? e.floor : floor || '.');
+    if (e && e.img) e.img.destroy();
+    islBars.delete(k);
+  }
+  /** A teljes lista (újracsatlakozáskor / az „sv” üzenetből): ami hiányzik, felrakjuk, ami fölös, levesszük. */
+  function syncBars(list) {
+    const want = new Set((list || []).map(([x, y]) => x + ',' + y));
+    for (const [x, y, team] of list || []) if (!islBars.has(x + ',' + y)) addBar(x, y, team);
+    for (const k of [...islBars.keys()]) if (!want.has(k)) { const [x, y] = k.split(',').map(Number); delBar(x, y); }
+  }
+  function clearIsl() {
+    const W = window.FALU;
+    for (const [k, e] of islBars) { const [x, y] = k.split(',').map(Number); if (W.tileAt(x, y) === 'C') W.setTile(x, y, e.floor); if (e.img) e.img.destroy(); }
+    islBars = new Map();
+    for (const l of lanternSpr.values()) { l.spr.destroy(); l.glow.destroy(); l.name.destroy(); }
+    lanternSpr = new Map();
+    respawnAt = 0; if (respEl) respEl.hidden = true;
+    const tb = $('tBar'); if (tb) tb.hidden = true;
+  }
+
+  /** Lámpások, csapatgyűrűk a lábak alatt, újraélés-visszaszámláló. */
+  function islFrame(sc, vp, time, t) {
+    const I = isl();
+    for (const tm of I.teams) {
+      let l = lanternSpr.get(tm.i);
+      const col = colNum(tm.c);
+      if (!l) {
+        l = { spr: sc.add.image(tm.x, tm.y + 6, lanternKey(tm.c, true)).setOrigin(0.5, 1), glow: sc.add.image(tm.x, tm.y - 8, 'glow').setTint(col).setBlendMode('ADD').setScale(2.6),
+              name: sc.add.text(tm.x, tm.y - 30, tm.n, { fontFamily: 'Alegreya Sans, sans-serif', fontSize: '8px', fontStyle: 'bold', color: tm.c, stroke: '#0a0912', strokeThickness: 3 }).setOrigin(0.5, 1).setResolution(4), lit: 1 };
+        l.name.setDepth(DARK + 4);
+        lanternSpr.set(tm.i, l);
+      }
+      if (l.lit !== tm.lit) { l.lit = tm.lit; l.spr.setTexture(lanternKey(tm.c, !!tm.lit)); }
+      const show = vp.area === 0;
+      l.spr.setVisible(show).setDepth(tm.y + 8);
+      l.name.setVisible(show);
+      l.glow.setVisible(show && !!tm.lit).setDepth(DARK - 3).setAlpha(0.42 + 0.14 * Math.sin(time / 240 + tm.i * 2) + (tm.alert ? 0.25 * Math.sin(time / 70) : 0));
+      l.name.setText(tm.n + (tm.alert ? ' !' : '') + (tm.lit ? '' : ' ✖'));
+    }
+    // csapatgyűrű: ki melyik csapat (a saját csapatod vastagabb)
+    if (gfx && gfx.team) {
+      const g = gfx.team; g.clear();
+      for (const tm of I.teams) {
+        const col = colNum(tm.c), mineT = tm.i === myTeam();
+        for (const id of tm.m) {
+          const e = ents.get(id);
+          if (!e || !e.sprite || !e.sprite.visible || (e.flags & (2 | 4))) continue;
+          g.lineStyle(mineT ? 2 : 1.5, col, mineT ? 0.95 : 0.8).strokeEllipse(Math.round(e.x), Math.round(e.y) + 1, 12, 5);
+        }
+      }
+    }
+    // barikád a kézben: a célcsempe körvonala (zöld: lerakható, piros: nem)
+    if (gfx && gfx.team && alive() && heldIt().kind === 'block' && vp.area === 0) {
+      const ang = me.aim != null ? me.aim : 0, tx = Math.floor((me.x + Math.cos(ang) * 13) / T), ty = Math.floor((me.y - 4 + Math.sin(ang) * 13) / T);
+      const c = window.FALU.tileAt(tx, ty), ok = ['.', ',', '=', ':', 'i', '#'].includes(c) && !islBars.has(tx + ',' + ty) && !I.teams.some(tm => Math.hypot(tm.x - (tx * T + 8), tm.y - (ty * T + 8)) < 14);
+      gfx.team.lineStyle(1.5, ok ? 0x7fe58a : 0xff6a5a, 0.55 + 0.3 * Math.sin(time / 120)).strokeRect(tx * T + 1, ty * T + 1, T - 2, T - 2);
+    }
+    // újraélés
+    if (respawnAt && !S.alive) {
+      if (!respEl) {
+        respEl = document.createElement('div'); respEl.id = 'islResp';
+        respEl.style.cssText = 'position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:42;pointer-events:none;text-align:center;font-family:var(--font-display,serif);color:#ffe9a8;text-shadow:0 2px 8px #000;font-size:2rem;font-weight:800';
+        document.body.appendChild(respEl);
+      }
+      respEl.hidden = false;
+      const left = Math.max(0, Math.ceil((respawnAt - performance.now()) / 1000));
+      const h = '🏮 Újraéledsz: ' + left + ' mp';
+      if (respEl.dataset.h !== h) { respEl.dataset.h = h; respEl.textContent = h; }
+    } else if (respEl && !respEl.hidden) respEl.hidden = true;
+    const tb = $('tBar');
+    if (tb) { tb.hidden = !(C.touch && alive()); if (!tb.dataset.on) { tb.dataset.on = '1'; tb.addEventListener('pointerdown', e => { e.preventDefault(); if (heldIt().kind === 'block') placeBar(); else selectBar(); }); } }
+  }
+
+  /** Bal felül: a csapatok (lámpás, talpon lévők) és az idő. */
+  function renderIslTop(box, t) {
+    const I = pub.isl, my = myTeam();
+    let phase;
+    if (pub.go && t < pub.go) phase = '<b class="sv-peace">Rajt ' + Math.ceil((pub.go - t) / 1000) + ' mp múlva</b>';
+    else if (t < pub.grace) phase = '<b class="sv-peace">Béke: ' + Math.ceil((pub.grace - t) / 1000) + ' mp</b> — építs barikádot a hidakra!';
+    else phase = 'Hátralévő idő: <b>' + mmss(pub.end - t) + '</b>';
+    const rows = I.teams.map(tm => {
+      const mine = tm.i === my, dead = !tm.lit && !tm.alive;
+      return '<div style="display:flex;align-items:center;gap:6px;margin:2px 0;padding:2px 6px;border-left:4px solid ' + tm.c + ';background:rgba(0,0,0,' + (mine ? '.4' : '.22') + ');border-radius:3px;' + (dead ? 'opacity:.45;' : '') + '">' +
+        '<span style="' + (tm.lit ? '' : 'filter:grayscale(1) brightness(.6);') + (tm.alert ? 'animation:svBeat .35s infinite;' : '') + '">' + ICONS.html('lantern') + '</span>' +
+        '<b style="color:' + tm.c + '">' + tm.n + (mine ? ' (te)' : '') + '</b><span class="hh-total" style="margin-left:auto">' + tm.alive + '/' + tm.total + ' talpon</span>' +
+        (tm.alert ? '<span style="color:#ff8a7a;font-weight:800">oltják!</span>' : tm.lit ? '' : '<span style="color:#9a9aa6">nincs újraélés</span>') + '</div>';
+    }).join('');
+    const html = '<div class="sv-phase">' + phase + '</div>' + rows;
+    if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  }
+
+  function islMinimap(g, s, time) {
+    const I = pub.isl;
+    for (const [k, e] of islBars) { const [x, y] = k.split(',').map(Number); g.fillStyle = '#e8c890'; g.fillRect(x * T * s, y * T * s, Math.max(1.5, T * s), Math.max(1.5, T * s)); }
+    for (const tm of I.teams) {
+      g.fillStyle = tm.lit ? tm.c : '#555560';
+      g.fillRect(tm.x * s - 2.5, tm.y * s - 2.5, 5, 5);
+      g.strokeStyle = '#000'; g.lineWidth = 0.5; g.strokeRect(tm.x * s - 2.5, tm.y * s - 2.5, 5, 5);
+      if (tm.alert && Math.floor(time / 150) % 2) { g.strokeStyle = '#fff'; g.strokeRect(tm.x * s - 4, tm.y * s - 4, 8, 8); }
+    }
+    const my = myTeam();
+    for (const tm of I.teams) {
+      if (tm.i !== my) continue;
+      for (const id of tm.m) { const e = ents.get(id); if (e && id !== S.myId && e.seen !== false) { g.fillStyle = tm.c; g.fillRect(e.x * s - 1.5, e.y * s - 1.5, 3, 3); } }
+    }
+  }
+
   function reset() {
     pub = null; mine = null; loot = []; chests = []; arrowList = []; rows = {}; kb = null;
     inp.atk = false; inp.block = false; inp.touch = null;
@@ -942,7 +1336,8 @@ window.FALU_ARENA = function (C) {
     for (const s of chestSpr.values()) { s.img.destroy(); if (s.glow) s.glow.destroy(); }
     for (const s of arrowSpr.values()) s.img.destroy();
     lootSpr = new Map(); chestSpr = new Map(); arrowSpr = new Map();
-    if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); }
+    if (gfx) { gfx.zone.clear(); gfx.edge.clear(); gfx.aim.clear(); if (gfx.team) gfx.team.clear(); }
+    clearIsl();
     for (const e of ents.values()) { forget(e); e.armKey = null; e.armCode = null; }
     showButtons(false);
     renderHud();

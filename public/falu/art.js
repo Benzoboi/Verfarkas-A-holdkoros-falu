@@ -84,6 +84,45 @@
     }
   }
 
+  /** Üres ég a lebegő szigetek között: sötét éjkék, halvány csillagokkal és ködfoltokkal. */
+  function skyVoid(p, v, row) {
+    p.rect(0, 0, T, T, '#080c22');
+    if (v % 3 === 0) p.rect(0, 5 + v % 4, T, 2, '#0a1028');
+    for (let i = 0; i < 2 + (v % 2); i++) {
+      const x = Math.floor(hash(v, row, i) * T), y = Math.floor(hash(v, row, i + 20) * T);
+      p.px(x, y, i === 0 ? '#e8ecff' : i === 1 ? '#8a94c8' : '#586088');
+    }
+    if (v === 4) { p.rect(3, 9, 7, 1, '#10173a'); p.rect(5, 8, 4, 1, '#10173a'); }
+  }
+  /** Sziget pereme: fű, ahol üres ég szomszédos, ott sötét szél, délen lelógó sziklaperem. */
+  function islandRim(p, tx, ty, e, gx, gy) {
+    grass(p, tx, ty);
+    const V = '#080c22';
+    if (e.n) { p.rect(0, 0, T, 2, V); p.rect(0, 2, T, 1, PAL.grassDark); }
+    if (e.w) { p.rect(0, 0, 2, T, V); p.rect(2, 0, 1, T, PAL.grassDark); }
+    if (e.e) { p.rect(T - 2, 0, 2, T, V); p.rect(T - 3, 0, 1, T, PAL.grassDark); }
+    if (e.s) {
+      p.rect(0, 11, T, 5, V);
+      p.rect(e.w ? 2 : 0, 10, T - (e.w ? 2 : 0) - (e.e ? 2 : 0), 1, PAL.grassDark);
+      for (let x = e.w ? 2 : 0; x < T - (e.e ? 2 : 0); x++) {
+        const d = 3 + Math.floor(hash(gx * T + x, gy, 7) * 3) - (x < 3 || x > T - 4 ? 1 : 0);   // szaggatott alsó él
+        for (let k = 0; k < d; k++) p.px(x, 11 + k, k === 0 ? '#8a6a40' : k < 2 ? '#6b4a2a' : '#46321c');
+        if (hash(gx * T + x, gy, 9) < 0.18) p.px(x, 12, '#9a9aa6');
+      }
+    }
+  }
+  /** Barikád: fatörzsek és hegyes cölöpök (a talaj fölött, sötét padlón). */
+  function barricadeTile(p, v) {
+    p.rect(0, 0, T, T, '#3a2e22');
+    for (const [y, c, h] of [[3, '#8a5a30', 3], [7, '#7a4c26', 3], [11, '#8a5a30', 3]]) {
+      p.rect(0, y, T, h, c); p.rect(0, y, T, 1, '#b07a44'); p.rect(0, y + h - 1, T, 1, '#4a2e16');
+      p.px(3 + v * 2, y + 1, '#4a2e16'); p.px(11 - v * 2, y + 1, '#5e3a1c');
+    }
+    for (const x of [2, 7, 12]) { p.rect(x, 1, 2, 14, '#6a4220'); p.rect(x, 1, 1, 14, '#8a5a30'); p.px(x, 0, '#c9a06a'); p.px(x + 1, 0, '#8a5a30'); }
+    for (const x of [1, 6, 11]) p.px(x + 1, 0, '#d8c090');
+    p.rect(0, 15, T, 1, 'rgba(0,0,0,0.35)');
+  }
+
   function grass(p, tx, ty) {
     if (THEME.ground === 'deck') return deckPlanks(p, tx, ty);
     if (CASTLE()) return castleFloor(p, tx, ty);
@@ -2040,6 +2079,9 @@
           case '+': { const v = (x * 3 + y) % 3; key = '+' + v; draw = p => grave(p, 0, 0, v); break; }
           case '*': key = '*'; draw = p => xmasBase(p, 0, 0); break;
           case 'S': if (FAIR()) { key = 'S' + x + ',' + y; draw = p => boothTile(p, x, y); break; } key = 'S'; draw = p => bakery(p, 0, 0); break;
+          case 'z': { const v = (x * 7 + y * 13) % 9; key = 'zs' + v; draw = p => skyVoid(p, v, y % 5); break; }
+          case 'i': { const e = nb(n => n === 'z'); key = 'ir' + flagKey(e) + ((x * 7 + y * 13) % 6); const hx = (x * 7 + y * 13) % 6; draw = p => islandRim(p, hx, hx * 3, e, x, y); break; }
+          case 'C': key = 'bar' + ((x + y) % 2); draw = p => barricadeTile(p, (x + y) % 2); break;
           case '#': {
             // Vízszintes híd, vagy függőleges móló (ha fölötte/alatta is deszka van)
             const vert = (at(x, y - 1) === '#' || at(x, y + 1) === '#') && at(x - 1, y) !== '#' && at(x + 1, y) !== '#';
@@ -2246,13 +2288,16 @@
     const backX = dir === 1 ? 9 : 5;        // oldalnézetben a tarkó felőli oldal
 
     // szárny hátul (elölről és oldalról a test mögött látszik)
-    const wings = look.extra === 13;
+    const WING_COL = { 13: ['#2a2230', '#4a3a54'], 14: ['#f6f6fa', '#d8dcf0'], 15: ['#b8281e', '#f08a2a'], 16: ['#f08ad0', '#a866e0'] };   // denevér, angyal, sárkány, pillangó
+    const wings = WING_COL[look.extra];
     const drawWings = () => {
-      const wc = '#2a2230', wm = '#4a3a54', fl = f === 1 ? 1 : 0;
+      const [wc, wm] = wings, fl = f === 1 ? 1 : 0, tall = look.extra === 14 || look.extra === 15;
       if (side) { const wx = dir === 1 ? 10 : 2; p.rect(wx, 6 + b - fl, 4, 5, wc); p.px(dir === 1 ? 13 : 2, 5 + b - fl, wc); p.rect(wx + 1, 7 + b - fl, 2, 3, wm); return; }
       for (const [x0, dirx] of [[0, 1], [12, -1]]) {
         p.rect(x0, 6 + b - fl, 4, 5, wc); p.rect(x0 + (dirx > 0 ? 1 : 1), 7 + b - fl, 2, 3, wm);
         p.px(dirx > 0 ? 0 : 15, 5 + b - fl, wc); p.px(dirx > 0 ? 1 : 14, 11 + b - fl, wc);
+        if (tall) { p.rect(x0, 3 + b - fl, 3, 2, wc); p.px(dirx > 0 ? 1 : 14, 2 + b - fl, wm); p.px(dirx > 0 ? 0 : 15, 12 + b - fl, wm); }
+        if (look.extra === 16) { p.px(dirx > 0 ? 1 : 14, 8 + b - fl, '#ffffff'); p.px(dirx > 0 ? 2 : 13, 6 + b - fl, '#ffe070'); }
       }
     };
     if (wings && !back) drawWings();
@@ -2297,7 +2342,9 @@
     const OUTFIT = {
       6: ['#b8bec8', '#8a909a'], 7: ['#5a5e66', '#3a3d44'], 9: ['#22201f', '#161414'], 10: ['#2a3a8a', '#1e2a6a'],
       11: ['#8a1a1a', '#6a1212'], 12: ['#9a1c1c', '#7a1414'], 13: ['#1c1c22', '#141418'], 14: ['#f2efe6', '#d8d2c4'],
-      15: ['#1c1c22', '#141418'], 16: ['#5a6a3a', '#46542c'], 17: ['#e8c040', '#b88a20']
+      15: ['#1c1c22', '#141418'], 16: ['#5a6a3a', '#46542c'], 17: ['#e8c040', '#b88a20'],
+      18: ['#3aa0d8', '#2a80b0'], 19: ['#e8e0cc', '#c8c0aa'], 20: ['#b82a2a', '#8a1a1a'], 21: ['#f0c840', '#d8a820'],
+      22: ['#f4f4f8', '#d0d0dc'], 23: ['#5aa0e8', '#4a80c0'], 24: ['#f6f4ee', '#d8d4c8'], 25: ['#e8ecf2', '#b8c0cc']
     };
     const body = OUTFIT[sh] ? OUTFIT[sh][0] : tunic, arm = OUTFIT[sh] ? OUTFIT[sh][1] : tunicDark;
     // köpeny / hosszú kabát hátul (a test mögött)
@@ -2335,6 +2382,24 @@
     else if (sh === 14) { p.rect(5, 9 + b, 7, 1, '#c0443a'); if (back) { p.px(7, 10 + b, '#1c1c22'); p.px(9, 10 + b, '#1c1c22'); p.px(10, 10 + b, '#1c1c22'); } else p.px(10, 10 + b, '#3f78c4'); }   // focimez
     else if (sh === 15) { p.rect(5, 11, 7, 1, '#c0443a'); if (!back) p.rect(7, 8 + b, 3, 1, '#2b2a2e'); }                           // nindzsa
     else if (sh === 16) rows((x, y) => { if ((x * 3 + y * 5) % 4 === 0) p.px(x, y, (x + y) % 2 ? '#3e4a26' : '#7a6a4a'); });      // terepminta
+    if (sh === 18) { for (const [x, y, c] of [[6, 9, '#f06a9a'], [10, 9, '#ffe070'], [8, 10, '#ffffff'], [6, 11, '#ffe070'], [10, 11, '#f06a9a'], [7, 10, '#f06a9a']]) p.px(x, y + (y === 9 ? b : 0), c); if (!back) p.px(8, 8 + b, skin); }   // hawaii ing
+    else if (sh === 19) {                                                                                                       // kertésznadrág
+      if (back) { p.px(6, 8 + b, '#3a5a9a'); p.px(10, 8 + b, '#3a5a9a'); p.rect(5, 10, 7, 2, '#3a5a9a'); }
+      else { p.rect(6, 9 + b, 5, 3 - b, '#3a5a9a'); p.px(6, 8 + b, '#3a5a9a'); p.px(10, 8 + b, '#3a5a9a'); p.px(6, 9 + b, '#e8c040'); p.px(10, 9 + b, '#e8c040'); p.rect(7, 10, 3, 1, '#2e4a80'); }
+    }
+    else if (sh === 20) { p.rect(5, 8 + b, 7, 1, '#f6f6f2'); p.rect(5, 10, 7, 1, '#2e7a3a'); for (const x of [6, 8, 10]) p.px(x, 9 + b, '#f6f6f2'); for (const x of [7, 9]) p.px(x, 11, '#f6f6f2'); }   // karácsonyi pulcsi
+    else if (sh === 21) { p.rect(5, 9 + b, 7, 1, '#1c1a20'); p.rect(5, 11, 7, 1, '#1c1a20'); }                                  // méhecske
+    else if (sh === 22) {                                                                                                       // laborköpeny
+      if (!back) { p.rect(5, 12, 7, 2, body); p.rect(8, 8 + b, 1, 6 - b, '#c0c0cc'); p.rect(10, 10 + b, 2, 2, '#e0e0ea'); p.px(11, 10 + b, '#3a7ad8'); p.px(6, 8 + b, '#c8c8d4'); p.px(10, 8 + b, '#c8c8d4'); }
+      else p.rect(5, 12, 7, 2, body);
+    }
+    else if (sh === 23) { [[8 + b, '#e0402e'], [9 + b, '#f08a2a'], [10 + b, '#f6d04a'], [11, '#5ab84a']].forEach(([y, c]) => p.rect(5, y, 7, 1, c)); }   // szivárványos pulóver
+    else if (sh === 24 && !back) { p.px(8, 8 + b, '#c0443a'); for (const y of [9 + b, 10 + b, 11]) { p.px(7, y, '#8a909a'); p.px(9, y, '#8a909a'); } p.rect(5, 8 + b, 7, 1, '#e8e4d8'); }   // szakácskabát
+    else if (sh === 25) {                                                                                                       // űrruha
+      p.rect(5, 10 + b, 7, 1, '#f08a2a');
+      if (back) p.rect(6, 8 + b, 5, 3, '#c0c6d0');
+      else { p.rect(7, 8 + b, 3, 2, '#3a3d4a'); p.px(7, 8 + b, '#5aff8a'); p.px(9, 8 + b, '#ff5a5a'); p.px(6, 11, '#3a7ad8'); }
+    }
     if (!OUTFIT[sh] || sh === 16) { p.rect(5, 11, 7, 1, shade(body, 0.72)); if (sh < 4 || sh === 8 || sh === 16) p.px(8, 11, '#d9b24a'); }
     const emoteArms = arms != null && ARM_POSES[arms];
     if (emoteArms) {
@@ -2428,6 +2493,36 @@
     } else if (ex === 12 && !back) {                    // bohócorr
       if (front) { p.rect(8, 5 + b, 1, 2, '#ff3a2a'); p.px(7, 6 + b, '#ff3a2a'); p.px(9, 6 + b, '#ff3a2a'); }
       else p.rect(dir === 1 ? 4 : 11, 5 + b, 2, 2, '#ff3a2a');
+    } else if (ex === 17) {                             // hátizsák
+      const bc = '#8a5a30', bd = '#6a4220';
+      if (back) { p.rect(5, 8 + b, 7, 5 - b, bc); p.rect(5, 8 + b, 7, 1, '#a87a48'); p.rect(6, 11, 5, 2, bd); p.px(8, 12, '#e8c040'); p.rect(7, 7 + b, 3, 1, bd); }
+      else if (side) { p.rect(dir === 1 ? 10 : 3, 8 + b, 3, 5 - b, bc); p.rect(dir === 1 ? 10 : 3, 11, 3, 2, bd); p.px(dir === 1 ? 11 : 4, 12, '#e8c040'); }
+      else { p.rect(6, 8 + b, 1, 3, bd); p.rect(10, 8 + b, 1, 3, bd); p.px(4, 9 + b, bc); p.px(12, 9 + b, bc); }
+    } else if (ex === 18 && !back) {                    // szívszemüveg
+      const hc = '#e0402e';
+      const heart = (x0) => { p.px(x0, 4 + b, hc); p.px(x0 + 2, 4 + b, hc); p.rect(x0, 5 + b, 3, 1, hc); p.px(x0 + 1, 6 + b, hc); p.px(x0, 4 + b, '#ff8a7a'); };
+      if (front) { heart(5); heart(9); p.px(8, 5 + b, '#2b2a2e'); } else heart(dir === 1 ? 5 : 9);
+    } else if (ex === 19 && !back) {                    // orvosi maszk
+      if (front) { p.rect(6, 6 + b, 5, 2, '#d8eaf2'); p.px(5, 6 + b, '#aac8d8'); p.px(11, 6 + b, '#aac8d8'); p.rect(6, 7 + b, 5, 1, '#bcd6e4'); }
+      else p.rect(dir === 1 ? 5 : 9, 6 + b, 3, 2, '#d8eaf2');
+    } else if (ex === 20) {                             // virág a fül mögött
+      const fx = back || side ? (dir === 1 ? 10 : 5) : 4;
+      p.px(fx, 3 + b, '#f06a9a'); p.px(fx - 1, 4 + b, '#f06a9a'); p.px(fx + 1, 4 + b, '#f06a9a'); p.px(fx, 5 + b, '#f06a9a'); p.px(fx, 4 + b, '#ffe070');
+    } else if (ex === 21 && !back) {                    // pipa
+      if (front) { p.rect(8, 7 + b, 3, 1, '#6a4220'); p.rect(11, 6 + b, 2, 2, '#4a3220'); p.px(12, 4 + b, '#d0d0d8'); p.px(12, 5 + b, '#b8b8c4'); }
+      else if (dir === 2) { p.rect(10, 7 + b, 3, 1, '#6a4220'); p.rect(13, 6 + b, 2, 2, '#4a3220'); p.px(14, 4 + b, '#d0d0d8'); p.px(14, 5 + b, '#b8b8c4'); }
+      else { p.rect(3, 7 + b, 3, 1, '#6a4220'); p.rect(1, 6 + b, 2, 2, '#4a3220'); p.px(1, 4 + b, '#d0d0d8'); p.px(1, 5 + b, '#b8b8c4'); }
+    } else if (ex === 22) {                             // medál (kék drágakő)
+      if (!back) { p.px(6, 8 + b, '#c8c8d0'); p.px(10, 8 + b, '#c8c8d0'); p.px(7, 9 + b, '#c8c8d0'); p.px(9, 9 + b, '#c8c8d0'); p.px(8, 10 + b, '#5ad0ff'); p.px(8, 11, '#2a7ad8'); }
+      else p.rect(6, 8 + b, 5, 1, '#c8c8d0');
+    } else if (ex === 23 && !back) {                    // szeplők
+      const fc = '#b8704a';
+      if (front) for (const [x, y] of [[6, 5], [7, 6], [10, 5], [9, 6], [5, 6], [11, 6]]) p.px(x, y + b, fc);
+      else for (const [x, y] of [[dir === 1 ? 6 : 10, 5], [dir === 1 ? 7 : 9, 6]]) p.px(x, y + b, fc);
+    } else if (ex === 24) {                             // tündérfül (hegyes)
+      const ec = shade(skin, 0.92);
+      if (side) { const x = dir === 1 ? 11 : 4, sg = dir === 1 ? 1 : -1; p.px(x, 3 + b, ec); p.px(x + sg, 2 + b, ec); p.px(x + sg, 3 + b, ec); }
+      else for (const [x, sg] of [[4, -1], [12, 1]]) { p.px(x, 3 + b, ec); p.px(x + sg, 3 + b, ec); p.px(x + sg * 2, 2 + b, ec); }
     }
 
     // kalap
@@ -2526,6 +2621,47 @@
       p.px(5, 0 + b, '#ffffff'); p.px(6, 1 + b, '#ffffff');
     } else if (hat === 25) {                            // nyuszifül
       for (const x of [6, 9]) { p.rect(x, -4 + b, 2, 5, '#f6f6f2'); p.px(x + (back ? 0 : 1), -3 + b, '#f0a0b8'); p.px(x + (back ? 0 : 1), -2 + b, '#f0a0b8'); }
+    } else if (hat === 26) {                            // macskafül
+      const ec = '#7a7a86', ei = '#f0a0b8';
+      p.rect(5, 1 + b, 7, 1, '#5a5a66');
+      for (const x of [5, 10]) { p.rect(x, -1 + b, 2, 2, ec); p.px(x + (x < 8 ? 0 : 1), -2 + b, ec); if (!back) p.px(x + (x < 8 ? 1 : 0), -1 + b, ei); }
+    } else if (hat === 27) {                            // medvefül
+      p.rect(5, 1 + b, 7, 1, '#6a4a30');
+      for (const x of [4, 11]) { p.rect(x, -1 + b, 3, 2, '#8a6240'); p.px(x + 1, 0 + b, back ? '#8a6240' : '#d8a878'); p.px(x + 1, -1 + b, '#a07850'); }
+    } else if (hat === 28) {                            // tűzoltósisak
+      p.rect(5, -2 + b, 7, 3, '#c8281e'); p.rect(7, -3 + b, 3, 1, '#c8281e'); p.rect(3, 1 + b, 11, 1, '#9a1a12'); p.rect(5, -2 + b, 3, 1, '#e8584a');
+      if (!back) { p.rect(7, -1 + b, 3, 2, '#f6d04a'); p.px(8, -1 + b, '#c8281e'); }
+      else p.rect(3, 2 + b, 11, 1, '#9a1a12');
+    } else if (hat === 29) {                            // rizskalap (kúp)
+      const hc = '#e8c870', hd = '#c9a24f';
+      p.px(8, -4 + b, hc); p.rect(7, -3 + b, 3, 1, hc); p.rect(6, -2 + b, 5, 1, hd); p.rect(5, -1 + b, 7, 1, hc); p.rect(4, 0 + b, 9, 1, hd); p.rect(2, 1 + b, 13, 1, hc);
+      p.rect(2, 2 + b, 13, 1, hd); p.px(8, -4 + b, '#8e3b2e');
+    } else if (hat === 30) {                            // pizsamasapka (hosszú csücsök, bojt)
+      p.rect(5, -1 + b, 7, 3, '#6a8ad8'); p.rect(4, 1 + b, 9, 1, '#f2efe6');
+      p.px(7, 0 + b, '#ffe070'); p.px(10, -1 + b, '#ffe070');
+      const tx = dir === 1 ? 3 : 12; p.px(tx, -1 + b, '#6a8ad8'); p.px(tx + (dir === 1 ? -1 : 1), 0 + b, '#6a8ad8'); p.px(tx + (dir === 1 ? -1 : 1), 1 + b, '#6a8ad8'); p.px(tx + (dir === 1 ? -1 : 1), 2 + b, '#ffffff');
+    } else if (hat === 31) {                            // papírkorona
+      p.rect(5, 0 + b, 7, 2, '#f07ab0');
+      for (const x of [5, 7, 9, 11]) { p.px(x, -1 + b, '#f07ab0'); }
+      for (const x of [6, 8, 10]) p.px(x, -2 + b, '#f07ab0');
+      p.px(6, 0 + b, '#ffffff'); p.px(8, 1 + b, '#f6d04a'); p.px(10, 0 + b, '#ffffff'); p.rect(5, 1 + b, 7, 1, '#d8528e');
+    } else if (hat === 32) {                            // pilótasisak védőszemüveggel
+      p.rect(4, -1 + b, 9, 3, '#7a4a2a'); p.rect(5, -1 + b, 3, 1, '#a06a3a');
+      if (front) { p.rect(4, 3 + b, 1, 3, '#6a3a1e'); p.rect(12, 3 + b, 1, 3, '#6a3a1e'); }
+      else if (back) p.rect(4, 3 + b, 9, 3, '#6a3a1e');
+      else p.rect(backX - 1, 3 + b, 4, 3, '#6a3a1e');
+      p.rect(4, 1 + b, 9, 1, '#2a2a32');
+      if (!back) { p.rect(5, 0 + b, 3, 2, '#3a3a44'); p.rect(9, 0 + b, 3, 2, '#3a3a44'); p.px(6, 0 + b, '#8ad0f6'); p.px(10, 0 + b, '#8ad0f6'); }
+    } else if (hat === 33) {                            // unikornisszarv
+      p.rect(5, 1 + b, 7, 1, '#f2b0d0'); p.px(6, 1 + b, '#b49ae8'); p.px(10, 1 + b, '#8ad0f6');
+      p.rect(7, 0 + b, 3, 1, '#fff6c0'); p.rect(8, -1 + b, 1, 1, '#f6d04a'); p.rect(8, -2 + b, 1, 1, '#ffffff'); p.px(8, -3 + b, '#f6d04a'); p.px(7, -1 + b, '#fff6c0');
+    } else if (hat === 34) {                            // szombrero (nagy karimájú)
+      p.rect(0, 1 + b, 16, 1, '#d8a840'); p.rect(1, 2 + b, 14, 1, '#b88a2a'); p.rect(6, -2 + b, 5, 3, '#e8c060'); p.rect(7, -3 + b, 3, 1, '#e8c060');
+      p.rect(6, 0 + b, 5, 1, '#d83a3a'); for (const x of [6, 8, 10]) p.px(x, 0 + b, '#3e9a5a'); p.px(7, 0 + b, '#f6d04a'); p.px(9, 0 + b, '#f6d04a');
+      for (const x of [1, 4, 11, 14]) p.px(x, 3 + b, '#d83a3a');
+    } else if (hat === 35) {                            // gombakalap
+      p.rect(5, -3 + b, 7, 1, '#d83a3a'); p.rect(3, -2 + b, 11, 2, '#d83a3a'); p.rect(3, 0 + b, 11, 2, '#c02828'); p.rect(4, 2 + b, 9, 1, '#f2e8d0');
+      for (const [x, y] of [[5, -2], [9, -2], [7, 0], [11, 0], [4, 1], [8, 1]]) p.px(x, y + b, '#ffffff');
     }
     // Túlélőverseny: a felvett páncél (négy számjegy: fej, test, láb, lábfej — 1 bőr, 2 vas, 3 arany)
     if (look.arm) drawArmor(c, p, String(look.arm), { dir, f, b, front, back, side, backX, arm, skin, emote: !!emoteArms });
@@ -2540,7 +2676,8 @@
   }
 
   // Páncélszínek szintenként: [alap, árnyék, csillanás] — bőr, vas, arany
-  const ARMOR_COL = [null, ['#8a5a30', '#5e3a1c', '#b8844c'], ['#aab0ba', '#6a707a', '#eef2f6'], ['#8a78d8', '#4a3a8a', '#ddd2ff'], ['#e8c040', '#a07a1e', '#fff2a8']];
+  const ARMOR_COL = [null, ['#8a5a30', '#5e3a1c', '#b8844c'], ['#aab0ba', '#6a707a', '#eef2f6'], ['#8a78d8', '#4a3a8a', '#ddd2ff'], ['#e8c040', '#a07a1e', '#fff2a8'],
+    ['#8a6a44', '#5a4028', '#c9a878'], ['#3c3c52', '#1e1e2c', '#6e6ea0'], ['#c8402e', '#7a1a14', '#ff9a5a'], ['#8ad8f0', '#3a86b8', '#eafcff'], ['#5aa04a', '#2e6a2a', '#b8e88a']];   // 5 barbár, 6 árnyék, 7 sárkány, 8 jég, 9 erdő
   /**
    * A páncél a kész alakra: sisak a fejre, mellvért vállvérttel a testre. A láb- és lábfejvértnél a már megrajzolt
    * lábak képpontjait színezzük át — így minden lépéskockán és minden irányból a lábon marad.
@@ -2580,12 +2717,50 @@
         p.rect(ax, 9 + b, 1, 3, bd > 1 ? dk : o.arm); p.px(ax, 12 + b, bd > 1 ? m : o.skin);
         p.rect(7, 8 + b, 3, 2, m); p.px(7, 8 + b, hi);
       }
+      if (bd === 5) {                                                                      // barbár: prém gallér és váll, arany csat
+        p.rect(5, 8 + b, 7, 1, '#efe6cf'); if (!side) { p.rect(3, 8 + b, 2, 1, '#efe6cf'); p.rect(12, 8 + b, 2, 1, '#efe6cf'); }
+        p.rect(5, 11, 7, 1, '#4a3220'); if (front) p.px(8, 11, '#e8c040');
+      }
+      if (bd === 6) {                                                                      // árnyék: tüskés váll, derengő kapocs
+        if (!side) { p.px(3, 7 + b, dk); p.px(13, 7 + b, dk); }
+        if (front) { p.px(8, 9 + b, '#3affd0'); p.px(8, 10 + b, hi); }
+        p.rect(5, 11, 7, 1, '#2a1a4a');
+      }
+      if (bd === 7) {                                                                      // sárkány: tüskés váll, pikkelysorok, drágakő
+        if (!side) { p.px(3, 7 + b, '#f6e8c8'); p.px(2, 6 + b, '#f6e8c8'); p.px(13, 7 + b, '#f6e8c8'); p.px(14, 6 + b, '#f6e8c8'); }
+        if (front) { p.px(8, 9 + b, '#ffd030'); for (const x of [6, 8, 10]) p.px(x, 10 + b, hi); for (const x of [7, 9]) p.px(x, 9 + b, hi); }
+        else if (back) for (const x of [6, 8, 10]) p.px(x, 9 + b, hi);
+      }
+      if (bd === 8) {                                                                      // jég: kristályos váll, fehér középdrágakő
+        if (!side) { p.px(3, 7 + b, hi); p.px(3, 6 + b, '#ffffff'); p.px(13, 7 + b, hi); p.px(13, 6 + b, '#ffffff'); }
+        if (front) { p.px(8, 9 + b, '#ffffff'); p.px(7, 10 + b, hi); p.px(9, 10 + b, hi); }
+        p.rect(5, 11, 7, 1, '#3a86b8');
+      }
+      if (bd === 9) {                                                                      // erdő: levélminta, kötött indaöv
+        for (const [x, y] of [[6, 9], [9, 9], [7, 10], [10, 10], [5, 10]]) p.px(x, y + b, hi);
+        p.rect(5, 11, 7, 1, '#6a4a2a');
+        if (!side) { p.px(3, 8 + b, hi); p.px(13, 8 + b, hi); }
+      }
     }
     if (h) {
       const [m, dk, hi] = ARMOR_COL[h];
       if (h === 1) {                                     // bőrsapka
         p.rect(5, 0 + b, 7, 3, m); p.rect(4, 2 + b, 9, 1, dk); p.rect(6, 0 + b, 2, 1, hi);
         if (back) p.rect(5, 3 + b, 7, 2, m);
+      } else if (h === 6) {                              // árnyékkámzsa: csúcsos, a vállra lehajló csuklya
+        p.rect(5, -1 + b, 7, 1, m); p.rect(4, 0 + b, 9, 3, m); p.px(8, -2 + b, m); p.rect(7, -1 + b, 3, 1, m); p.rect(5, -1 + b, 2, 1, hi);
+        p.rect(4, 2 + b, 9, 1, dk);
+        if (front) { p.rect(4, 3 + b, 1, 5, m); p.rect(12, 3 + b, 1, 5, dk); p.rect(5, 3 + b, 7, 1, dk); }
+        else if (back) { p.rect(4, 3 + b, 9, 5, m); p.rect(4, 7 + b, 9, 1, dk); }
+        else { p.rect(backX - 1, 3 + b, 4, 5, m); p.rect(dir === 1 ? 4 : 11, 3 + b, 2, 1, dk); }
+      } else if (h === 8) {                              // jégkorona: kristálycsúcsok a homlokon
+        p.rect(4, 1 + b, 9, 1, dk); p.rect(4, 1 + b, 9, 1, m); p.px(4, 1 + b, hi);
+        for (const [x, ht] of [[5, 2], [7, 3], [8, 4], [9, 3], [11, 2]]) { p.rect(x, 1 + b - ht, 1, ht, m); p.px(x, 1 + b - ht, hi); }
+        if (front) p.px(8, 2 + b, '#ffffff');
+      } else if (h === 9) {                              // levélkoszorú: indaszalag, levelek, bogyók
+        p.rect(4, 1 + b, 9, 1, dk);
+        for (const [x, y] of [[5, 0], [7, 0], [9, 0], [11, 0], [6, -1], [10, -1], [8, -1], [4, 0], [12, 0]]) p.px(x, y + b, (x + y) & 1 ? hi : m);
+        if (front) { p.px(7, 2 + b, '#e0402e'); p.px(10, 2 + b, '#e0402e'); }
       } else {                                           // sisak: kupola, tarkóvédő, elöl orrvédő; az aranyon taréj
         p.rect(5, -1 + b, 7, 1, m); p.rect(4, 0 + b, 9, 3, m);
         p.rect(5, -1 + b, 3, 1, hi); p.px(4, 0 + b, hi); p.rect(12, 0 + b, 1, 3, dk);
@@ -2593,6 +2768,14 @@
         else if (back) { p.rect(4, 3 + b, 9, 4, m); p.rect(4, 6 + b, 9, 1, dk); }
         else { p.rect(backX - 1, 3 + b, 4, 4, m); p.rect(dir === 1 ? 4 : 11, 3 + b, 2, 1, dk); }
         if (h === 3) { p.px(4, -1 + b, '#e8e0d0'); p.px(3, -2 + b, '#e8e0d0'); p.px(12, -1 + b, '#e8e0d0'); p.px(13, -2 + b, '#e8e0d0'); }   // holdacél: két kis szarv
+        if (h === 5) {                                                                   // szarvak: kifelé, majd felfelé hajlanak
+          for (const [x, y] of [[3, 1], [3, 0], [2, -1], [2, -2], [13, 1], [13, 0], [14, -1], [14, -2]]) p.px(x, y + b, '#efe6cf');
+          p.px(2, -2 + b, '#c9b890'); p.px(14, -2 + b, '#c9b890'); p.rect(4, 2 + b, 9, 1, dk);
+        }
+        if (h === 7) {                                                                   // sárkány: hátrasimuló szarvak, lángtaréj
+          for (const [x, y] of [[3, 0], [2, -1], [2, -2], [3, -3], [13, 0], [14, -1], [14, -2], [13, -3]]) p.px(x, y + b, '#f6e8c8');
+          p.rect(7, -3 + b, 3, 2, '#ffb030'); p.px(8, -4 + b, '#ffe08a'); if (front) { p.px(6, 3 + b, '#ffd030'); p.px(10, 3 + b, '#ffd030'); }
+        }
         if (h === 4) { p.rect(7, -3 + b, 3, 2, '#c0443a'); p.px(8, -4 + b, '#e86a5a'); if (front) p.px(8, 1 + b, '#d83a3a'); }       // arany: taréj, homlokdísz
       }
     }
@@ -2683,11 +2866,81 @@
       rect(0, 3 + (f ? 1 : 0), 3, 2, '#2e7a46'); rect(9, 3 + (f ? 1 : 0), 3, 2, '#2e7a46');
       rect(1, 8, 2, 1, '#3e9a5a'); px(0, 7, '#3e9a5a');
       rect(4, 9, 1, 2, '#2e7a46'); rect(7, 9, 1, 2, '#2e7a46');
+    } else if (kind === 17) {                           // panda
+      const W = '#f6f6f2', K = '#26242a';
+      if (side) {
+        rect(2, 5 - up, 7, 5, W); rect(5, 5 - up, 2, 5, K); rect(7, 2 - up, 4, 5, W); rect(7, 1 - up, 2, 2, K); rect(9, 3 - up, 1, 2, K); px(10, 5 - up, K); rect(2, 9, 2, 2, K); rect(7, 9, 2, 2, K);
+      } else {
+        rect(3, 6 - up, 6, 4, W); rect(2, 6 - up, 1, 3, K); rect(9, 6 - up, 1, 3, K); rect(3, 2 - up, 6, 4, W); rect(3, 1 - up, 2, 2, K); rect(7, 1 - up, 2, 2, K);
+        rect(3, 9, 2, 2, K); rect(7, 9, 2, 2, K);
+        if (dir === 0) { rect(4, 3 - up, 1, 2, K); rect(7, 3 - up, 1, 2, K); px(5, 5 - up, K); px(6, 5 - up, K); }
+      }
+    } else if (kind === 18) {                           // mosómedve
+      const G = '#8a8a94', D = '#5a5a64', K = '#1c1a20';
+      if (side) {
+        rect(2, 6 - up, 7, 4, G); rect(7, 3 - up, 4, 4, G); px(7, 2 - up, D); px(9, 2 - up, D); rect(8, 4 - up, 3, 1, K); px(10, 4 - up, '#f6f6f2'); px(11, 5 - up, K);
+        rect(0, 5, 2, 4, G); px(0, 6, D); px(1, 8, D); rect(2, 9, 2, 2, D); rect(7, 9, 2, 2, D);
+      } else {
+        rect(3, 6 - up, 6, 4, G); rect(3, 2 - up, 6, 4, G); px(3, 1 - up, D); px(8, 1 - up, D); rect(3, 9, 2, 2, D); rect(7, 9, 2, 2, D);
+        if (dir === 0) { rect(3, 3 - up, 6, 1, K); px(4, 3 - up, '#f6f6f2'); px(7, 3 - up, '#f6f6f2'); px(5, 5 - up, K); px(6, 5 - up, K); }
+        else { rect(8, 8, 2, 3, G); px(9, 9, D); }
+      }
+    } else if (kind === 19) {                           // sün
+      const S = '#6a4a30', S2 = '#4a3220', F = '#e8c8a0', K = '#1c1a20';
+      if (side) {
+        rect(1, 4 - up, 8, 5, S); for (const x of [1, 3, 5, 7]) px(x, 3 - up, S2); for (const x of [2, 4, 6, 8]) px(x, 4 - up, S2);
+        rect(8, 6 - up, 3, 3, F); px(10, 7 - up, K); px(11, 8 - up, K); rect(2, 9, 2, 2, '#8a6a4a'); rect(7, 9, 2, 2, '#8a6a4a');
+      } else {
+        rect(2, 3 - up, 8, 6, S); for (const x of [2, 4, 6, 8]) px(x, 2 - up, S2); for (const x of [3, 5, 7, 9]) px(x, 3 - up, S2);
+        if (dir === 0) { rect(4, 6 - up, 4, 3, F); px(5, 7 - up, K); px(7, 7 - up, K); px(6, 8 - up, K); }
+        rect(3, 9, 2, 2, '#8a6a4a'); rect(7, 9, 2, 2, '#8a6a4a');
+      }
+    } else if (kind === 20) {                           // csibe (ugrál)
+      const Y = '#f6d84a', Y2 = '#d8b82a', O = '#f08a2a', K = '#1c1a20';
+      if (side) {
+        rect(2, 4 - up, 7, 6, Y); rect(6, 2 - up, 4, 4, Y); px(10, 4 - up, O); px(11, 4 - up, O); px(9, 3 - up, K); rect(2, 6 - up, 3, 2, Y2); px(1, 5 - up, Y);
+      } else {
+        rect(3, 3 - up, 6, 7, Y); rect(2, 6 - up, 1, 2, Y2); rect(9, 6 - up, 1, 2, Y2); px(5, 2 - up, Y); px(6, 1 - up, Y);
+        if (dir === 0) { px(4, 4 - up, K); px(7, 4 - up, K); rect(5, 5 - up, 2, 1, O); }
+      }
+      px(side ? 4 : 4, 10, O); px(side ? 7 : 7, 10, O);
+    } else if (kind === 21) {                           // kis robot
+      const M = '#aab0ba', H = '#c8ced8', D = '#6a707a', E = '#5ad0ff';
+      rect(3, 6, 6, 4, M); rect(3, 6, 6, 1, H); rect(side ? 4 : 3, 2, side ? 5 : 6, 4, H); px(side ? 6 : 6, 1, D); px(side ? 6 : 6, 0, f ? '#ff5a5a' : '#6a2a2a');
+      rect(2, 10, 3, 1, D); rect(7, 10, 3, 1, D);
+      if (side) { px(8, 3, E); px(8, 4, E); rect(7, 7, 2, 2, D); }
+      else { rect(2, 6, 1, 3, D); rect(9, 6, 1, 3, D); if (dir === 0) { px(4, 3, E); px(7, 3, E); rect(5, 5, 2, 1, D); px(5, 7, '#5aff8a'); px(7, 7, '#ff5a5a'); } else rect(5, 7, 2, 2, D); }
+    } else if (kind === 22) {                           // pillangó (repül)
+      const w1 = '#f08ad0', w2 = '#a866e0', fl = f ? 1 : 0;
+      rect(5, 4, 2, 5, '#2a1a2a'); px(5, 3, '#2a1a2a'); px(6, 3, '#2a1a2a'); px(4, 2, '#2a1a2a'); px(7, 2, '#2a1a2a');
+      if (side) { rect(3, 3 + fl, 4, 3, w1); rect(4, 6 - fl, 3, 3, w2); px(4, 4 + fl, '#ffffff'); }
+      else {
+        const ww = fl ? 3 : 4;
+        rect(7, 2 + fl, ww, 3, w1); rect(7, 5, ww - 1, 3, w2); rect(5 - ww, 2 + fl, ww, 3, w1); rect(6 - ww, 5, ww - 1, 3, w2);
+        px(8, 3 + fl, '#ffffff'); px(3, 3 + fl, '#ffffff'); px(8, 6, '#ffe070'); px(3, 6, '#ffe070');
+      }
+    } else if (kind === 23) {                           // hóember (ugrál)
+      const W = '#f6f6f2', S = '#c8d8e8', K = '#1c1a20';
+      rect(2, 7 - up, 8, 4, W); rect(1, 8 - up, 10, 2, W); rect(3, 4 - up, 6, 3, W); rect(3, 1 - up, 6, 3, W); rect(4, 0 - up, 4, 1, K); px(3, 1 - up, K);
+      rect(3, 10, 6, 1, S);
+      rect(3, 4 - up, 6, 1, '#d83a3a');
+      if (dir !== 3) { px(4, 2 - up, K); px(7, 2 - up, K); px(side ? 9 : 5, 3 - up, '#f08a2a'); if (!side) px(6, 3 - up, '#f08a2a'); px(5, 6 - up, K); px(6, 8 - up, K); }
+      px(1, 5 - up, '#6a4a2a'); px(10, 5 - up, '#6a4a2a'); px(0, 4 - up, '#6a4a2a'); px(11, 4 - up, '#6a4a2a');
+    } else if (kind === 24) {                           // kis dínó
+      const G = '#5ab84a', D = '#3a8a30', B = '#e8e0a0', O = '#f08a2a', K = '#1c1a20';
+      if (side) {
+        rect(2, 6 - up, 6, 3, G); rect(7, 3 - up, 4, 3, G); px(11, 4 - up, G); px(9, 4 - up, K); rect(0, 7, 2, 2, G); px(0, 8, D);
+        for (const x of [3, 5, 7]) px(x, 5 - up, O); rect(3, 8 - up, 4, 1, B); rect(3, 9, 1, 2, D); rect(6, 9, 1, 2, D);
+      } else {
+        rect(3, 6 - up, 6, 4, G); rect(3, 2 - up, 6, 4, G); px(5, 1 - up, O); px(6, 1 - up, O); rect(3, 9, 2, 2, D); rect(7, 9, 2, 2, D);
+        if (dir === 0) { rect(4, 7 - up, 4, 3, B); px(4, 3 - up, K); px(7, 3 - up, K); rect(5, 5 - up, 2, 1, D); }
+        else { for (const y of [6, 8]) px(5, y - up, O); px(6, 7 - up, O); rect(8, 9, 2, 1, G); px(10, 9, D); }
+      }
     }
   }
   // Oldalnézetben a fej közepe (x) fajtánként; szemből mind középen van. NECK: a nyakörv sora a fejtetőhöz képest.
-  const PET_SIDE_CX = { 1: 8.5, 2: 8.5, 3: 5.5, 4: 5.5, 5: 5.5, 6: 8.5, 7: 8.5, 8: 5.5, 9: 9.5, 10: 5.5, 11: 5.5, 12: 8, 13: 10, 14: 8.5, 15: 9, 16: 8.5 };
-  const PET_NECK = { 1: 4, 2: 4, 3: 2, 4: 2, 5: 1, 6: 3, 7: 4, 8: 3, 9: 3, 10: 5, 11: 3, 12: 2, 13: 4, 14: 4, 15: 5, 16: 4 };
+  const PET_SIDE_CX = { 1: 8.5, 2: 8.5, 3: 5.5, 4: 5.5, 5: 5.5, 6: 8.5, 7: 8.5, 8: 5.5, 9: 9.5, 10: 5.5, 11: 5.5, 12: 8, 13: 10, 14: 8.5, 15: 9, 16: 8.5, 17: 8.5, 18: 8.5, 19: 9.5, 20: 8, 21: 6.5, 22: 5.5, 23: 5.5, 24: 9 };
+  const PET_NECK = { 1: 4, 2: 4, 3: 2, 4: 2, 5: 1, 6: 3, 7: 4, 8: 3, 9: 3, 10: 5, 11: 3, 12: 2, 13: 4, 14: 4, 15: 5, 16: 4, 17: 2, 18: 2, 19: 5, 20: 3, 21: 2, 22: 3, 23: 1, 24: 3 };
   // Színváltozatok: a világosságot egy új színskálára vetítjük (sötét → világos), a = átlátszóság.
   const PET_VARIANTS = [null,
     { lo: [30, 70, 120], hi: [236, 252, 255] },                           // jeges
@@ -3139,6 +3392,69 @@
         p.rect(7, 9, 1, 10, '#b85a1a'); p.rect(4, 11, 1, 7, '#b85a1a'); p.rect(11, 11, 1, 7, '#b85a1a');
         p.rect(5, 11, 1, 2, '#f2a050'); p.rect(9, 10, 1, 2, '#f2a050');
         p.rect(7, 7, 2, 3, '#4a7a2a'); p.px(9, 7, '#5aa85e'); p.rect(4, 18, 9, 1, '#9a4a14');
+      }),
+      stump: make(p => {
+        p.rect(3, 11, 10, 8, '#7a5230'); p.rect(2, 17, 3, 2, '#7a5230'); p.rect(11, 17, 3, 2, '#7a5230'); p.rect(3, 10, 10, 2, '#c9a06a');
+        p.rect(5, 10, 6, 1, '#a07a48'); p.px(7, 11, '#8a6232'); for (const [x, y] of [[4, 13], [7, 15], [11, 14], [9, 17], [5, 17]]) p.px(x, y, '#5e3a1c');
+        p.rect(3, 12, 1, 6, '#9a6c3e');
+      }),
+      stone: make(p => {
+        p.disc(8, 14, 5, '#8a8a94'); p.rect(3, 14, 11, 5, '#8a8a94'); p.rect(5, 10, 4, 1, '#b8b8c4'); p.rect(4, 11, 3, 2, '#a8a8b4');
+        p.rect(3, 18, 11, 1, '#5a5a64'); p.rect(10, 15, 4, 3, '#74747e'); p.px(10, 12, '#5a8a4a'); p.px(11, 13, '#5a8a4a'); p.px(6, 16, '#6a6a74');
+      }),
+      bucket: make(p => {
+        p.rect(4, 10, 8, 8, '#8a6a40'); p.rect(3, 9, 10, 1, '#9aa0aa'); p.rect(4, 12, 8, 1, '#6a707a'); p.rect(4, 16, 8, 1, '#6a707a'); p.rect(4, 10, 8, 1, '#5a9ad8');
+        p.rect(5, 6, 6, 1, '#9aa0aa'); p.px(4, 7, '#9aa0aa'); p.px(4, 8, '#9aa0aa'); p.px(11, 7, '#9aa0aa'); p.px(11, 8, '#9aa0aa'); p.rect(5, 11, 1, 6, '#a8804e'); p.rect(4, 18, 8, 1, '#5e4127');
+      }),
+      chair: make(p => {
+        p.rect(4, 4, 8, 1, '#8a5a30'); p.rect(4, 4, 1, 7, '#8a5a30'); p.rect(11, 4, 1, 7, '#8a5a30'); for (const x of [6, 8, 10]) p.rect(x, 5, 1, 6, '#a87a46');
+        p.rect(3, 11, 10, 2, '#c08a50'); p.rect(3, 13, 10, 1, '#7a5230'); p.rect(3, 14, 2, 5, '#8a5a30'); p.rect(11, 14, 2, 5, '#8a5a30'); p.rect(4, 11, 3, 1, '#d8a870');
+      }),
+      flowerpot: make(p => {
+        p.rect(4, 13, 8, 6, '#c0603a'); p.rect(3, 12, 10, 2, '#d8744a'); p.rect(4, 12, 8, 1, '#4a3220'); p.rect(5, 14, 1, 4, '#d8845a'); p.rect(4, 18, 8, 1, '#8a3e22');
+        p.rect(8, 6, 1, 6, '#3e8a46'); for (const [x, y] of [[6, 8], [7, 9], [10, 8], [9, 9], [6, 10], [10, 10]]) p.px(x, y, '#5aa85e');
+        p.disc(8, 5, 2, '#f06a9a'); p.px(8, 5, '#ffe070'); p.px(5, 7, '#f6d04a'); p.px(11, 6, '#b49ae8');
+      }),
+      mushroom: make(p => {
+        p.rect(6, 11, 5, 7, '#f2e8d0'); p.rect(6, 11, 1, 7, '#ddd0b4'); p.rect(5, 18, 7, 1, '#c8b890');
+        p.rect(5, 6, 7, 2, '#d83a3a'); p.rect(3, 8, 11, 3, '#d83a3a'); p.rect(4, 7, 9, 1, '#d83a3a'); p.rect(4, 11, 9, 1, '#e8d8b8'); p.rect(3, 10, 11, 1, '#a82424');
+        for (const [x, y] of [[5, 7], [9, 7], [7, 9], [11, 9], [4, 9]]) p.px(x, y, '#ffffff'); p.px(6, 6, '#f06a5a');
+      }),
+      tombstone: make(p => {
+        p.rect(4, 8, 8, 11, '#9aa0aa'); p.rect(5, 6, 6, 2, '#9aa0aa'); p.rect(6, 5, 4, 1, '#9aa0aa'); p.rect(4, 8, 1, 11, '#b8bec8'); p.rect(11, 8, 1, 11, '#7d838e');
+        p.rect(7, 8, 2, 6, '#6a707a'); p.rect(6, 10, 4, 1, '#6a707a'); p.rect(3, 18, 10, 1, '#6a707a'); p.px(4, 16, '#5a8a4a'); p.px(5, 17, '#5a8a4a'); p.px(3, 17, '#3e8a46'); p.px(12, 17, '#3e8a46');
+      }),
+      anvil: make(p => {
+        p.rect(3, 17, 10, 2, '#7a5230'); p.rect(4, 16, 8, 1, '#3a3a44'); p.rect(6, 13, 4, 3, '#4a4a54'); p.rect(2, 9, 12, 4, '#5a5a66');
+        p.rect(0, 10, 3, 2, '#5a5a66'); p.px(0, 10, '#4a4a54'); p.rect(3, 9, 9, 1, '#9a9aa8'); p.rect(2, 12, 12, 1, '#3a3a44'); p.px(5, 10, '#b8b8c8');
+      }),
+      signpost: make(p => {
+        p.rect(7, 6, 2, 13, '#7a5230'); p.rect(2, 3, 11, 5, '#c9a06a'); p.px(13, 4, '#c9a06a'); p.px(13, 5, '#c9a06a'); p.px(14, 5, '#c9a06a'); p.rect(2, 3, 11, 1, '#e0bc86');
+        p.rect(4, 4, 6, 1, '#5e3a1c'); p.rect(4, 6, 8, 1, '#5e3a1c'); p.rect(3, 10, 9, 3, '#a87a46'); p.rect(2, 11, 1, 1, '#a87a46'); p.rect(5, 11, 5, 1, '#5e3a1c'); p.rect(5, 18, 6, 1, '#5e4127');
+      }),
+      cauldron: make(p => {
+        p.disc(8, 14, 5, '#2a2a32'); p.rect(3, 14, 11, 4, '#2a2a32'); p.rect(3, 10, 10, 2, '#4a4a56'); p.rect(4, 10, 8, 1, '#5ad06a');
+        for (const [x, y] of [[6, 9], [9, 8], [7, 7], [11, 9]]) p.px(x, y, '#8aff9a'); p.px(4, 13, '#5a5a66'); p.px(5, 12, '#5a5a66');
+        p.rect(4, 18, 2, 1, '#14141a'); p.rect(11, 18, 2, 1, '#14141a'); p.rect(2, 12, 1, 2, '#3a3a44'); p.rect(13, 12, 1, 2, '#3a3a44');
+      }),
+      chest: make(p => {
+        p.rect(2, 11, 12, 8, '#8a5a30'); p.rect(2, 8, 12, 3, '#a87a46'); p.rect(3, 7, 10, 1, '#a87a46'); p.rect(2, 11, 12, 1, '#c08a1a'); p.rect(2, 18, 12, 1, '#5e3a1c');
+        p.rect(4, 7, 1, 12, '#6a4a28'); p.rect(11, 7, 1, 12, '#6a4a28'); p.rect(7, 11, 2, 4, '#e8c040'); p.px(8, 13, '#3a2a1c'); p.rect(3, 8, 4, 1, '#c99a5e');
+      }),
+      beehive: make(p => {
+        p.rect(5, 4, 6, 2, '#e8b840'); p.rect(3, 6, 10, 3, '#e8b840'); p.rect(2, 9, 12, 4, '#d8a830'); p.rect(2, 13, 12, 5, '#c89820'); p.px(8, 3, '#e8b840');
+        p.rect(3, 8, 10, 1, '#a87a18'); p.rect(2, 12, 12, 1, '#a87a18'); p.rect(4, 5, 1, 1, '#f6d880'); p.rect(7, 15, 3, 3, '#3a2a1c'); p.rect(2, 18, 12, 1, '#7a5230');
+        p.px(12, 5, '#f6d04a'); p.px(13, 6, '#1c1a20'); p.px(1, 9, '#f6d04a'); p.px(1, 10, '#1c1a20');
+      }),
+      scarecrow: make(p => {
+        p.rect(7, 8, 2, 11, '#7a5230'); p.rect(2, 9, 12, 2, '#7a5230'); p.rect(5, 9, 6, 5, '#4f7fbf'); p.px(7, 11, '#d8c060'); p.px(8, 12, '#d8c060');
+        p.rect(5, 3, 6, 5, '#e8c870'); p.rect(3, 3, 10, 1, '#5a3a1e'); p.rect(5, 0, 6, 3, '#5a3a1e'); p.rect(5, 2, 6, 1, '#d83a3a');
+        p.px(6, 5, '#1c1a20'); p.px(9, 5, '#1c1a20'); p.rect(6, 7, 4, 1, '#1c1a20');
+        for (const [x, y] of [[2, 11], [13, 11], [1, 10], [14, 10], [6, 14], [9, 14], [7, 15]]) p.px(x, y, '#e0c050');
+      }),
+      wheelbarrow: make(p => {
+        p.rect(2, 10, 10, 5, '#a87a46'); p.rect(2, 10, 10, 1, '#c99a5e'); p.rect(3, 15, 8, 1, '#7a5230'); p.rect(3, 8, 8, 2, '#6a4a2a'); p.px(5, 7, '#6a4a2a'); p.px(8, 7, '#6a4a2a');
+        p.disc(13, 16, 3, '#2a2a30'); p.px(13, 16, '#8a8a94'); p.rect(0, 13, 3, 1, '#7a5230'); p.rect(0, 14, 1, 4, '#7a5230'); p.rect(4, 16, 1, 3, '#7a5230'); p.rect(9, 16, 1, 3, '#7a5230');
       })
     };
   }
@@ -3271,6 +3587,6 @@
     flameSheet,
     wallDecor, moonbeamTexture, roofTexture, wheelTextures,
     ARM_N: ARM_POSES.length, walkFrame, addWalkFrames, characterFrame, T, CH_W, CH_H, OY, buildTileset, characterSheet, wolfSheet, propTextures, lightTexture, glowTexture, puffTexture, towerTexture, decorTextures, hideProps,
-    TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12], PET_W, PET_H, FURS, FUR_NAMES
+    TUNICS, HAIRS, SKINS, HAIR_NAMES, STYLE_NAMES, HAT_NAMES, EXTRA_NAMES, PANTS, SHOES, petSheet, PET_FLY: [3, 4, 6, 8, 10, 12, 22], PET_W, PET_H, FURS, FUR_NAMES
   };
 })(typeof self !== 'undefined' ? self : this);

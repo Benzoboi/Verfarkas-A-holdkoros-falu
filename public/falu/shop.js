@@ -11,7 +11,7 @@
   // Hány változat van egy-egy helyen (a rajzoló ugyanennyit ismer).
   // fur: vérfarkas-bunda; pv: a kisállat színváltozata (csak tojásból); pacc: kisállat-kiegészítő;
   // kfx: ölési effekt (farkasként); dfx: halál-effekt (amikor téged ér a vég).
-  const SLOTS = { skin: 4, hair: 8, style: 5, tunic: 12, hat: 26, extra: 14, shirt: 18, pants: 14, shoes: 10, pet: 17,
+  const SLOTS = { skin: 4, hair: 8, style: 5, tunic: 12, hat: 36, extra: 25, shirt: 26, pants: 14, shoes: 10, pet: 25,
                   fur: 13, pv: 5, pacc: 11, kfx: 9, dfx: 8, trail: 10 };
   // Ezek mindig ingyenesek (minden változatuk)
   const ALWAYS_FREE = ['skin', 'hair', 'style', 'tunic'];
@@ -33,15 +33,23 @@
     ['hat', 16, 'Ördögszarv', 450], ['hat', 17, 'Fejhallgató', 280], ['hat', 18, 'Kalózkendő', 160], ['hat', 19, 'Szakácssapka', 140],
     ['hat', 20, 'Cowboykalap', 260], ['hat', 21, 'Mikulássapka', 200], ['hat', 22, 'Lángkorona', 1500], ['hat', 23, 'Tökfej', 550],
     ['hat', 24, 'Űrhajós sisak', 1100], ['hat', 25, 'Nyuszifül', 180],
+    ['hat', 26, 'Macskafül', 250], ['hat', 27, 'Medvefül', 250], ['hat', 28, 'Tűzoltósisak', 320], ['hat', 29, 'Rizskalap', 200],
+    ['hat', 30, 'Pizsamasapka', 170], ['hat', 31, 'Papírkorona', 120], ['hat', 32, 'Pilótasisak', 340], ['hat', 33, 'Unikornisszarv', 500],
+    ['hat', 34, 'Szombrero', 380], ['hat', 35, 'Gombakalap', 420],
     ['extra', 0, 'Semmi', 0], ['extra', 1, 'Szakáll', 0], ['extra', 2, 'Szemüveg', 70], ['extra', 3, 'Sál', 60],
     ['extra', 4, 'Kalóz szemkötő', 180], ['extra', 5, 'Pödrött bajusz', 120], ['extra', 6, 'Monokli', 200], ['extra', 7, 'Vámpírfogak', 350],
     ['extra', 8, 'Napszemüveg', 220], ['extra', 9, 'Aranylánc', 600], ['extra', 10, 'Kendőmaszk', 190], ['extra', 11, 'Sebhely', 150],
     ['extra', 12, 'Bohócorr', 110], ['extra', 13, 'Denevérszárny', 1300],
+    ['extra', 14, 'Angyalszárny', 1100], ['extra', 15, 'Sárkányszárny', 1400], ['extra', 16, 'Pillangószárny', 1000], ['extra', 17, 'Hátizsák', 350],
+    ['extra', 18, 'Szívszemüveg', 160], ['extra', 19, 'Orvosi maszk', 90], ['extra', 20, 'Virág a fülnél', 100], ['extra', 21, 'Pipa', 210],
+    ['extra', 22, 'Medál', 520], ['extra', 23, 'Szeplők', 60], ['extra', 24, 'Tündérfül', 380],
     ['shirt', 0, 'Sima tunika', 0], ['shirt', 1, 'Csíkos ing', 90], ['shirt', 2, 'Kockás flanel', 120],
     ['shirt', 3, 'Mellényes ing', 160], ['shirt', 4, 'Láncing', 380], ['shirt', 5, 'Vámpírköpeny', 500],
     ['shirt', 6, 'Lovagi páncél', 900], ['shirt', 7, 'Tech fleece', 650], ['shirt', 8, 'Kapucnis pulóver', 240], ['shirt', 9, 'Bőrdzseki', 480],
     ['shirt', 10, 'Varázslóköpeny', 520], ['shirt', 11, 'Kalózkabát', 460], ['shirt', 12, 'Szamurájpáncél', 950], ['shirt', 13, 'Szmoking', 700],
     ['shirt', 14, 'Focimez', 300], ['shirt', 15, 'Nindzsaruha', 420], ['shirt', 16, 'Terepmintás dzseki', 340], ['shirt', 17, 'Arany díszpáncél', 2500],
+    ['shirt', 18, 'Hawaii ing', 280], ['shirt', 19, 'Kertésznadrág', 220], ['shirt', 20, 'Karácsonyi pulcsi', 260], ['shirt', 21, 'Méhecske-csíkos', 190],
+    ['shirt', 22, 'Laborköpeny', 400], ['shirt', 23, 'Szivárványos pulóver', 360], ['shirt', 24, 'Szakácskabát', 240], ['shirt', 25, 'Űrruha', 1000],
     ['pants', 0, 'Barna nadrág', 0], ['pants', 1, 'Fekete nadrág', 0], ['pants', 2, 'Farmer', 60], ['pants', 3, 'Zöld vadásznadrág', 70],
     ['pants', 4, 'Piros bricsesz', 90], ['pants', 5, 'Fehér nadrág', 80], ['pants', 6, 'Kockás nadrág', 140], ['pants', 7, 'Aranyhímzéses', 420],
     ['pants', 8, 'Terepmintás', 180], ['pants', 9, 'Tech fleece jogger', 450], ['pants', 10, 'Lovagi lábvért', 600], ['pants', 11, 'Melegítő csíkkal', 220],
@@ -54,6 +62,8 @@
     ['pet', 7, 'Róka', 500], ['pet', 8, 'Bagoly', 550], ['pet', 9, 'Nyuszi', 280], ['pet', 10, 'Kis szellem', 800],
     ['pet', 11, 'Pingvin', 600], ['pet', 12, 'Főnix', 2000], ['pet', 13, 'Teknős', 350], ['pet', 14, 'Csontkutya', 900],
     ['pet', 15, 'Egyszarvú', 1800], ['pet', 16, 'Farkaskölyök', 1000],
+    ['pet', 17, 'Panda', 900], ['pet', 18, 'Mosómedve', 520], ['pet', 19, 'Sün', 400], ['pet', 20, 'Csibe', 300],
+    ['pet', 21, 'Kis robot', 1100], ['pet', 22, 'Pillangó', 1500], ['pet', 23, 'Hóember', 600], ['pet', 24, 'Kis dínó', 1400],
     ['fur', 0, 'Szürke bunda', 0], ['fur', 1, 'Éjfekete', 400], ['fur', 2, 'Ezüst', 550], ['fur', 3, 'Vörös', 450],
     ['fur', 4, 'Albínó', 700], ['fur', 5, 'Erdei barna', 300], ['fur', 6, 'Sebhelyes veterán', 650], ['fur', 7, 'Fagyos', 900],
     ['fur', 8, 'Lángoló', 1200], ['fur', 9, 'Ősfarkas', 2200], ['fur', 10, 'Arany', 3000], ['fur', 11, 'Zombi', 800], ['fur', 12, 'Árnyék', 1500],
@@ -109,10 +119,10 @@
 
   // Ritkaság szerint csoportosított kisállatok; a tojás előbb ritkaságot sorsol, aztán azon belül állatot.
   const TIERS = [
-    { id: 'common', name: 'Gyakori', color: '#b8b0a4', pets: [1, 2, 5, 9, 13] },
-    { id: 'uncommon', name: 'Ritkább', color: '#5ac85a', pets: [3, 4, 7, 8, 11] },
-    { id: 'rare', name: 'Ritka', color: '#4a9aff', pets: [10, 14, 16] },
-    { id: 'epic', name: 'Epikus', color: '#b45aff', pets: [6, 15] },
+    { id: 'common', name: 'Gyakori', color: '#b8b0a4', pets: [1, 2, 5, 9, 13, 19, 20] },
+    { id: 'uncommon', name: 'Ritkább', color: '#5ac85a', pets: [3, 4, 7, 8, 11, 18, 23] },
+    { id: 'rare', name: 'Ritka', color: '#4a9aff', pets: [10, 14, 16, 17, 21] },
+    { id: 'epic', name: 'Epikus', color: '#b45aff', pets: [6, 15, 22, 24] },
     { id: 'legend', name: 'Legendás', color: '#ffb02a', pets: [12] }
   ];
   // Színváltozatok: a tojásból kikelő állat kis eséllyel különleges bundát kap.

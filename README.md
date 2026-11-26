@@ -95,7 +95,18 @@ Mind a vadászpályákon megy, botokkal is.
   0,7 mp múlva letörik; jobb gomb / [Q]: kődobás egy távolabbi deszkára. Akinek a lába alól eltűnik a deszka, a vízbe esik
   (a partra kerül szellemként). Fél perc múlva a tutaj magától is korhad. A pálya ebben a szobában változik: saját példánya
   van (`lobby.g.world`, a mentésbe nem kerül; újraindításkor a letört deszkákból újraépül), a következő körre ép.
-- Tervben: lámpásőrzés (lopd el a másik csapat lámpását), őrtüzek.
+- **Lámpásszigetek** (kész): csapatharc lebegő szigeteken, `1v1`, `2v2`, `3v3`, `2v2v2` és `3v3v3` felállásban (a szobában a Felállás
+  gombokkal választható; két csapatnál a `szigetek2`, háromnál a `szigetek3` pálya jön). Minden csapat szigetén áll egy lámpás: amíg ég,
+  a kiesett csapattárs 5 mp múlva újraéled a szigetén (fakarddal és kajával, 2,5 mp sebezhetetlenséggel); ha az ellenfél eloltja
+  (a lámpásnál `E` nyomva, 5 mp), nincs több újraélés, és az a csapat kiesik, amelyiknek már nincs talpon lévő tagja. Minden szigetről
+  három híd vezet (a középső szigetre és a többi csapat felé); a `B` barikádot épít a nézés irányába (6 db készlet, tízmásodpercenként
+  +1, legfeljebb 8) — az ellenfél `E` nyomva 5 mp alatt bontja le (csatabárddal 2,5 mp; a sajátodat fél mp alatt). Aki leesik a szigetről,
+  kiesik (a lelökő kapja a pontot, ha 8 mp-en belül lökte meg). A harc, a ládák, a tárgyak a túlélőverseny motorját használják
+  (`isSurvive` mindkettőre igaz; a különbségek a `game.sv.isl` meglétén múlnak), a csapattárs nem sebezhető. 15 mp béke után indul a
+  harc; az idő végén az nyer, akinek ég a lámpása / több tagja van talpon. Botok nincsenek. Szerver: `game-falu.js` (`Lámpásszigetek`
+  szakasz), pálya: `world.js` (`islandsLayout`; új csempék: `z` üres ég, `i` sziget pereme, `C` barikád), kliens: `arena.js`
+  (lámpások, barikádok, csapatpanel, újraélés), teszt: `npm run test:islands`.
+- Tervben: őrtüzek, botok a lámpásszigetekre.
 
 A felület egységes: minden panel, ablak, sáv és gomb ugyanazokból a változókból épül (`--ui-*` a `falu.css` végén),
 puha beúszással; a fogadó ablakai is ugyanígy néznek ki.

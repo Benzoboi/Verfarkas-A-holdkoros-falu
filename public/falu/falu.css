@@ -950,6 +950,10 @@ body.touch #rgTop { top: 100px; font-size: .85rem; padding: 4px 10px; }
 @media (orientation: landscape) and (max-height: 560px) { body.touch #rgTop { top: 48px; } }
 #lobbyPanel:not(.sumo) .sumo-text, #lobbyPanel:not(.spleef) .spleef-text, #lobbyPanel.sumo .hunt-text, #lobbyPanel.spleef .hunt-text,
 #lobbyPanel.sumo .opts-hunt, #lobbyPanel.spleef .opts-hunt { display: none; }
+#lobbyPanel:not(.islands) .islands-text, #lobbyPanel:not(.islands) .opts-islands, #lobbyPanel.islands .hunt-text, #lobbyPanel.islands .opts-hunt { display: none; }
+.isl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.isl-chips .mini.on { background: var(--gold, #d8b26b); color: #1a1216; border-color: #fff2b0; }
+#tBar { font-size: 1.3rem; }
 
 /* =====================================================================================================
    Egységes kinézet (a játékban és a fogadóban is): közös színek, sarkok, árnyékok és mozgás.

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin – Vérfarkas: A holdkóros falu</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0a0912">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/falu/">🐺 Holdkóros falu</a>
+  <span class="who" id="who"></span>
+</header>
+
+<main>
+  <p class="notice" id="notice" hidden></p>
+
+  <section id="panel" hidden>
+    <div class="bar">
+      <h1>Játékosok</h1>
+      <input id="search" type="search" placeholder="Keresés név szerint…" autocomplete="off" spellcheck="false">
+      <span class="count" id="count"></span>
+    </div>
+    <p class="msg" id="msg" role="status"></p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Név</th><th class="num">Szint</th><th class="num">Arany</th><th class="num">Játék / győzelem</th><th>Regisztrált</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script src="admin.js"></script>
+</body>
+</html>

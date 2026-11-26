@@ -8,7 +8,8 @@
     "start": "node server.js",
     "test:falu": "node tests/falu-sim.js",
     "test:accounts": "node tests/accounts-sim.js",
-    "test": "node tests/falu-sim.js && node tests/accounts-sim.js"
+    "test": "node tests/falu-sim.js && node tests/islands-sim.js && node tests/accounts-sim.js",
+    "test:islands": "node tests/islands-sim.js"
   },
   "engines": {
     "node": ">=22.13"

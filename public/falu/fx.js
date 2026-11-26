@@ -277,6 +277,27 @@
         spray(10, m.x, m.y - 2, { color: [0xd8f0ff, 0x8ac4e8, 0xffffff], angle: -Math.PI / 2, spread: 1.3, speed: [8, 22], gravity: 14, life: 600, blend: 'ADD', depth: DARK_DEPTH + 2 });
         return ['splinter', 'splash'];
       },
+      // Lámpásszigetek: leesés, lámpás kialszik, barikád épül / bomlik, újraélés
+      islFall(m) {
+        spray(10, m.x, m.y, { color: [0xc8d0ff, 0x8a94c8, 0xffffff], angle: Math.PI / 2, spread: 0.5, speed: [10, 26], life: 700, depth: DARK_DEPTH + 2 });
+        return ['whoosh'];
+      },
+      islOut(m) {
+        spray(14, m.x, m.y - 10, { key: 'puff', color: [0x5a5a66, 0x3a3a44, 0x8a8a94], angle: -Math.PI / 2, spread: 0.7, speed: [6, 18], grow: 2.2, scale: 0.5, life: 1400, alpha: 0.75 });
+        return ['smoke', 'toll'];
+      },
+      islPlace(m) {
+        spray(7, m.x, m.y, { color: [0x8a5a30, 0xc9a06a, 0x6a4220], speed: [4, 12], gravity: 6, life: 420 });
+        return ['thud'];
+      },
+      islBreak(m) {
+        spray(12, m.x, m.y - 2, { color: [0x8a5a30, 0xc9a06a, 0x6a4220, 0xd8c090], speed: [8, 22], gravity: 12, life: 650 });
+        return ['splinter', 'thud'];
+      },
+      islSpawn(m) {
+        spray(12, m.x, m.y - 6, { color: [0xfff2b0, 0xffd84a, 0xffffff], angle: -Math.PI / 2, spread: 1.2, speed: [8, 24], life: 700, blend: 'ADD', depth: DARK_DEPTH + 3 });
+        return ['chime'];
+      },
       spStone(m) {
         const img = scene.add.image(m.x, m.y - 8, 'dot').setTint(0x8a8a90).setScale(2.4).setDepth(DARK_DEPTH - 1);
         const sh = scene.add.ellipse(m.x, m.y, 6, 3, 0x000000, 0.3).setDepth(0.5);
@@ -714,13 +735,13 @@
     const spots = [];
     for (let y = 0; y < F.H; y++) for (let x = 0; x < F.MAIN_W; x++) if (F.GRID[y][x] === ',') spots.push([x * T + 8, y * T + 8]);
     const wild = spots.filter(([x, y]) => y > 26 * T || x < 4 * T || x > 43 * T || y < 4 * T);
-    for (let i = 0; i < (theme0.indoor ? 0 : 28); i++) {
+    for (let i = 0; i < (theme0.indoor || !spots.length ? 0 : 28); i++) {
       const [x, y] = (wild.length ? wild : spots)[Math.floor(Math.random() * (wild.length || spots.length))];
       const img = scene.add.image(x, y, 'dot').setTint(0xd8ff7a).setBlendMode('ADD').setDepth(DARK_DEPTH + 3).setScale(0.8).setVisible(false);
       fireflies.push({ img, hx: x, hy: y, ph: rnd(0, 10), sp: rnd(0.4, 1) });
     }
     const wingColors = [0xffffff, 0xf3d36b, 0xe88fb4, 0x9cc3e6];
-    for (let i = 0; i < (theme0.bats ? 0 : 12); i++) {
+    for (let i = 0; i < (theme0.bats || !spots.length ? 0 : 12); i++) {
       const [x, y] = spots[Math.floor(Math.random() * spots.length)];
       const img = scene.add.image(x, y, 'butterfly').setTint(wingColors[i % wingColors.length]).setDepth(9000).setVisible(false);
       butterflies.push({ img, hx: x, hy: y, ph: rnd(0, 10), sp: rnd(0.5, 1.2) });
